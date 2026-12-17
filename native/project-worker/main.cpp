@@ -36,6 +36,7 @@
 #include "au3-realtime-effects/RealtimeEffectState.h"
 #include "au3-exceptions/AudacityException.h"
 #include "au3-strings/wxArrayStringEx.h"
+#include "au3-utility/MemoryX.h"
 #include "au3-wave-track/WaveTrack.h"
 #include "au3-wx-init/SettingsWX.h"
 #include "au3wrap/internal/au3project.h"
@@ -260,13 +261,15 @@ public:
 
 void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path)
 {
-    const auto& trackList = TrackList::Get(project);
+    auto& trackList = TrackList::Get(project);
     const auto endTime = trackList.GetEndTime();
     if (tracks.empty() || endTime <= 0) {
         throw std::runtime_error("the project has no audio to export");
     }
-    requireEffects(RealtimeEffectList::Get(project), "master", false);
-    for (const auto* track : ExportUtils::FindExportWaveTracks(trackList, false)) {
+    auto& masterEffects = RealtimeEffectList::Get(project);
+    requireEffects(masterEffects, "master", false);
+    const auto exportTracks = ExportUtils::FindExportWaveTracks(trackList, false);
+    for (const auto* track : exportTracks) {
         requireEffects(RealtimeEffectList::Get(*track), "track " + track->GetName().ToStdString(), false);
     }
     bool stereo = false;
@@ -274,6 +277,23 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         stereo = stereo || track->NChannels() > 1 || track->GetPan() != 0;
     }
     const auto rate = ProjectRate::Get(project).GetRate();
+    const auto channels = stereo ? 2 : 1;
+    WaveTrack* silence = nullptr;
+    const auto masterWasActive = masterEffects.IsActive();
+    const auto restoreProject = finally([&] {
+        if (silence) {
+            trackList.Remove(*silence);
+            masterEffects.SetActive(masterWasActive);
+        }
+    });
+    // Without any inputs, Audacity's mixer stops before writing a frame.
+    // Supply silence for this render and bypass effects to keep its samples exactly zero.
+    if (exportTracks.empty()) {
+        const auto track = WaveTrackFactory::Get(project).Create(channels, int16Sample, rate);
+        track->InsertSilence(0.0, endTime);
+        silence = trackList.Add(track);
+        masterEffects.SetActive(false);
+    }
     ExportPCM exporter;
     for (int format = 0; format < exporter.GetFormatCount(); ++format) {
         if (exporter.GetFormatInfo(format).format != "WAV") {
@@ -282,8 +302,7 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         auto processor = exporter.CreateProcessor(format);
         ExportProcessor::Parameters parameters;
         if (!exporter.ParseConfig(format, "{}", parameters)
-            || !processor->Initialize(project, parameters, wxPath(path), 0.0, endTime,
-                                      false, rate, stereo ? 2 : 1)) {
+            || !processor->Initialize(project, parameters, wxPath(path), 0.0, endTime, false, rate, channels)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
         ExportProgress progress;
