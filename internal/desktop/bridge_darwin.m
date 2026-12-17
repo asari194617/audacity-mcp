@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#include <libproc.h>
 #include <stdlib.h>
 #include <string.h>
 #include "bridge.h"
@@ -14,6 +15,19 @@ static id versionAtURL(NSURL *url) {
     return [version isKindOfClass:[NSString class]] ? version : [NSNull null];
 }
 
+static NSTimeInterval launchTime(NSRunningApplication *app) {
+    // AppKit can omit launchDate for an executable started directly from a shell.
+    // Prefer the kernel's process start time so observations still detect PID reuse.
+    struct proc_bsdinfo info = {0};
+    int size = (int)sizeof(info);
+    if (proc_pidinfo(app.processIdentifier, PROC_PIDTBSDINFO, 0, &info, size) == size &&
+        info.pbi_start_tvsec != 0) {
+        return (NSTimeInterval)info.pbi_start_tvsec - NSTimeIntervalSince1970 +
+               (NSTimeInterval)info.pbi_start_tvusec / 1000000.0;
+    }
+    return app.launchDate.timeIntervalSinceReferenceDate;
+}
+
 char *audacity_metadata(void) {
     @autoreleasepool {
         NSArray *instances = [NSRunningApplication runningApplicationsWithBundleIdentifier:bundleID];
@@ -23,7 +37,7 @@ char *audacity_metadata(void) {
                 [running addObject:@{
                     @"PID": @(app.processIdentifier),
                     @"Version": versionAtURL(app.bundleURL),
-                    @"LaunchTime": @(app.launchDate.timeIntervalSinceReferenceDate),
+                    @"LaunchTime": @(launchTime(app)),
                     @"Active": @(app.active),
                 }];
             }
