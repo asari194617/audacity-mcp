@@ -2,9 +2,10 @@
 
 One Go executable provides the terminal commands and hosts a local MCP
 server using the official Go SDK. The CLI and MCP share the batch engine
-and desktop controller. MCP is read-only by default. The binary links the
-system AppKit and ApplicationServices frameworks through a small Objective-C
-bridge and includes the Audacity DSP at build time.
+and desktop controller. MCP exposes inspection tools by default, with
+independent opt-ins for headless file output and desktop menu dispatch.
+The binary links the system AppKit and ApplicationServices frameworks through
+a small Objective-C bridge and includes the Audacity DSP at build time.
 
 ## Headless processing
 

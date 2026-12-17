@@ -24,9 +24,9 @@ to its executable for `audacity-project-worker` when the environment variable
 is unset. For Codex, attach the environment variable to its local MCP entry.
 
 ```sh
-codex mcp add audacity \
+codex mcp add audacity-files \
   --env AUDACITY_PROJECT_WORKER="$AUDACITY_PROJECT_WORKER" \
-  -- "$PWD/dist/audacity-desktop-mcp" serve --enable-writes
+  -- "$PWD/dist/audacity-desktop-mcp" serve --enable-file-output
 ```
 
 ## Manifest
@@ -50,9 +50,10 @@ codex mcp add audacity \
 ```
 
 Run `audacity-desktop-mcp projects manifest.json` or pass the same object to
-`audacity_process_projects` with writes enabled. With both outputs omitted,
-a job inspects the saved project. The read-only `audacity_inspect_projects`
-tool accepts an `inputs` array and optional `workers` and `recover_autosave`.
+`audacity_process_projects` with file output enabled. With both outputs
+omitted, a job inspects the saved project. The `audacity_inspect_projects`
+tool is available with any permission profile and accepts an `inputs` array
+and optional `workers` and `recover_autosave`.
 
 Track indices are zero-based indices among audio tracks. Each edit can set a
 name, absolute gain from -60 to 36 dB, pan from -1 to 1, or mute. A split
@@ -63,11 +64,14 @@ available Go CPU parallelism, whichever is smaller.
 
 ## File handling and scope
 
-SQLite reads the source into a private snapshot, including committed WAL pages.
-It may create ordinary SQLite sidecar files next to a source in WAL mode.
-Audacity opens, edits, mixes and saves the snapshot. The source project database
-bytes are preserved. The default opens the last saved project document. Set
-`recover_autosave` on a job to use the autosave document when present.
+Every project job, including inspection, creates a private temporary SQLite
+snapshot that includes committed WAL pages. The job cleans up its temporary
+directory on exit. SQLite opens the source database read-only and may create
+`-wal` and `-shm` sidecar files next to a source in WAL mode. The source project
+database bytes are preserved. Audacity opens the snapshot and applies edits,
+mixes and saves there when requested. The default opens the last saved project
+document. Set `recover_autosave` on a job to use the autosave document when
+present.
 
 Outputs must use new paths. SQLite projects are saved by Audacity as `.aup4`
 and closed before publication. Workers stage each file on the destination

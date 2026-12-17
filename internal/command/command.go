@@ -15,6 +15,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
 const help = `Usage: audacity-desktop-mcp COMMAND
@@ -25,14 +26,17 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
-  serve [--enable-writes]              Run a local MCP server over stdio
+  serve [OPTIONS]                      Run a local MCP server over stdio
+    --enable-file-output               Expose headless WAV and project processing
+    --enable-desktop-writes            Expose desktop menu dispatch
+    --enable-writes                     Enable both write permissions (compatibility)
 `
 
 type App struct {
 	Desktop  *desktop.Controller
 	Audio    *audio.Engine
 	Projects *projects.Engine
-	Serve    func(context.Context, bool) error
+	Serve    func(context.Context, server.Options) error
 }
 
 func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) int {
@@ -47,14 +51,12 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	case "--help", "-h", "help":
 		fmt.Fprint(out, help)
 		return 0
-	case "status", "serve":
-		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	case "serve":
+		return app.serve(ctx, args[1:], diagnostics)
+	case "status":
+		flags := flag.NewFlagSet("status", flag.ContinueOnError)
 		flags.SetOutput(diagnostics)
-		optionName, description := "request-access", "ask macOS to show its Accessibility prompt"
-		if args[0] == "serve" {
-			optionName, description = "enable-writes", "expose desktop command and audio processing tools"
-		}
-		option := flags.Bool(optionName, false, description)
+		requestAccess := flags.Bool("request-access", false, "ask macOS to show its Accessibility prompt")
 		if err := flags.Parse(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return 0
@@ -64,14 +66,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if flags.NArg() != 0 {
 			return inputError(diagnostics, "unexpected command arguments")
 		}
-		if args[0] == "serve" {
-			err = app.Serve(ctx, *option)
-			if err == nil {
-				return 0
-			}
-		} else {
-			value, err = app.Desktop.Status(*option)
-		}
+		value, err = app.Desktop.Status(*requestAccess)
 	case "menu":
 		value, err = app.Desktop.Menu(args[1:])
 	case "invoke":

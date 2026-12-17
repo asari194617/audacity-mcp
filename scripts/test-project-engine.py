@@ -33,7 +33,7 @@ def manifest(cli, jobs, environment):
 
 def mcp_call(cli, environment, arguments):
     with subprocess.Popen(
-        [cli, "serve", "--enable-writes"],
+        [cli, "serve", "--enable-file-output"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env=environment,

@@ -92,25 +92,46 @@ and desktop commands directly.
 
 ## Codex and other MCP clients
 
-Register the executable as a local stdio server. Use an absolute path.
+Register the executable as a local stdio server using an absolute path. Choose
+the registration that matches the session's workflow.
+
+For a session that creates WAV files or edits and exports project snapshots,
+enable file output. Desktop status and menus remain available for inspection.
 
 ```sh
-codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-writes
+codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
 ```
 
-Start a fresh Codex session and use `/mcp` to see the configured server.
-Omit `--enable-writes` for read-only access. Use absolute input and output paths
-when calling the batch tool. The transport is local stdio.
+For a session that dispatches Audacity menu commands, enable desktop writes.
+Desktop commands act on the current GUI and can edit, save, or export from
+Audacity through its menus.
+
+```sh
+codex mcp add audacity-desktop -- /absolute/path/audacity-desktop-mcp serve --enable-desktop-writes
+```
+
+Start a fresh Codex session and use `/mcp` to see the configured server. A
+session with both registrations can use the tools from either server. Use
+absolute paths for headless inputs and outputs.
+
+`serve` without flags exposes inspection tools. The flags are additive. Pass
+both flags for both permissions or keep using `--enable-writes`, the compatibility
+flag that enables both. These flags apply to MCP tool exposure. The standalone
+`batch`, `projects`, and `invoke` commands run on explicit invocation.
+
+Project inspection in any profile uses a private temporary snapshot and may
+create SQLite `-wal` and `-shm` sidecars alongside a source in WAL mode. The
+source project database bytes are preserved. See the [project worker file handling](docs/headless-projects.md#file-handling-and-scope).
 
 | Tool | What it does |
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |
-| `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
+| `audacity_process_batch` | Processes independent WAV jobs in parallel with file output enabled |
 | `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
-| `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
+| `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
 | `audacity_status` | Reports desktop status and Accessibility access |
 | `audacity_list_menu` | Lists exact menu titles and enabled states |
-| `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
+| `audacity_invoke_menu` | Dispatches a desktop menu command with desktop writes enabled |
 
 ## Audacity desktop compatibility
 
