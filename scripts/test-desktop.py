@@ -89,6 +89,11 @@ def history_item(menu, prefix):
     return matches[0]
 
 
+def track_creation_in_history(menu, command):
+    item = history_item(menu, command)
+    return item["enabled"] and "new mono track" in item["title"].casefold()
+
+
 def check_menu_actions(cli, client, process, title):
     def list_menu(*path):
         cli_menu = cli_call(cli, "menu", *path)
@@ -101,12 +106,6 @@ def check_menu_actions(cli, client, process, title):
     def edit_menu():
         return mcp_content(client, MENU, {"path": ["Edit"]})
 
-    def undo_enabled(expected):
-        return wait_for(
-            f"Undo enabled = {expected}", edit_menu,
-            lambda menu: history_item(menu, "Undo")["enabled"] is expected, process,
-        )
-
     top = list_menu()
     assert top["focused_window"] == title, top
     assert {"Edit", "Tracks"} <= {item["title"] for item in top["items"]}, top
@@ -117,7 +116,10 @@ def check_menu_actions(cli, client, process, title):
     ]
     assert len(creates) == 1, tracks
     create = creates[0]
-    edit = undo_enabled(False)
+    edit = wait_for(
+        "Undo disabled before editing", edit_menu,
+        lambda menu: not history_item(menu, "Undo")["enabled"], process,
+    )
     disabled = history_item(edit, "Undo")["path"]
     submenu = next(item["path"] for item in edit["items"] if item["has_submenu"])
     missing = ["Tracks", "Audacity E2E nonexistent command"]
@@ -148,9 +150,12 @@ def check_menu_actions(cli, client, process, title):
             result = cli_call(cli, "invoke", "--expect-window", title, *create)
         assert result["outcome"] == "dispatched" and result["dispatched"] and result["path"] == create, result
         assert result["focused_window_before"] == title, result
-        edit = undo_enabled(True)
+        # macOS can expose the enabled state before the updated menu title.
+        edit = wait_for(
+            "Undo reflects track creation", edit_menu,
+            lambda menu: track_creation_in_history(menu, "Undo"), process,
+        )
         undo = history_item(edit, "Undo")
-        assert "new mono track" in undo["title"].casefold(), undo
         current_title = edit["focused_window"]
         if create_with_mcp:
             result = cli_call(cli, "invoke", "--expect-window", current_title, *undo["path"])
@@ -158,8 +163,11 @@ def check_menu_actions(cli, client, process, title):
             result = mcp_content(client, INVOKE, {"path": undo["path"], "observation_id": edit["desktop"]["observation_id"]})
         assert result["outcome"] == "dispatched" and result["dispatched"] and result["path"] == undo["path"], result
         assert result["focused_window_before"] == current_title, result
-        redo = history_item(undo_enabled(False), "Redo")
-        assert redo["enabled"] and "new mono track" in redo["title"].casefold(), redo
+        wait_for(
+            "Undo disabled and Redo reflects track creation", edit_menu,
+            lambda menu: not history_item(menu, "Undo")["enabled"]
+            and track_creation_in_history(menu, "Redo"), process,
+        )
         title = mcp_content(client, STATUS)["focused_window"]
 
 
