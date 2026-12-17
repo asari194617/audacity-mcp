@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "protocol.h"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+namespace project_worker {
+namespace {
+constexpr qsizetype maxRequestBytes = 1024 * 1024;
+constexpr qsizetype maxResponseBytes = 256 * 1024;
+constexpr qsizetype maxEdits = 128;
+constexpr qsizetype maxNameBytes = 1024;
+
+QString pathField(const QJsonObject& object, const char* key, bool required)
+{
+    const auto field = object.value(QLatin1String(key));
+    if (!required && field.isUndefined()) {
+        return {};
+    }
+    const auto path = field.toString();
+    if (!field.isString() || (required && path.isEmpty()) || path.contains(QChar::Null)) {
+        throw std::runtime_error(std::string("invalid worker path field ") + key);
+    }
+    return path;
+}
+
+std::optional<bool> booleanField(const QJsonObject& object, const char* key)
+{
+    const auto field = object.value(QLatin1String(key));
+    if (field.isUndefined()) {
+        return std::nullopt;
+    }
+    if (!field.isBool()) {
+        throw std::runtime_error(std::string(key) + " must be a boolean");
+    }
+    return field.toBool();
+}
+
+std::optional<double> numericEditField(const QJsonObject& object, const char* key, double low, double high)
+{
+    const auto field = object.value(QLatin1String(key));
+    if (field.isUndefined()) {
+        return std::nullopt;
+    }
+    const auto value = field.toDouble();
+    if (!field.isDouble() || !std::isfinite(value) || value < low || value > high) {
+        throw std::runtime_error(std::string("invalid numeric edit parameter ") + key);
+    }
+    return value;
+}
+
+Edit parseEdit(const QJsonValue& field)
+{
+    if (!field.isObject()) {
+        throw std::runtime_error("each edit must be an object");
+    }
+    const auto object = field.toObject();
+    const auto track = object.value("track").toInt(-1);
+    if (track < 0) {
+        throw std::runtime_error("each edit requires a nonnegative integer track index");
+    }
+    std::optional<QString> name;
+    if (object.contains("name")) {
+        name = object.value("name").toString();
+        if (name->trimmed().isEmpty() || name->toUtf8().size() > maxNameBytes || name->contains(QChar::Null)) {
+            throw std::runtime_error("a track name must be nonblank, NUL-free and at most 1024 bytes");
+        }
+    }
+    const auto gain = numericEditField(object, "gain_db", -60, 36);
+    const auto pan = numericEditField(object, "pan", -1, 1);
+    const auto mute = booleanField(object, "mute");
+    const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
+    if (!name && !gain && !pan && !mute && !split) {
+        throw std::runtime_error("each edit requires at least one operation");
+    }
+    return {track, name, gain, pan, mute, split};
+}
+
+Request parseRequest(const QJsonObject& object)
+{
+    Request request{
+        pathField(object, "input", true),
+        pathField(object, "staged_project", true),
+        pathField(object, "staged_wave", false),
+        booleanField(object, "save_project").value_or(false),
+        booleanField(object, "recover_autosave").value_or(false),
+        {},
+        booleanField(object, "include_clip_intervals").value_or(false),
+        booleanField(object, "report_export_progress").value_or(false),
+    };
+    const auto edits = object.value("edits");
+    if (edits.isNull() || edits.isUndefined()) {
+        return request;
+    }
+    if (!edits.isArray()) {
+        throw std::runtime_error("edits must be an array or null");
+    }
+    const auto array = edits.toArray();
+    if (array.size() > maxEdits || (!array.isEmpty() && !request.saveProject && request.stagedWave.isEmpty())) {
+        throw std::runtime_error("up to 128 edits are supported, and edits require an output path");
+    }
+    request.edits.reserve(array.size());
+    for (const auto& edit : array) {
+        request.edits.push_back(parseEdit(edit));
+    }
+    return request;
+}
+
+QJsonObject encodeEligibility(const std::optional<OutputBlocker>& blocker)
+{
+    QJsonObject result{{"supported", !blocker}};
+    if (blocker) {
+        result.insert("reason", QString::fromLatin1(blocker->reason));
+        result.insert("message", QString::fromStdString(blocker->message));
+    }
+    return result;
+}
+} // namespace
+
+Request readRequest(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("cannot read worker request");
+    }
+    const auto bytes = file.read(maxRequestBytes + 1);
+    if (bytes.size() > maxRequestBytes || file.bytesAvailable() != 0) {
+        throw std::runtime_error("worker request exceeds 1 MiB");
+    }
+    const auto data = QJsonDocument::fromJson(bytes);
+    if (!data.isObject()) {
+        throw std::runtime_error("invalid worker request");
+    }
+    return parseRequest(data.object());
+}
+
+void writeExportProgress(int percent)
+{
+    std::cout << "audacity-export-progress " << percent << std::endl;
+}
+
+void writeResponse(const QString& path, const Response& response)
+{
+    QJsonArray tracks;
+    for (const auto& track : response.tracks) {
+        QJsonObject description{
+            {"index", track.index},
+            {"name", track.name},
+            {"channels", track.channels},
+            {"clip_count", track.clipCount},
+            {"gain_linear", track.gainLinear},
+            {"pan", track.pan},
+            {"mute", track.mute},
+            {"start_seconds", track.startSeconds},
+            {"end_seconds", track.endSeconds},
+        };
+        if (track.clipIntervals) {
+            QJsonArray intervals;
+            for (const auto& [start, end] : *track.clipIntervals) {
+                intervals.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+            }
+            description.insert("clip_intervals", intervals);
+            if (track.clipIntervalsTruncated) {
+                description.insert("clip_intervals_truncated", true);
+            }
+        }
+        tracks.append(description);
+    }
+    const QJsonObject eligibility{
+        {"save_project", encodeEligibility(response.eligibility.saveProject)},
+        {"export_wav", encodeEligibility(response.eligibility.exportWave)},
+    };
+    const QJsonDocument document(QJsonObject{
+        {"sample_rate", response.sampleRate},
+        {"tracks", tracks},
+        {"label_count", response.labelCount},
+        {"eligibility", eligibility},
+    });
+    const auto bytes = document.toJson(QJsonDocument::Compact);
+    if (bytes.size() > maxResponseBytes) {
+        throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
+    }
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
+        throw std::runtime_error("cannot write worker response");
+    }
+}
+} // namespace project_worker

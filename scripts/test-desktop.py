@@ -1,6 +1,7 @@
 """Check the CLI and MCP against a fresh Audacity GUI process on macOS."""
 
 import argparse
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -8,7 +9,8 @@ import subprocess
 import tempfile
 import time
 
-from e2e_support import cli_call, mcp_session
+from e2e_support import cli_call
+from mcp_test_client import mcp_client
 
 
 STATUS = "audacity_status"
@@ -36,7 +38,11 @@ def wait_for(description, probe, ready, process):
             value = probe()
         except AssertionError as error:
             # Qt can invalidate the splash window between reading AXFocusedWindow and AXTitle.
-            transient = ("AX error -25202", "AX error -25204")
+            transient = (
+                "could not read the focused Audacity window",
+                "the focused Audacity window changed while listing the menu",
+                "the Audacity observation is stale",
+            )
             if not any(code in str(error) for code in transient):
                 raise
             value = str(error)
@@ -47,16 +53,34 @@ def wait_for(description, probe, ready, process):
         time.sleep(0.25)
 
 
+def mcp_content(client, name, args=None, *, error=None):
+    result = client.call(name, args)
+    assert result.get("isError", False) == (error is not None), (name, result)
+    if error is not None:
+        assert any(error in block.get("text", "") for block in result["content"]), (name, result)
+        return result.get("structuredContent")
+    return result["structuredContent"]
+
+
+def assert_rejected(result, error):
+    assert result["outcome"] == "rejected" and not result["dispatched"], result
+    assert error in result["message"], result
+
+
+def check_unavailable(cli, client, error):
+    path = ["Tracks", "New mono track"]
+    cli_call(cli, "menu", status=1, error=error, json_output=False)
+    mcp_content(client, MENU, error=error)
+    assert_rejected(cli_call(cli, "invoke", *path, status=1, error=error), error)
+    assert_rejected(mcp_content(client, INVOKE, {"path": path}, error=error), error)
+
+
 def check_idle(cli, client):
     status = cli_call(cli, "status")
     assert not status["running_processes"], "Close Audacity before running the desktop suite"
-    assert client.call(STATUS) == status, "CLI and MCP reported different desktop status"
+    assert mcp_content(client, STATUS) == status, "CLI and MCP reported different desktop status"
     assert status["focused_window"] is None, status
-    error = "open Audacity 4 in your macOS session first"
-    cli_call(cli, "menu", status=1, error=error)
-    client.call(MENU, error=error)
-    cli_call(cli, "invoke", "Tracks", "New mono track", status=1, error=error)
-    client.call(INVOKE, {"path": ["Tracks", "New mono track"]}, error=error)
+    check_unavailable(cli, client, "open Audacity 4 in your macOS session first")
 
 
 def history_item(menu, prefix):
@@ -66,8 +90,16 @@ def history_item(menu, prefix):
 
 
 def check_menu_actions(cli, client, process, title):
+    def list_menu(*path):
+        cli_menu = cli_call(cli, "menu", *path)
+        menu = mcp_content(client, MENU, {"path": list(path)})
+        for key in ("path", "items", "focused_window"):
+            assert cli_menu[key] == menu[key], (key, cli_menu, menu)
+        assert menu["desktop"]["observation_id"] and menu["desktop"]["frontmost"], menu
+        return menu
+
     def edit_menu():
-        return client.call(MENU, {"path": ["Edit"]})
+        return mcp_content(client, MENU, {"path": ["Edit"]})
 
     def undo_enabled(expected):
         return wait_for(
@@ -75,11 +107,10 @@ def check_menu_actions(cli, client, process, title):
             lambda menu: history_item(menu, "Undo")["enabled"] is expected, process,
         )
 
-    top = cli_call(cli, "menu")
-    assert top == client.call(MENU) and top["focused_window"] == title, top
+    top = list_menu()
+    assert top["focused_window"] == title, top
     assert {"Edit", "Tracks"} <= {item["title"] for item in top["items"]}, top
-    tracks = cli_call(cli, "menu", "Tracks")
-    assert tracks == client.call(MENU, {"path": ["Tracks"]}), tracks
+    tracks = list_menu("Tracks")
     creates = [
         item["path"] for item in tracks["items"]
         if item["title"].casefold() == "new mono track" and item["enabled"] and not item["has_submenu"]
@@ -91,25 +122,31 @@ def check_menu_actions(cli, client, process, title):
     submenu = next(item["path"] for item in edit["items"] if item["has_submenu"])
     missing = ["Tracks", "Audacity E2E nonexistent command"]
 
-    cli_call(cli, "menu", *missing, status=1, error="menu path not found")
-    client.call(MENU, {"path": missing}, error="menu path not found")
+    cli_call(cli, "menu", *missing, status=1, error="menu path not found", json_output=False)
+    mcp_content(client, MENU, {"path": missing}, error="menu path not found")
     for path, expected, error in [
         (missing, title, "menu path not found"),
         (submenu, title, "path points to a submenu"),
         (disabled, title, "command is disabled"),
         (create, title + " stale", "focused Audacity window changed"),
     ]:
-        cli_call(cli, "invoke", "--expect-window", expected, *path, status=1, error=error)
-        client.call(INVOKE, {"path": path, "expected_window": expected}, error=error)
+        assert_rejected(cli_call(cli, "invoke", "--expect-window", expected, *path, status=1, error=error), error)
+        result = mcp_content(client, INVOKE, {"path": path, "expected_window": expected}, error=error)
+        assert_rejected(result, error)
         assert history_item(edit_menu(), "Undo") == history_item(edit, "Undo"), path
 
     # Verify each dispatch via Audacity's live Undo and Redo history.
     for create_with_mcp in (False, True):
         if create_with_mcp:
-            result = client.call(INVOKE, {"path": create, "expected_window": title})
+            tracks = list_menu("Tracks")
+            request = {"path": create, "observation_id": tracks["desktop"]["observation_id"]}
+            result = mcp_content(client, INVOKE, request)
+            replay = mcp_content(client, INVOKE, request, error="observation is stale")
+            assert_rejected(replay, "observation is stale")
+            assert replay["requires_observation"], replay
         else:
             result = cli_call(cli, "invoke", "--expect-window", title, *create)
-        assert result["dispatched"] and result["path"] == create, result
+        assert result["outcome"] == "dispatched" and result["dispatched"] and result["path"] == create, result
         assert result["focused_window_before"] == title, result
         edit = undo_enabled(True)
         undo = history_item(edit, "Undo")
@@ -118,12 +155,12 @@ def check_menu_actions(cli, client, process, title):
         if create_with_mcp:
             result = cli_call(cli, "invoke", "--expect-window", current_title, *undo["path"])
         else:
-            result = client.call(INVOKE, {"path": undo["path"], "expected_window": current_title})
-        assert result["dispatched"] and result["path"] == undo["path"], result
+            result = mcp_content(client, INVOKE, {"path": undo["path"], "observation_id": edit["desktop"]["observation_id"]})
+        assert result["outcome"] == "dispatched" and result["dispatched"] and result["path"] == undo["path"], result
         assert result["focused_window_before"] == current_title, result
         redo = history_item(undo_enabled(False), "Redo")
         assert redo["enabled"] and "new mono track" in redo["title"].casefold(), redo
-        title = client.call(STATUS)["focused_window"]
+        title = mcp_content(client, STATUS)["focused_window"]
 
 
 def check_desktop(cli, app, fixture, allow_access_denied, without_system_audio):
@@ -132,7 +169,9 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_system_audio):
         bundle = plistlib.load(stream)
     assert bundle["CFBundleIdentifier"] == "org.audacityteam.audacity4", bundle["CFBundleIdentifier"]
     executable = str(contents / "MacOS" / bundle["CFBundleExecutable"])
-    with mcp_session(cli, writes=True) as client, tempfile.TemporaryDirectory() as workspace:
+    environment = dict(os.environ, AUDACITY_MCP_REDUCED_DETAIL="0")
+    with mcp_client(cli, environment, "--enable-desktop-writes", name="desktop-e2e") as client, \
+            tempfile.TemporaryDirectory() as workspace:
         check_idle(cli, client)
         copied = Path(workspace) / "audacity-e2e.aup4"
         shutil.copyfile(fixture, copied)
@@ -147,21 +186,18 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_system_audio):
                 status = wait_for("Audacity process", lambda: cli_call(cli, "status"),
                                   lambda status: status["running_processes"] == [process.pid], process)
                 assert status["installed_version"] == bundle["CFBundleShortVersionString"], status
-                mcp_status = wait_for("MCP discovery of Audacity", lambda: client.call(STATUS),
+                mcp_status = wait_for("MCP discovery of Audacity", lambda: mcp_content(client, STATUS),
                                       lambda status: status["running_processes"] == [process.pid], process)
                 assert mcp_status["accessibility_granted"] == status["accessibility_granted"], mcp_status
                 if not status["accessibility_granted"]:
-                    error = "grant Accessibility access"
-                    cli_call(cli, "menu", status=1, error=error)
-                    client.call(MENU, error=error)
-                    cli_call(cli, "invoke", "Tracks", "New mono track", status=1, error=error)
-                    client.call(INVOKE, {"path": ["Tracks", "New mono track"]}, error=error)
+                    check_unavailable(cli, client, "grant Accessibility access")
                     message = "Desktop E2E: Accessibility unavailable. Denial passed; GUI actions were skipped."
                     print(message, flush=True)
                     assert allow_access_denied, message
                     return
-                status = wait_for("focused fixture window", lambda: client.call(STATUS),
-                                  lambda status: copied.stem in (status["focused_window"] or ""), process)
+                status = wait_for("focused fixture window", lambda: mcp_content(client, STATUS),
+                                  lambda status: copied.stem in (status["focused_window"] or "")
+                                  and (status.get("desktop") or {}).get("observation_id"), process)
                 check_menu_actions(cli, client, process, status["focused_window"])
             except Exception:
                 print(log_path.read_text(errors="replace")[-8000:], flush=True)

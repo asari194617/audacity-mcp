@@ -27,6 +27,17 @@ current `main` branch and keep the change focused.
 - Update affected documentation when commands, configuration, or behavior
   change. Use disposable audio and project files when testing.
 
+After `scripts/build-macos.sh`, run the agent workflow smoke test against the
+built executable:
+
+```sh
+python3 scripts/test-mcp-workflows.py --cli dist/audacity-desktop-mcp \
+    --project testdata/projects/tone.aup3
+```
+
+The Go suite also tests desktop Accessibility denial over MCP stdio with a
+simulated backend.
+
 ## Submit a pull request
 
 Open a pull request against `main` and describe the change, its motivation,
