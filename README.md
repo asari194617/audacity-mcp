@@ -151,8 +151,8 @@ coverage, and the workflow uploads the HTML report and raw profile.
 | Audacity desktop | App unavailable, Accessibility denial when applicable, invalid paths and disabled commands, stale-window protection, and track creation and Undo confirmed through the app's live history. |
 
 The desktop step launches the pinned Audacity 4.0.2 GUI in the hosted macOS
-runner's Terminal session. If macOS prompts Audacity for microphone access, the
-suite chooses Don't Allow. If the executable reports that Accessibility is
+runner's Terminal session. The Audacity process runs without audio devices in CI
+so device discovery cannot stall the menu tests. If Accessibility is
 unavailable, CI verifies that both entry points reject GUI operations and
 records the restricted coverage in the run summary. Run the workflow with
 `require_desktop` enabled to require the GUI operations to succeed.

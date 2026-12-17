@@ -138,11 +138,9 @@ jobs:
           out="$RUNNER_TEMP/audacity-gui.log"
           result="$RUNNER_TEMP/audacity-gui.exit"
           python="$(command -v python3)"
-          microphone_helper="$RUNNER_TEMP/dismiss-audacity-microphone"
-          xcrun swiftc scripts/dismiss-desktop-microphone.swift -o "$microphone_helper"
           args=(--cli "$PWD/dist/audacity-desktop-mcp"
                 --app "$RUNNER_TEMP/Audacity 4.app"
-                --microphone-dialog-helper "$microphone_helper"
+                --without-audio-devices
                 --project "$PWD/.audacity-source/src/trackedit/tests/data/testClipboard.aup4")
           if [[ "$REQUIRE_DESKTOP" != "true" ]]; then
             args+=(--allow-access-denied)
