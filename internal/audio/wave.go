@@ -9,12 +9,13 @@ import (
 )
 
 type wave struct {
-	channels   int
-	rate       int
-	bits       int
-	format     int
-	dataOffset int64
-	dataSize   int64
+	channels    int
+	rate        int
+	bits        int
+	format      int
+	channelMask uint32
+	dataOffset  int64
+	dataSize    int64
 }
 
 func (w wave) frameBytes() int { return w.channels * (w.bits / 8) }
@@ -103,6 +104,7 @@ func readWaveFormat(r io.Reader, size int64, w *wave) error {
 			int(le.Uint16(fmtBytes[18:20])) != w.bits || string(fmtBytes[28:40]) != string(guidTail[:]) {
 			return errors.New("unsupported WAVE extensible format")
 		}
+		w.channelMask = le.Uint32(fmtBytes[20:24])
 		w.format = int(le.Uint32(fmtBytes[24:28]))
 	}
 	if w.channels < 1 || w.channels > 8 || w.rate < 1 || w.rate > 768000 {

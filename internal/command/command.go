@@ -22,6 +22,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   status [--request-access]            Report desktop status and Accessibility access
   menu [TITLE ...]                     Inspect desktop menus
   invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
+  probe WAV                            Inspect a WAV file header
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
@@ -80,6 +81,11 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return inputError(diagnostics, parseErr.Error())
 		}
 		value, err = app.Desktop.Invoke(path, expected)
+	case "probe":
+		if len(args) != 2 || args[1] == "" {
+			return inputError(diagnostics, "probe requires one WAV path")
+		}
+		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")
