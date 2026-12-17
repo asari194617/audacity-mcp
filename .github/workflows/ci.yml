@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      require_desktop:
+        description: Fail if Accessibility is unavailable for desktop E2E
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -61,6 +66,8 @@ jobs:
         run: awk '/^total:/ { value = $NF + 0; found = 1 } END { exit !(found && value >= 75) }' coverage.txt
       - name: Build macOS universal binary
         run: scripts/build-macos.sh
+      - name: Exercise CLI, MCP stdio, and WAV batches
+        run: python3 scripts/test-cli-mcp.py --cli dist/audacity-desktop-mcp
       - name: Archive the executable with license notices
         run: tar -czf dist/audacity-mcp-macos-universal.tar.gz -C dist audacity-desktop-mcp LICENSES.txt
       - name: Archive corresponding source and dependencies
@@ -82,6 +89,68 @@ jobs:
           submodules: recursive
           path: .audacity-source
           persist-credentials: false
+      - name: Install pinned Audacity desktop for E2E
+        run: |
+          dmg="$RUNNER_TEMP/audacity-4.0.2.dmg"
+          curl --fail --location --retry 3 --output "$dmg" \
+            https://github.com/audacity/audacity/releases/download/Audacity-4.0.2/audacity-macOS-4.0.2-arm64.dmg
+          printf '%s  %s\n' fd462da6204cbf9758b44c7ce1c29d5fe5cab4f31ba308d33c125f1b170401c3 "$dmg" \
+            | shasum -a 256 -c
+          mount="$RUNNER_TEMP/audacity-dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          apps=("$mount"/*.app)
+          test "${#apps[@]}" -eq 1
+          ditto "${apps[0]}" "$RUNNER_TEMP/Audacity 4.app"
+          # This runner has a fresh user profile. Start with the project window unobstructed.
+          defaults write org.audacityteam.Audacity4 application.hasCompletedFirstLaunchSetup -bool true
+          defaults write org.audacityteam.Audacity4 application.welcomeDialogLastShownVersion -string 4.0.2
+          defaults write org.audacityteam.Audacity4 application.welcomeDialogShowOnStartup -bool false
+          defaults write org.audacityteam.Audacity4 application.checkForUpdate -bool false
+      - name: Exercise Audacity desktop through CLI and MCP
+        timeout-minutes: 5
+        env:
+          REQUIRE_DESKTOP: ${{ inputs.require_desktop }}
+        run: |
+          command_file="$RUNNER_TEMP/audacity-gui.command"
+          out="$RUNNER_TEMP/audacity-gui.log"
+          result="$RUNNER_TEMP/audacity-gui.exit"
+          python="$(command -v python3)"
+          args=(--cli "$PWD/dist/audacity-desktop-mcp"
+                --app "$RUNNER_TEMP/Audacity 4.app"
+                --project "$PWD/.audacity-source/src/trackedit/tests/data/testClipboard.aup4")
+          if [[ "$REQUIRE_DESKTOP" != "true" ]]; then
+            args+=(--allow-access-denied)
+          fi
+          {
+            printf '#!/bin/bash\nexec >%q 2>&1\nresult=%q\n' "$out" "$result"
+            printf '%q ' "$python" -u "$PWD/scripts/test-desktop.py" "${args[@]}"
+            printf '\n'
+            cat <<'COMMAND'
+          code=$?
+          printf '%s\n' "$code" > "$result.tmp"
+          mv "$result.tmp" "$result"
+          COMMAND
+          } > "$command_file"
+          chmod +x "$command_file"
+          # Terminal is preconfigured for Accessibility on the hosted runner image.
+          open -b com.apple.Terminal "$command_file"
+          for ((second = 0; second < 180; second++)); do
+            if [[ -f "$result" ]]; then
+              cat "$out"
+              /usr/bin/grep '^Desktop E2E:' "$out" >> "$GITHUB_STEP_SUMMARY" || true
+              if /usr/bin/grep -q 'GUI actions were skipped' "$out"; then
+                echo "::warning::Accessibility is unavailable. Only desktop denial paths were verified."
+              fi
+              status="$(cat "$result")"
+              exit "$status"
+            fi
+            sleep 1
+          done
+          if [[ -f "$out" ]]; then cat "$out"; fi
+          echo "::error::Audacity desktop E2E did not finish in the Terminal session."
+          exit 1
+
       - name: Install Audacity build tools and Qt
         run: |
           python3 -m venv "$RUNNER_TEMP/audacity-tools"

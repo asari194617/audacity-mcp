@@ -7,67 +7,22 @@ import json
 import math
 import os
 from pathlib import Path
-import select
 import shutil
 import sqlite3
 import struct
-import subprocess
 import tempfile
 import wave
 
+from e2e_support import cli_call, mcp_session
+
 
 def manifest(cli, jobs, environment):
-    run = subprocess.run(
-        [cli, "projects", "-"],
-        input=json.dumps({"workers": 2, "jobs": jobs}),
-        capture_output=True,
-        text=True,
-        timeout=90,
-        env=environment,
+    reply = cli_call(
+        cli, "projects", "-", stdin=json.dumps({"workers": 2, "jobs": jobs}),
+        environment=environment,
     )
-    reply = json.loads(run.stdout)
-    assert run.returncode == 0, (run.stderr, reply)
     assert not any("error" in job for job in reply["jobs"]), reply
     return reply["jobs"]
-
-
-def mcp_call(cli, environment, arguments):
-    with subprocess.Popen(
-        [cli, "serve", "--enable-writes"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        env=environment,
-    ) as process:
-        def send(method, params=None, request_id=None):
-            data = {"jsonrpc": "2.0", "method": method}
-            if params is not None:
-                data["params"] = params
-            if request_id is not None:
-                data["id"] = request_id
-            process.stdin.write(json.dumps(data).encode() + b"\n")
-            process.stdin.flush()
-            if request_id is None:
-                return None
-            assert select.select([process.stdout], [], [], 90)[0], method
-            response = json.loads(process.stdout.readline())
-            assert response["id"] == request_id, response
-            assert "result" in response, response
-            return response["result"]
-
-        try:
-            send("initialize", {
-                "protocolVersion": "2025-11-25", "capabilities": {},
-                "clientInfo": {"name": "project-engine-ci", "version": "1"},
-            }, 1)
-            send("notifications/initialized")
-            result = send("tools/call", {
-                "name": "audacity_process_projects", "arguments": arguments,
-            }, 2)
-            assert not result.get("isError"), result
-            return result["structuredContent"]["jobs"]
-        finally:
-            process.stdin.close()
-            process.wait(timeout=10)
 
 
 def peak(path):
@@ -79,6 +34,64 @@ def peak(path):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_project_failures(cli, environment, legacy, modern, reference, folder):
+    missing = folder / "missing.aup3"
+    corrupt = folder / "corrupt.aup3"
+    corrupt.write_bytes(b"not a project database")
+    original = digest(legacy), digest(modern), digest(reference)
+    with mcp_session(cli, environment=environment) as reader:
+        inputs = [str(legacy), str(missing), str(modern)]
+        read = reader.call("audacity_inspect_projects", {"inputs": inputs})["jobs"]
+        assert [job["input"] for job in read] == inputs, read
+        assert read[0]["tracks"] and read[2]["tracks"] and "missing.aup3" in read[1]["error"], read
+
+    with mcp_session(cli, writes=True, environment=environment) as client:
+        tool = "audacity_process_projects"
+        for entry_point in ("cli", "mcp"):
+            invalid_export = folder / f"{entry_point}-invalid.wav"
+            output = folder / f"{entry_point}-valid.wav"
+            jobs = [
+                {"input": str(corrupt)},
+                {"input": str(legacy), "output_wav": str(output)},
+                {"input": str(legacy), "output_wav": str(invalid_export),
+                 "edits": [{"track": 999, "gain_db": -6}]},
+                {"input": str(modern), "output_wav": str(reference)},
+                {"input": str(legacy), "output_project": str(folder / "unsupported.aup3")},
+                {"input": str(legacy), "edits": [{"track": 0, "mute": True}]},
+            ]
+            batch = {"workers": 2, "jobs": jobs}
+            if entry_point == "cli":
+                result = cli_call(cli, "projects", "-", stdin=json.dumps(batch),
+                                  environment=environment, status=1)
+            else:
+                result = client.call(tool, batch)
+            corrupt_job, good, edit, overwrite, extension, no_output = result["jobs"]
+            assert corrupt_job["input"] == str(corrupt) and corrupt_job["error"], corrupt_job
+            assert good["exported_wav"] == str(output) and peak(output) > 0, good
+            assert "outside the project's audio tracks" in edit["error"] and not invalid_export.exists(), edit
+            assert "output already exists" in overwrite["error"], overwrite
+            assert ".aup4 extension" in extension["error"], extension
+            assert "edits require an output path" in no_output["error"], no_output
+
+        for jobs, error in [
+            ([{"input": str(legacy), "output_project": str(modern)}, {"input": str(modern)}],
+             "an output path is also an input project"),
+            ([{"input": str(legacy), "output_wav": str(reference)}] * 2, "duplicate output path"),
+        ]:
+            batch = {"jobs": jobs}
+            cli_call(cli, "projects", "-", stdin=json.dumps(batch),
+                     environment=environment, status=1, error=error)
+            client.call(tool, batch, error=error)
+
+    assert (digest(legacy), digest(modern), digest(reference)) == original
+    missing_worker = dict(environment, AUDACITY_PROJECT_WORKER=str(folder / "absent-worker"))
+    batch = {"jobs": [{"input": str(legacy)}]}
+    cli_call(cli, "projects", "-", stdin=json.dumps(batch),
+             environment=missing_worker, status=1, error="cannot start the Audacity project worker")
+    with mcp_session(cli, writes=True, environment=missing_worker) as client:
+        client.call(tool, batch, error="cannot start the Audacity project worker")
 
 
 def add_realtime_effects(source, destination, track=None, master=None):
@@ -176,10 +189,11 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     add_realtime_effects(legacy, missing, master=(unavailable, True, True))
     missing_wav = folder / "unavailable.wav"
     missing_save = folder / "unavailable.aup4"
-    results = mcp_call(cli, environment, {"jobs": [
-        {"input": str(missing), "output_wav": str(missing_wav)},
-        {"input": jobs[-1]["input"], "output_project": str(missing_save)},
-    ]})
+    with mcp_session(cli, writes=True, environment=environment) as client:
+        results = client.call("audacity_process_projects", {"jobs": [
+            {"input": str(missing), "output_wav": str(missing_wav)},
+            {"input": jobs[-1]["input"], "output_project": str(missing_save)},
+        ]})["jobs"]
     assert "unavailable realtime effect on master" in results[0]["error"], results
     assert "unavailable realtime effect on master" in results[1]["error"], results
     assert not missing_wav.exists() and not missing_save.exists()
@@ -260,7 +274,8 @@ def main():
                 "output_project": str(folder / f"edited-{index}.aup4"),
                 "output_wav": str(folder / f"edited-{index}.wav"),
             })
-        edited = mcp_call(cli, environment, {"workers": 2, "jobs": jobs})
+        with mcp_session(cli, writes=True, environment=environment) as client:
+            edited = client.call("audacity_process_projects", {"workers": 2, "jobs": jobs})["jobs"]
         assert len(edited) == 2
         for first, job, returned in zip(originals, jobs, edited):
             assert "error" not in returned, returned
@@ -281,9 +296,11 @@ def main():
         # input project bytes must stay identical after the workers shut down.
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
+        check_project_failures(cli, environment, legacy, modern, Path(originals[0]["exported_wav"]), folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
+        print("Mixed project batches, unsafe destinations, invalid edits, and the missing worker were handled.")
         print("Parallel snapshots included committed WAL changes and preserved the source database.")
         print("Realtime track and master effects rendered to WAV and survived project save and reopen.")
 

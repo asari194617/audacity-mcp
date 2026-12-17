@@ -140,11 +140,35 @@ scripts/build-macos.sh
 ```
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
-the universal build, and real Audacity project integration tests on pull
-requests. Its run summary reports Go statement coverage. The gate is 75% of Go
-statements, and the workflow uploads the HTML
-report and raw profile. See
-[architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
+the universal build, and the E2E suites on pull requests. Its run summary reports
+Go statement coverage. The gate is 75% of Go statements, and the workflow
+uploads the HTML report and raw profile.
+
+| E2E suite | Checks through the built CLI and MCP stdio |
+| --- | --- |
+| CLI, MCP and WAV | CLI exit codes and malformed manifests, MCP initialization and tool permissions, argument errors, filtered audio, partial batch failure, and no-clobber writes across processes. |
+| Audacity project engine | `.aup3` and `.aup4` input, edits, WAV export, `.aup4` save and reopen, SQLite WAL snapshots, bad inputs and edits, missing workers, and unsafe output paths. |
+| Audacity desktop | App unavailable, Accessibility denial when applicable, invalid paths and disabled commands, stale-window protection, and track creation and Undo confirmed through the app's live history. |
+
+The desktop step launches the pinned Audacity 4.0.2 GUI in the hosted macOS
+runner's Terminal session. If the executable reports that Accessibility is
+unavailable, CI verifies that both entry points reject GUI operations and
+records the restricted coverage in the run summary. Run the workflow with
+`require_desktop` enabled to require the GUI operations to succeed.
+
+To run the desktop suite locally, use an English-language Audacity 4 on a
+logged-in macOS desktop. Dismiss Audacity's first-run dialogs, quit the app,
+and grant Accessibility to the Terminal hosting the test. Pass a saved
+`.aup4` project with a clean undo history. The suite opens a temporary copy
+and closes the Audacity process it starts.
+
+```sh
+python3 scripts/test-cli-mcp.py --cli dist/audacity-desktop-mcp
+python3 scripts/test-desktop.py --cli dist/audacity-desktop-mcp \
+  --app '/Applications/Audacity 4.app' --project /path/to/fixture.aup4
+```
+
+See [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
 
 ## License
