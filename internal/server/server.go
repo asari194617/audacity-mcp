@@ -55,12 +55,12 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 	mcp.AddTool(service, &mcp.Tool{
 		Name: "audacity_inspect_projects", Description: "Open saved .aup3 or .aup4 project snapshots without the GUI and list their audio tracks.",
 		Annotations: readonly,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ProjectInspection) (*mcp.CallToolResult, projects.BatchResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input ProjectInspection) (*mcp.CallToolResult, projects.BatchResult, error) {
 		batch := projects.Batch{Workers: input.Workers, Jobs: make([]projects.Job, 0, len(input.Inputs))}
 		for _, path := range input.Inputs {
 			batch.Jobs = append(batch.Jobs, projects.Job{Input: path, RecoverAutosave: input.RecoverAutosave})
 		}
-		result, err := projectEngine.Run(ctx, batch)
+		result, err := projectEngine.Run(withBatchProgress(ctx, req, len(batch.Jobs)), batch)
 		return nil, result, err
 	})
 	if enableWrites {
@@ -68,8 +68,8 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 			Name:        "audacity_process_projects",
 			Description: "Open independent .aup3 or .aup4 project snapshots with Audacity, edit audio tracks, optionally save a new .aup4 and export a new WAV. Requires a configured Audacity console worker.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local},
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, input projects.Batch) (*mcp.CallToolResult, projects.BatchResult, error) {
-			result, err := projectEngine.Run(ctx, input)
+		}, func(ctx context.Context, req *mcp.CallToolRequest, input projects.Batch) (*mcp.CallToolResult, projects.BatchResult, error) {
+			result, err := projectEngine.Run(withBatchProgress(ctx, req, len(input.Jobs)), input)
 			return nil, result, err
 		})
 		mcp.AddTool(service, &mcp.Tool{Name: "audacity_invoke_menu", Description: "Dispatch a command to the running Audacity desktop, optionally guarding the focused window.",
@@ -80,8 +80,8 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 			})
 		mcp.AddTool(service, &mcp.Tool{Name: "audacity_process_batch", Description: "Process independent WAV jobs in parallel without opening Audacity. Each job writes a new file and reports its own result. Use absolute paths for MCP.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local}},
-			func(ctx context.Context, _ *mcp.CallToolRequest, input audio.Batch) (*mcp.CallToolResult, audio.BatchResult, error) {
-				value, err := engine.Run(ctx, input)
+			func(ctx context.Context, req *mcp.CallToolRequest, input audio.Batch) (*mcp.CallToolResult, audio.BatchResult, error) {
+				value, err := engine.Run(withBatchProgress(ctx, req, len(input.Jobs)), input)
 				return nil, value, err
 			})
 	}

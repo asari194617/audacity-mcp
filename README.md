@@ -112,6 +112,9 @@ when calling the batch tool. The transport is local stdio.
 | `audacity_list_menu` | Lists exact menu titles and enabled states |
 | `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
 
+See [MCP batch progress and cancellation](docs/architecture.md#mcp-batch-progress-and-cancellation)
+for the progress token and output handling contract.
+
 ## Audacity desktop compatibility
 
 The desktop tools require a running Audacity 4 app and macOS Accessibility

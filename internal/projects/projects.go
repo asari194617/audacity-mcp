@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/progress"
 )
 
 type Edit struct {
@@ -107,6 +109,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if err != nil {
 		return BatchResult{}, err
 	}
+	progress.Report(ctx, progress.Queued, 0)
 	if err := verifyWorker(ctx, worker); err != nil {
 		return BatchResult{}, err
 	}
@@ -126,12 +129,14 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 		pending.Go(func() {
 			for index := range queue {
 				job := batch.Jobs[index]
-				out, err := e.runJob(ctx, worker, job)
+				jobCtx := progress.ForJob(ctx, index)
+				out, err := e.runJob(jobCtx, worker, job)
 				if err != nil {
 					out.Error = err.Error()
 				}
 				out.Input = job.Input
 				result.Jobs[index] = out
+				progress.Report(jobCtx, progress.Finished, 0)
 			}
 		})
 	}
@@ -199,6 +204,7 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	progress.Report(ctx, progress.Running, 0)
 	if err := validateJob(job); err != nil {
 		return result, err
 	}
@@ -232,6 +238,7 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		}
 		defer cleanup()
 	}
+	reportExport := job.OutputWAV != "" && progress.Enabled(ctx)
 	request := struct {
 		Input         string `json:"input"`
 		StagedProject string `json:"staged_project"`
@@ -239,7 +246,8 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		SaveProject   bool   `json:"save_project"`
 		Recover       bool   `json:"recover_autosave"`
 		Edits         []Edit `json:"edits"`
-	}{source, project, wav, job.OutputProject != "", job.RecoverAutosave, job.Edits}
+		ReportExport  bool   `json:"report_export_progress,omitempty"`
+	}{source, project, wav, job.OutputProject != "", job.RecoverAutosave, job.Edits, reportExport}
 	requestPath, responsePath := filepath.Join(scratch, "request.json"), filepath.Join(scratch, "response.json")
 	data, err := json.Marshal(request)
 	if err != nil {
@@ -252,6 +260,9 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	cmd := exec.CommandContext(ctx, worker, requestPath, responsePath)
 	cmd.Dir = scratch
 	cmd.Stdout, cmd.Stderr = io.Discard, &logs
+	if reportExport {
+		cmd.Stdout = &exportProgress{ctx: ctx}
+	}
 	if err := cmd.Run(); err != nil {
 		return result, workerFailure(ctx, err, &logs)
 	}
@@ -269,17 +280,20 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	if job.OutputProject != "" || job.OutputWAV != "" {
+		progress.Report(ctx, progress.Publishing, 0)
+	}
 	if job.OutputProject != "" {
 		if err := closedProject(project); err != nil {
 			return result, err
 		}
-		if err := publish(project, job.OutputProject); err != nil {
+		if err := publish(ctx, project, job.OutputProject); err != nil {
 			return result, err
 		}
 		result.SavedProject = job.OutputProject
 	}
 	if job.OutputWAV != "" {
-		if err := publish(wav, job.OutputWAV); err != nil {
+		if err := publish(ctx, wav, job.OutputWAV); err != nil {
 			return result, err
 		}
 		result.ExportedWAV = job.OutputWAV
@@ -352,13 +366,16 @@ func closedProject(path string) error {
 	return nil
 }
 
-func publish(staged, destination string) error {
+func publish(ctx context.Context, staged, destination string) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("Audacity did not finish writing its output")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := os.Link(staged, destination); err != nil {
 		return fmt.Errorf("publish %q without overwriting: %w", destination, err)

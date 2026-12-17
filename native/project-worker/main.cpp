@@ -252,13 +252,30 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const QJsonArray& edits)
 class ExportProgress final : public ExportProcessorDelegate
 {
 public:
+    explicit ExportProgress(bool report) : report{report} {}
+
     bool IsCancelled() const override { return false; }
     bool IsStopped() const override { return false; }
     void SetStatusString(const TranslatableString&) override {}
-    void OnProgress(double) override {}
+    void OnProgress(double fraction) override
+    {
+        if (!report || !std::isfinite(fraction) || fraction <= 0 || fraction > 1) {
+            return;
+        }
+        const int percent = static_cast<int>(fraction * 100);
+        if (percent > lastPercent) {
+            lastPercent = percent;
+            std::cout << "audacity-export-progress " << percent << std::endl;
+        }
+    }
+
+private:
+    const bool report;
+    int lastPercent = 0;
 };
 
-void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path)
+void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
+                bool reportProgress)
 {
     const auto& trackList = TrackList::Get(project);
     const auto endTime = trackList.GetEndTime();
@@ -286,7 +303,7 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
                                       false, rate, stereo ? 2 : 1)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
-        ExportProgress progress;
+        ExportProgress progress{reportProgress};
         if (processor->Process(progress) != ExportResult::Success) {
             throw std::runtime_error("Audacity WAV export failed");
         }
@@ -338,7 +355,7 @@ QJsonObject run(const QJsonObject& request)
     }
     applyEdits(tracks, request.value("edits").toArray());
     if (!wav.isEmpty()) {
-        exportWave(project, tracks, wav);
+        exportWave(project, tracks, wav, request.value("report_export_progress").toBool());
     }
     if (save && !accessor.save(copy.toStdString())) {
         throw std::runtime_error("Audacity could not save the edited project");

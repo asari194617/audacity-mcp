@@ -13,6 +13,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import time
 import wave
 
 
@@ -31,11 +32,14 @@ def manifest(cli, jobs, environment):
     return reply["jobs"]
 
 
-def mcp_call(cli, environment, arguments):
+def mcp_call(cli, environment, arguments, *, expect_export_progress=False):
+    token = "project-engine-ci-batch"
+    updates = []
     with subprocess.Popen(
         [cli, "serve", "--enable-writes"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
+        bufsize=0,
         env=environment,
     ) as process:
         def send(method, params=None, request_id=None):
@@ -48,11 +52,21 @@ def mcp_call(cli, environment, arguments):
             process.stdin.flush()
             if request_id is None:
                 return None
-            assert select.select([process.stdout], [], [], 90)[0], method
-            response = json.loads(process.stdout.readline())
-            assert response["id"] == request_id, response
-            assert "result" in response, response
-            return response["result"]
+            deadline = time.monotonic() + 90
+            while True:
+                timeout = max(0, deadline - time.monotonic())
+                assert select.select([process.stdout], [], [], timeout)[0], method
+                response = json.loads(process.stdout.readline())
+                if response.get("method") == "notifications/progress":
+                    update = response["params"]
+                    assert update["progressToken"] == token, update
+                    assert update["total"] == len(arguments["jobs"]), update
+                    assert not updates or update["progress"] > updates[-1]["progress"], update
+                    updates.append(update)
+                    continue
+                assert response["id"] == request_id, response
+                assert "result" in response, response
+                return response["result"]
 
         try:
             send("initialize", {
@@ -62,8 +76,13 @@ def mcp_call(cli, environment, arguments):
             send("notifications/initialized")
             result = send("tools/call", {
                 "name": "audacity_process_projects", "arguments": arguments,
+                "_meta": {"progressToken": token},
             }, 2)
             assert not result.get("isError"), result
+            assert updates and updates[0]["progress"] == 0, updates
+            assert updates[-1]["progress"] == len(arguments["jobs"]), updates
+            if expect_export_progress:
+                assert any("exporting WAV" in update["message"] for update in updates), updates
             return result["structuredContent"]["jobs"]
         finally:
             process.stdin.close()
@@ -260,7 +279,7 @@ def main():
                 "output_project": str(folder / f"edited-{index}.aup4"),
                 "output_wav": str(folder / f"edited-{index}.wav"),
             })
-        edited = mcp_call(cli, environment, {"workers": 2, "jobs": jobs})
+        edited = mcp_call(cli, environment, {"workers": 2, "jobs": jobs}, expect_export_progress=True)
         assert len(edited) == 2
         for first, job, returned in zip(originals, jobs, edited):
             assert "error" not in returned, returned

@@ -27,6 +27,39 @@ WAV batches use this in-process path. Project jobs use the separate
 export classes run in that worker under QCoreApplication. The Go coordinator
 only schedules I/O, validates requests, and publishes completed files.
 
+## MCP batch progress and cancellation
+
+For `audacity_process_batch`, `audacity_inspect_projects`, and
+`audacity_process_projects`, include a unique `"_meta": {"progressToken": "my-batch"}`
+in the `tools/call` params to opt in. Tokens can be strings or integers in the
+JSON safe integer range. Without a token the call returns its regular result.
+The CLI writes its usual JSON without progress notifications.
+[MCP progress specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)
+
+Each `notifications/progress` message echoes the token. The total is the job
+count. Each job contributes up to one unit to the strictly increasing
+progress value. The message describes the current phase and, after the batch
+is queued, how many jobs have finished, including failures. WAV rendering
+reports frame progress. Project jobs report WAV export percentages when
+the installed console worker supports them. Messages may skip intermediate
+steps. The server sends the first update for a phase and the final update
+immediately, and limits other updates to four per second per call.
+The tool result still reports the outcome of each job in manifest order.
+
+To cancel, send `notifications/cancelled` with the `tools/call` request ID.
+A client should mark the call cancelled locally and stop expecting a result.
+Older protocol versions can still deliver a response after cancellation.
+Ignore late progress or responses for the cancelled request. The server
+stops sending progress when it observes cancellation and the call ends
+after active workers stop and remove their staging files.
+[MCP cancellation specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)
+
+An output already linked at its requested destination survives cancellation.
+Each link is atomic, and a project job can publish its saved project and WAV
+separately. If cancellation leaves you without a result, check each requested
+destination independently before retrying. Use fresh paths to retry work whose
+outcome is uncertain. The server will refuse to overwrite existing files.
+
 ## Desktop compatibility
 
 The bridge selects the Audacity 4 bundle identifier and resolves exact

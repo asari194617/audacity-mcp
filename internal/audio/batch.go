@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/progress"
 )
 
 type Job struct {
@@ -79,16 +81,19 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 		queue <- index
 	}
 	close(queue)
+	progress.Report(ctx, progress.Queued, 0)
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
 			for index := range queue {
 				job := batch.Jobs[index]
-				out, err := e.runWithSlot(ctx, job)
+				jobCtx := progress.ForJob(ctx, index)
+				out, err := e.runWithSlot(jobCtx, job)
 				if err != nil {
 					out = JobResult{Input: job.Input, Output: job.Output, Error: err.Error()}
 				}
 				result.Jobs[index] = out
+				progress.Report(jobCtx, progress.Finished, 0)
 			}
 		})
 	}
@@ -105,6 +110,7 @@ func (e *Engine) runWithSlot(ctx context.Context, job Job) (JobResult, error) {
 		if err := ctx.Err(); err != nil {
 			return JobResult{}, err
 		}
+		progress.Report(ctx, progress.Running, 0)
 		return e.run(ctx, job)
 	}
 }
@@ -219,6 +225,7 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 	if err := file.Close(); err != nil {
 		return err
 	}
+	progress.Report(ctx, progress.Publishing, 0)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -241,6 +248,8 @@ func render(ctx context.Context, in io.Reader, out io.Writer, w wave, frames int
 	raw := make([]byte, blockFrames*w.frameBytes())
 	samples := make([]float32, blockFrames*w.channels)
 	written := make([]byte, len(samples)*4)
+	report := progress.Enabled(ctx)
+	lastPercent := 0
 	for offset := int64(0); offset < frames; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -267,6 +276,13 @@ func render(ctx context.Context, in io.Reader, out io.Writer, w wave, frames int
 			return err
 		}
 		offset += int64(count)
+		if report {
+			percent := int(offset * 100 / frames)
+			if percent > lastPercent {
+				progress.Report(ctx, progress.RenderingWAV, percent)
+				lastPercent = percent
+			}
+		}
 	}
 	return nil
 }
