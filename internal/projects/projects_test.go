@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,5 +188,58 @@ func TestValidatesProjectJobsAndWorker(t *testing.T) {
 		if err := validateJob(job); err == nil {
 			t.Fatal("accepted invalid job", job)
 		}
+	}
+}
+
+func TestValidateJobEditBoundaries(t *testing.T) {
+	track := 0
+	edit := func(name *string, gain, pan, split *float64) Edit {
+		return Edit{Track: &track, Name: name, GainDB: gain, Pan: pan, SplitAtSeconds: split}
+	}
+	minGain, maxGain := -60.0, 36.0
+	left, right := -1.0, 1.0
+	zero := 0.0
+	belowMinGain := math.Nextafter(minGain, math.Inf(-1))
+	aboveMaxGain := math.Nextafter(maxGain, math.Inf(1))
+	beyondLeft := math.Nextafter(left, math.Inf(-1))
+	beyondRight := math.Nextafter(right, math.Inf(1))
+	nan, infinity := math.NaN(), math.Inf(1)
+	negativeTime := -0.001
+	// Use multibyte text to distinguish the UTF-8 byte limit from a rune limit.
+	maxName := strings.Repeat("é", 512)
+	longName := maxName + "a"
+	blankName, nulName := " \t", "a\x00b"
+
+	for _, tc := range []struct {
+		name      string
+		edit      Edit
+		count     int
+		wantError string
+	}{
+		{"inclusive lower limits", edit(&maxName, &minGain, &left, &zero), 128, ""},
+		{"inclusive upper gain and pan limits", edit(nil, &maxGain, &right, nil), 1, ""},
+		{"one extra edit", edit(&maxName, nil, nil, nil), 129, "up to 128 edits"},
+		{"name one byte too long", edit(&longName, nil, nil, nil), 1, "at most 1024 bytes"},
+		{"blank name", edit(&blankName, nil, nil, nil), 1, "nonblank"},
+		{"name containing NUL", edit(&nulName, nil, nil, nil), 1, "nonblank"},
+		{"gain just below minimum", edit(nil, &belowMinGain, nil, nil), 1, "invalid gain, pan or split"},
+		{"gain just above maximum", edit(nil, &aboveMaxGain, nil, nil), 1, "invalid gain, pan or split"},
+		{"pan just beyond left", edit(nil, nil, &beyondLeft, nil), 1, "invalid gain, pan or split"},
+		{"pan just beyond right", edit(nil, nil, &beyondRight, nil), 1, "invalid gain, pan or split"},
+		{"NaN gain", edit(nil, &nan, nil, nil), 1, "invalid gain, pan or split"},
+		{"infinite split", edit(nil, nil, nil, &infinity), 1, "invalid gain, pan or split"},
+		{"negative split", edit(nil, nil, nil, &negativeTime), 1, "invalid gain, pan or split"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job := Job{Input: "source.aup3", OutputProject: "result.aup4", Edits: slices.Repeat([]Edit{tc.edit}, tc.count)}
+			err := validateJob(job)
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("validateJob error = %v, want %q", err, tc.wantError)
+			}
+		})
 	}
 }

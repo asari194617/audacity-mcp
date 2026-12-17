@@ -62,3 +62,34 @@ func TestInvokeOptionEqualsSyntax(t *testing.T) {
 		t.Fatal("accepted a duplicate window guard")
 	}
 }
+
+func TestReadManifestByteLimit(t *testing.T) {
+	const maxBytes = 1 << 20
+	const manifest = `{"workers":1,"jobs":[{"input":"source.wav","output":"output.wav"}]}`
+	for _, tc := range []struct {
+		name      string
+		size      int
+		wantError string
+	}{
+		{"one byte below the limit", maxBytes - 1, ""},
+		{"exactly at the limit", maxBytes, ""},
+		{"one byte above the limit", maxBytes + 1, "manifest exceeds 1 MiB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := manifest + strings.Repeat(" ", tc.size-len(manifest))
+			batch, err := readManifest[audio.Batch](strings.NewReader(input))
+			if tc.wantError != "" {
+				if err == nil || err.Error() != tc.wantError {
+					t.Fatalf("readManifest error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if batch.Workers != 1 || len(batch.Jobs) != 1 || batch.Jobs[0].Input != "source.wav" || batch.Jobs[0].Output != "output.wav" {
+				t.Fatalf("readManifest returned %+v", batch)
+			}
+		})
+	}
+}
