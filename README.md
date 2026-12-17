@@ -9,6 +9,29 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ## Install
 
+### Homebrew on macOS
+
+Add this repository as a tap and install the shared CLI and MCP executable:
+
+```sh
+brew tap asari194617/audacity-mcp https://github.com/asari194617/audacity-mcp.git
+brew install --cask asari194617/audacity-mcp/audacity-mcp
+audacity-desktop-mcp effects
+```
+
+To update both the CLI and MCP server, run:
+
+```sh
+brew update
+brew upgrade --cask asari194617/audacity-mcp/audacity-mcp
+```
+
+Restart your MCP client after upgrading so it starts the new executable.
+The Homebrew cask currently installs the v0.2.0 preview release. Build from
+source for features added after that release, including headless project jobs.
+
+### Download or build from source
+
 Download `audacity-mcp-macos-universal.tar.gz` from the
 [GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) or the
 `audacity-mcp-macos-universal` artifact in
@@ -20,15 +43,16 @@ and includes the Go dependencies and build scripts.
 
 To build from source on macOS 13 or later, install Go 1.25 or newer and the
 Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
-written to `dist/audacity-desktop-mcp`.
+written to `dist/audacity-desktop-mcp`. For a manual download or a source
+build, use the path to your executable in the examples below.
 
 ## Process WAV files without the GUI
 
 ```sh
-./audacity-desktop-mcp effects
-./audacity-desktop-mcp batch manifest.json
+audacity-desktop-mcp effects
+audacity-desktop-mcp batch manifest.json
 # With an existing source.wav, a two-file parallel example:
-./audacity-desktop-mcp batch - <<'JSON'
+audacity-desktop-mcp batch - <<'JSON'
 {
   "workers": 2,
   "jobs": [
@@ -82,7 +106,7 @@ returns the audio tracks and label count.
 
 ```sh
 export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
-./audacity-desktop-mcp projects manifest.json
+audacity-desktop-mcp projects manifest.json
 ```
 
 The worker links Audacity's own project and export code. It runs once per job
@@ -92,11 +116,17 @@ and desktop commands directly.
 
 ## Codex and other MCP clients
 
-Register the executable as a local stdio server. Use an absolute path.
+Register the Homebrew executable as a local stdio server:
 
 ```sh
-codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-writes
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-writes
 ```
+
+For a manual download or source build, substitute the absolute path to the
+executable. If an existing `audacity` entry points to a different install,
+run `codex mcp remove audacity` before adding it again and carry over any
+custom arguments or environment variables. The Homebrew path stays the same
+across upgrades, so you only need to register it once.
 
 Start a fresh Codex session and use `/mcp` to see the configured server.
 Omit `--enable-writes` for read-only access. Use absolute input and output paths
@@ -120,9 +150,9 @@ Open **System Settings → Privacy & Security → Accessibility** if the status
 shows that access is missing. The request command can show the system prompt.
 
 ```sh
-./audacity-desktop-mcp status --request-access
-./audacity-desktop-mcp menu Edit Clip
-./audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
+audacity-desktop-mcp status --request-access
+audacity-desktop-mcp menu Edit Clip
+audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
 Use the exact menu path and focused window title reported on your Mac.
