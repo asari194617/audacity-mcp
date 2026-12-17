@@ -1,12 +1,15 @@
 """Exercise the real Audacity project worker through CLI JSON and MCP stdio."""
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import select
+import shutil
+import sqlite3
 import struct
 import subprocess
 import tempfile
@@ -76,6 +79,30 @@ def peak(path):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_live_wal(cli, environment, legacy, reference, folder):
+    source = folder / "live.aup3"
+    shutil.copyfile(legacy, source)
+    with closing(sqlite3.connect(source)) as database:
+        assert database.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        database.execute("PRAGMA wal_autocheckpoint=0")
+        original = digest(source)
+        (samples,) = database.execute("SELECT samples FROM sampleblocks WHERE blockid=1").fetchone()
+        boosted = b"".join(struct.pack("<f", sample * 2) for (sample,) in struct.iter_unpack("<f", samples))
+        database.execute("UPDATE sampleblocks SET samples=? WHERE blockid=1", (boosted,))
+        database.commit()
+        database.execute("UPDATE sampleblocks SET samples=zeroblob(length(samples)) WHERE blockid=1")
+
+        jobs = [
+            {"input": str(source), "output_wav": str(folder / f"live-{index}.wav")}
+            for index in range(2)
+        ]
+        output = manifest(cli, jobs, environment)
+        for job in output:
+            assert 1.9 < peak(job["exported_wav"]) / peak(reference) < 2.1, job
+        assert digest(source) == original
+        database.rollback()
 
 
 def main():
@@ -150,7 +177,9 @@ def main():
         # input project bytes must stay identical after the workers shut down.
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
+        check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
+        print("Parallel snapshots included committed WAL changes and preserved the source database.")
 
 
 if __name__ == "__main__":

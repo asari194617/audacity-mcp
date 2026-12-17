@@ -21,6 +21,7 @@
 #include <wx/log.h>
 
 #include "au3-basic-ui/BasicUI.h"
+#include "au3-files/FileNames.h"
 #include "au3-files/TempDirectory.h"
 #include "au3-import-export/ExportPlugin.h"
 #include "au3-label-track/LabelTrack.h"
@@ -344,6 +345,7 @@ int main(int argc, char** argv)
         const auto settings = QFileInfo(input.fileName()).absolutePath();
         TempDirectory::SetDefaultTempDir(wxPath(settings));
         InitPreferences(std::make_unique<SettingsWX>(wxPath(settings + "/audacity-worker.cfg")));
+        FileNames::UpdateDefaultPath(FileNames::Operation::Temp, wxPath(settings));
         // Keep creation of a ProjectRate from probing PortAudio playback devices.
         // The project XML still supplies the actual rate used for export.
         QualitySettings::DefaultSampleRate.Write(44100);
