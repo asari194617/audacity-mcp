@@ -14,6 +14,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/projects"
 )
 
 const help = `Usage: audacity-desktop-mcp COMMAND
@@ -23,13 +24,15 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
+  projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
   serve [--enable-writes]              Run a local MCP server over stdio
 `
 
 type App struct {
-	Desktop *desktop.Controller
-	Audio   *audio.Engine
-	Serve   func(context.Context, bool) error
+	Desktop  *desktop.Controller
+	Audio    *audio.Engine
+	Projects *projects.Engine
+	Serve    func(context.Context, bool) error
 }
 
 func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) int {
@@ -82,9 +85,9 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return inputError(diagnostics, "effects takes no arguments")
 		}
 		value = audio.Effects()
-	case "batch":
+	case "batch", "projects":
 		if len(args) > 2 {
-			return inputError(diagnostics, "batch accepts one manifest path or stdin")
+			return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")
 		}
 		if len(args) == 2 && args[1] != "-" {
 			file, openErr := os.Open(args[1])
@@ -94,7 +97,19 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			defer file.Close()
 			in = file
 		}
-		batch, decodeErr := readManifest(in)
+		if args[0] == "projects" {
+			batch, decodeErr := readManifest[projects.Batch](in)
+			if decodeErr != nil {
+				return executionError(diagnostics, decodeErr)
+			}
+			result, batchErr := app.Projects.Run(ctx, batch)
+			value, err = result, batchErr
+			if result.Failed() {
+				exit = 1
+			}
+			break
+		}
+		batch, decodeErr := readManifest[audio.Batch](in)
 		if decodeErr != nil {
 			return executionError(diagnostics, decodeErr)
 		}
@@ -148,23 +163,23 @@ func invokeFlags(args []string) ([]string, *string, error) {
 	return path, window, nil
 }
 
-func readManifest(reader io.Reader) (audio.Batch, error) {
+func readManifest[T any](reader io.Reader) (T, error) {
+	var batch T
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
-		return audio.Batch{}, err
+		return batch, err
 	}
 	if len(data) > limit {
-		return audio.Batch{}, errors.New("manifest exceeds 1 MiB")
+		return batch, errors.New("manifest exceeds 1 MiB")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	var batch audio.Batch
 	if err := decoder.Decode(&batch); err != nil {
-		return audio.Batch{}, fmt.Errorf("invalid manifest: %w", err)
+		return batch, fmt.Errorf("invalid manifest: %w", err)
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return audio.Batch{}, errors.New("manifest must contain one JSON object")
+		return batch, errors.New("manifest must contain one JSON object")
 	}
 	return batch, nil
 }

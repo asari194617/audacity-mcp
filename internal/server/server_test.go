@@ -7,13 +7,14 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestConnectionAndWriteToolExposure(t *testing.T) {
 	for _, writes := range []bool{false, true} {
 		serverTransport, clientTransport := mcp.NewInMemoryTransports()
-		server := New(desktop.New(desktop.Native{}), audio.NewEngine(), writes)
+		server := New(desktop.New(desktop.Native{}), audio.NewEngine(), projects.NewEngine("/nonexistent/native-worker"), writes)
 		session, err := server.Connect(t.Context(), serverTransport, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -32,6 +33,7 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 			names = append(names, tool.Name)
 		}
 		if slices.Contains(names, "audacity_invoke_menu") != writes || slices.Contains(names, "audacity_process_batch") != writes ||
+			slices.Contains(names, "audacity_process_projects") != writes || !slices.Contains(names, "audacity_inspect_projects") ||
 			!slices.Contains(names, "audacity_status") || !slices.Contains(names, "audacity_list_menu") {
 			t.Fatal(names)
 		}

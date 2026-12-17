@@ -17,7 +17,7 @@ jobs:
   quality:
     name: Quality
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,3 +73,33 @@ jobs:
             dist/audacity-mcp-macos-universal.tar.gz
             dist/audacity-mcp-source.tar.gz
           if-no-files-found: error
+
+      - name: Check out the pinned Audacity project engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: audacity/audacity
+          ref: '7472497768314bcd4c641ef6dc91e366d92b2fcc'
+          submodules: recursive
+          path: .audacity-source
+          persist-credentials: false
+      - name: Install Audacity build tools and Qt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audacity-tools"
+          "$RUNNER_TEMP/audacity-tools/bin/pip" install cmake==4.3.4 ninja==1.13.2 aqtinstall==3.3.0
+          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop 6.10.1 clang_64 \
+            --outputdir "$RUNNER_TEMP/audacity-qt" \
+            -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
+          printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
+      - name: Build the headless Audacity project engine
+        env:
+          AUDACITY_BUILD_JOBS: '3'
+        run: |
+          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" \
+            "$RUNNER_TEMP/audacity-qt/6.10.1/macos"
+      - name: Exercise the real Audacity engine through CLI and MCP
+        run: |
+          python3 scripts/test-project-engine.py \
+            --worker "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
+            --cli "$PWD/dist/audacity-desktop-mcp" \
+            --legacy testdata/projects/tone.aup3 \
+            --modern .audacity-source/src/trackedit/tests/data/testClipboard.aup4

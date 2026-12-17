@@ -22,8 +22,10 @@ is checked between blocks and before publication. The writer opens a temporary
 file in the destination directory and publishes it with an atomic no-overwrite
 link. Existing files and outputs from other workers remain intact.
 
-Headless operations work on WAV files. Native project editing and application
-dialogs remain part of the GUI compatibility surface.
+WAV batches use this in-process path. Project jobs use the separate
+[console worker](headless-projects.md). Audacity's project, wave-track and PCM
+export classes run in that worker under QCoreApplication. The Go coordinator
+only schedules I/O, validates requests, and publishes completed files.
 
 ## Desktop compatibility
 

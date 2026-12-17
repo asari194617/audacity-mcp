@@ -1,7 +1,7 @@
 # Audacity Desktop MCP
 
-A single macOS executable that runs independent WAV jobs in parallel and
-optionally controls the standard Audacity 4 desktop app. It includes the
+A macOS CLI and local MCP server for parallel WAV jobs, parallel Audacity
+project jobs, and standard Audacity 4 desktop controls. It includes the
 Butterworth DSP used by Audacity Classic Filters. The same binary provides
 the CLI and the local MCP server.
 
@@ -68,8 +68,26 @@ Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
 
-The headless engine works on audio files. Audacity project timelines
-(.aup3/.aup4), plugin hosting, and interactive dialogs use the desktop workflow.
+Use the project worker below for saved Audacity projects. Plugin hosting and
+interactive dialogs use the desktop workflow.
+
+## Open, edit, and export Audacity projects without the GUI
+
+The `projects` command and its MCP tools use an optional
+[Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
+`.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
+a mixed PCM WAV file. Each job can rename audio tracks, set gain, pan or mute,
+and split clips. A read-only job returns the audio tracks and label count.
+
+```sh
+export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
+./audacity-desktop-mcp projects manifest.json
+```
+
+The worker links Audacity's own project and export code. It runs once per job
+with a private SQLite snapshot, and its build directory supplies the Qt and
+Audacity libraries. The existing Go executable still handles WAV batches
+and desktop commands directly.
 
 ## Codex and other MCP clients
 
@@ -87,6 +105,8 @@ when calling the batch tool. The transport is local stdio.
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
+| `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
+| `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
 | `audacity_status` | Reports desktop status and Accessibility access |
 | `audacity_list_menu` | Lists exact menu titles and enabled states |
 | `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
@@ -119,8 +139,9 @@ scripts/build-macos.sh
 ```
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
-and the universal build on pull requests. Its run summary reports Go statement
-coverage. The gate is 75% of Go statements, and the workflow uploads the HTML
+the universal build, and real Audacity project integration tests on pull
+requests. Its run summary reports Go statement coverage. The gate is 75% of Go
+statements, and the workflow uploads the HTML
 report and raw profile. See
 [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
@@ -131,4 +152,5 @@ The complete executable and its combined source are distributed under GPLv3.
 See the [distribution notice](LICENSES/Distribution.txt),
 [upstream license](LICENSES/Audacity.txt), and
 [vendored filter provenance](internal/filters/UPSTREAM.md).
-The original project code is also available under [MIT](LICENSE).
+The original Go code is also available under [MIT](LICENSE). The native
+project worker is available under GPLv3, as documented in its source.
