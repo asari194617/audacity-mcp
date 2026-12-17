@@ -324,3 +324,73 @@ func TestWaveExtensiblePCM(t *testing.T) {
 		})
 	}
 }
+
+func TestFrameRangeBoundaries(t *testing.T) {
+	const rate = 8000
+	const duration = 4.0 / rate
+	// Four stereo float32 frames. Frame bounds count samples per channel.
+	w := wave{channels: 2, rate: rate, bits: 32, dataSize: 4 * 2 * 4}
+	for _, tc := range []struct {
+		name               string
+		start, end         *float64
+		wantStart, wantEnd int64
+		wantError          string
+	}{
+		{"explicit full duration", ptr(0.0), ptr(duration), 0, 4, ""},
+		{"last frame", ptr(3.0 / rate), ptr(duration), 3, 4, ""},
+		{"half-frame rounding", ptr(0.5 / rate), ptr(1.5 / rate), 1, 2, ""},
+		{"bounds round to the same frame", ptr(0.6 / rate), ptr(1.4 / rate), 0, 0, "at least one frame"},
+		{"start at duration", ptr(duration), nil, 0, 0, "at least one frame"},
+		{"end at zero", nil, ptr(0.0), 0, 0, "at least one frame"},
+		{"start after end", ptr(2.0 / rate), ptr(1.0 / rate), 0, 0, "at least one frame"},
+		{"end just beyond duration", nil, ptr(math.Nextafter(duration, math.Inf(1))), 0, 0, "within the input"},
+		{"start below zero", ptr(-1.0 / rate), nil, 0, 0, "within the input"},
+		{"NaN start", ptr(math.NaN()), nil, 0, 0, "within the input"},
+		{"infinite end", nil, ptr(math.Inf(1)), 0, 0, "within the input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start, end, err := frameRange(w, Job{StartSeconds: tc.start, EndSeconds: tc.end})
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("frameRange error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil || start != tc.wantStart || end != tc.wantEnd {
+				t.Fatalf("frameRange = (%d, %d, %v), want (%d, %d, nil)", start, end, err, tc.wantStart, tc.wantEnd)
+			}
+		})
+	}
+}
+
+func TestWriteWaveHeaderRIFFSizeLimit(t *testing.T) {
+	const (
+		channels      = 2
+		bytesPerFrame = channels * 4
+		// The RIFF size includes the 48 header bytes after its size field.
+		maxFrames = (math.MaxUint32 - 48) / bytesPerFrame
+	)
+	var header bytes.Buffer
+	if err := writeWaveHeader(&header, channels, 48000, maxFrames); err != nil {
+		t.Fatal(err)
+	}
+	data := header.Bytes()
+	if header.Len() != 56 {
+		t.Fatalf("header size = %d, want 56", header.Len())
+	}
+	if got := le.Uint32(data[4:8]); got != maxFrames*bytesPerFrame+48 {
+		t.Errorf("RIFF size = %d, want %d", got, maxFrames*bytesPerFrame+48)
+	}
+	if got := le.Uint32(data[44:48]); got != maxFrames {
+		t.Errorf("fact sample count = %d, want %d", got, maxFrames)
+	}
+	if got := le.Uint32(data[52:56]); got != maxFrames*bytesPerFrame {
+		t.Errorf("data size = %d, want %d", got, maxFrames*bytesPerFrame)
+	}
+
+	header.Reset()
+	err := writeWaveHeader(&header, channels, 48000, maxFrames+1)
+	if err == nil || !strings.Contains(err.Error(), "too large for a RIFF/WAVE file") || header.Len() != 0 {
+		t.Fatalf("oversized header wrote %d bytes with error %v", header.Len(), err)
+	}
+}

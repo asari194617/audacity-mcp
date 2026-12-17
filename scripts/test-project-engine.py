@@ -16,7 +16,7 @@ import tempfile
 import wave
 
 
-def manifest(cli, jobs, environment):
+def manifest(cli, jobs, environment, *, expected_exit=0):
     run = subprocess.run(
         [cli, "projects", "-"],
         input=json.dumps({"workers": 2, "jobs": jobs}),
@@ -26,8 +26,9 @@ def manifest(cli, jobs, environment):
         env=environment,
     )
     reply = json.loads(run.stdout)
-    assert run.returncode == 0, (run.stderr, reply)
-    assert not any("error" in job for job in reply["jobs"]), reply
+    assert run.returncode == expected_exit, (run.returncode, run.stderr, reply)
+    if expected_exit == 0:
+        assert not any("error" in job for job in reply["jobs"]), reply
     return reply["jobs"]
 
 
@@ -203,6 +204,73 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     assert not missing_wav.exists() and not missing_save.exists()
 
 
+def check_edit_boundaries(cli, environment, source, tracks, folder):
+    track = tracks[0]
+    assert len(tracks) == 1 and track["clip_count"] == 1, tracks
+    cases = [
+        ("split-at-start", {"track": 0, "split_at_seconds": track["start_seconds"]},
+         "split position must be inside an audio clip"),
+        ("lower-limits", {"track": 0, "gain_db": -60, "pan": -1}, None),
+        ("past-last-track", {"track": len(tracks), "mute": True},
+         "edit track index is outside the project's audio tracks"),
+        ("split-at-end", {"track": 0, "split_at_seconds": track["end_seconds"]},
+         "split position must be inside an audio clip"),
+        ("upper-limits", {"track": 0, "gain_db": 36, "pan": 1}, None),
+    ]
+    original = digest(source)
+    for transport in ("cli", "mcp"):
+        destination = folder / f"edit-boundaries-{transport}"
+        destination.mkdir()
+        jobs = [
+            {
+                "input": str(source),
+                "edits": [{"track": 0, "name": name}, edit],
+                "output_project": str(destination / f"{name}.aup4"),
+                "output_wav": str(destination / f"{name}.wav"),
+            }
+            for name, edit, _ in cases
+        ]
+        if transport == "cli":
+            results = manifest(cli, jobs, environment, expected_exit=1)
+        else:
+            results = mcp_call(cli, environment, {"workers": 2, "jobs": jobs})
+
+        assert len(results) == len(cases), results
+        saved = []
+        for result, job, (name, edit, expected_error) in zip(results, jobs, cases):
+            assert result["input"] == str(source), result
+            if expected_error is not None:
+                assert expected_error in result.get("error", ""), (name, result)
+                assert "saved_project" not in result and "exported_wav" not in result, result
+                assert not Path(job["output_project"]).exists(), job
+                assert not Path(job["output_wav"]).exists(), job
+                continue
+
+            assert "error" not in result, result
+            assert result["saved_project"] == job["output_project"], result
+            assert result["exported_wav"] == job["output_wav"], result
+            assert peak(result["exported_wav"]) > 0, result
+            expected_track = {
+                **track,
+                "name": name,
+                "gain_linear": 10 ** (edit["gain_db"] / 20),
+                "pan": edit["pan"],
+            }
+            saved.append((result["saved_project"], expected_track))
+
+        reopened = manifest(cli, [{"input": path} for path, _ in saved], environment)
+        assert len(reopened) == len(saved), reopened
+        for result, (path, expected_track) in zip(reopened, saved):
+            assert result["input"] == path and len(result["tracks"]) == 1, result
+            actual = result["tracks"][0]
+            assert math.isclose(actual["gain_linear"], expected_track["gain_linear"], rel_tol=1e-5), actual
+            for key in ("name", "pan", "clip_count", "start_seconds", "end_seconds"):
+                assert actual[key] == expected_track[key], (key, actual, expected_track)
+
+        assert not list(destination.glob(".audacity-project-*")), destination
+        assert digest(source) == original, source
+
+
 def check_live_wal(cli, environment, legacy, reference, folder):
     source = folder / "live.aup3"
     shutil.copyfile(legacy, source)
@@ -346,9 +414,11 @@ def exercise(cli, environment, legacy, upstream_modern):
         # input project bytes must stay identical after the workers shut down.
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
+        check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
+        print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Parallel snapshots included committed WAL changes and preserved the source database.")
         print("Realtime track and master effects rendered to WAV and survived project save and reopen.")
 
