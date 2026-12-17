@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 )
 
 type Edit struct {
@@ -75,12 +77,17 @@ func (result BatchResult) Failed() bool {
 }
 
 type Engine struct {
+	policy *filescope.Policy
 	worker string
 	slots  chan struct{}
 }
 
 func NewEngine(worker string) *Engine {
-	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
+	return NewEngineWithScope(worker, nil)
+}
+
+func NewEngineWithScope(worker string, policy *filescope.Policy) *Engine {
+	return &Engine{policy: policy, worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
 }
 
 func DefaultWorker() string {
@@ -100,7 +107,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if batch.Workers < 0 || batch.Workers > 8 {
 		return BatchResult{}, errors.New("workers must be 1–8, or zero for the default")
 	}
-	if err := checkDestinations(batch.Jobs); err != nil {
+	if err := checkDestinations(batch.Jobs, e.policy != nil); err != nil {
 		return BatchResult{}, err
 	}
 	worker, err := filepath.Abs(e.worker)
@@ -155,12 +162,14 @@ func verifyWorker(ctx context.Context, path string) error {
 	return nil
 }
 
-func checkDestinations(jobs []Job) error {
+func checkDestinations(jobs []Job, scoped bool) error {
 	outputs := map[string]struct{}{}
 	sources := map[string]struct{}{}
 	for _, job := range jobs {
 		if input, err := filepath.Abs(job.Input); err == nil {
-			if real, err := filepath.EvalSymlinks(input); err == nil {
+			if scoped {
+				sources[input] = struct{}{}
+			} else if real, err := filepath.EvalSymlinks(input); err == nil {
 				sources[real] = struct{}{}
 			}
 		}
@@ -174,8 +183,10 @@ func checkDestinations(jobs []Job) error {
 			if err != nil {
 				return err
 			}
-			if parent, err := filepath.EvalSymlinks(filepath.Dir(absolute)); err == nil {
-				absolute = filepath.Join(parent, filepath.Base(absolute))
+			if !scoped {
+				if parent, err := filepath.EvalSymlinks(filepath.Dir(absolute)); err == nil {
+					absolute = filepath.Join(parent, filepath.Base(absolute))
+				}
 			}
 			if _, used := outputs[absolute]; used {
 				return fmt.Errorf("duplicate output path %q", name)
@@ -202,16 +213,12 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	if err := validateJob(job); err != nil {
 		return result, err
 	}
-	source, err := filepath.Abs(job.Input)
-	if err != nil {
-		return result, err
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return result, err
-	}
-	if !info.Mode().IsRegular() {
-		return result, errors.New("input project must be a regular file")
+	var source string
+	if e.policy == nil {
+		source, err = localProjectInput(job.Input)
+		if err != nil {
+			return result, err
+		}
 	}
 	scratch, err := os.MkdirTemp("", "audacity-project-")
 	if err != nil {
@@ -219,18 +226,49 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	}
 	defer os.RemoveAll(scratch)
 
-	project, cleanup, err := stage(scratch, job.OutputProject, "staged.aup4")
-	if err != nil {
-		return result, err
-	}
-	defer cleanup()
-	var wav string
-	if job.OutputWAV != "" {
-		wav, cleanup, err = stage(scratch, job.OutputWAV, "staged.wav")
+	var project, wav string
+	var projectOutput, waveOutput *filescope.Output
+	if e.policy == nil {
+		var cleanup func()
+		project, cleanup, err = stage(scratch, job.OutputProject, "staged.aup4")
 		if err != nil {
 			return result, err
 		}
 		defer cleanup()
+		if job.OutputWAV != "" {
+			wav, cleanup, err = stage(scratch, job.OutputWAV, "staged.wav")
+			if err != nil {
+				return result, err
+			}
+			defer cleanup()
+		}
+	} else {
+		if job.OutputProject != "" {
+			projectOutput, err = e.policy.OpenOutput(job.OutputProject)
+			if err != nil {
+				return result, err
+			}
+			defer projectOutput.Close()
+			if err := projectOutput.CheckNew(sqliteSidecars...); err != nil {
+				return result, err
+			}
+		}
+		if job.OutputWAV != "" {
+			waveOutput, err = e.policy.OpenOutput(job.OutputWAV)
+			if err != nil {
+				return result, err
+			}
+			defer waveOutput.Close()
+			if err := waveOutput.CheckNew(); err != nil {
+				return result, err
+			}
+			wav = filepath.Join(scratch, "staged.wav")
+		}
+		source = filepath.Join(scratch, "source"+strings.ToLower(filepath.Ext(job.Input)))
+		if err := copyScopedProject(ctx, e.policy, job.Input, source); err != nil {
+			return result, err
+		}
+		project = filepath.Join(scratch, "staged.aup4")
 	}
 	request := struct {
 		Input         string `json:"input"`
@@ -273,13 +311,13 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		if err := closedProject(project); err != nil {
 			return result, err
 		}
-		if err := publish(project, job.OutputProject); err != nil {
+		if err := publishOutput(ctx, project, job.OutputProject, projectOutput, sqliteSidecars...); err != nil {
 			return result, err
 		}
 		result.SavedProject = job.OutputProject
 	}
 	if job.OutputWAV != "" {
-		if err := publish(wav, job.OutputWAV); err != nil {
+		if err := publishOutput(ctx, wav, job.OutputWAV, waveOutput); err != nil {
 			return result, err
 		}
 		result.ExportedWAV = job.OutputWAV
@@ -352,13 +390,38 @@ func closedProject(path string) error {
 	return nil
 }
 
-func publish(staged, destination string) error {
+func localProjectInput(path string) (string, error) {
+	source, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("input project must be a regular file")
+	}
+	return source, nil
+}
+
+func publishOutput(ctx context.Context, staged, destination string, output *filescope.Output, sidecars ...string) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("Audacity did not finish writing its output")
+	}
+	if output != nil {
+		file, err := os.Open(staged)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return output.Publish(ctx, func(dst io.Writer) error {
+			return copyWithContext(ctx, dst, file)
+		}, sidecars...)
 	}
 	if err := os.Link(staged, destination); err != nil {
 		return fmt.Errorf("publish %q without overwriting: %w", destination, err)

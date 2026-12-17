@@ -105,12 +105,44 @@ when calling the batch tool. The transport is local stdio.
 | Tool | What it does |
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |
+| `audacity_filesystem_scope` | Reports the active headless filesystem policy and configured paths |
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
 | `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
 | `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
 | `audacity_status` | Reports desktop status and Accessibility access |
 | `audacity_list_menu` | Lists exact menu titles and enabled states |
 | `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
+
+### Restrict headless MCP file access
+
+Supply one or more `--read-root` and `--output-root` directories when
+registering the server. For example, all three directories must already exist
+in this setup.
+
+```sh
+codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-writes \
+  --read-root /audio/recordings --read-root /audio/projects \
+  --output-root /audio/exports
+```
+
+Either flag enables scoped mode. A missing read or output list denies that
+type of access. Roots and job paths must be absolute and omit `..` path
+components. The server opens the configured directories at startup. It
+accepts both the configured spelling and its resolved path. Inside a root,
+relative symbolic links can resolve within that same root. Absolute links and
+links that escape the root are disallowed. Scoped project filenames must
+refer directly to the database file so its SQLite sidecars can be identified
+in the same directory.
+
+Unconfigured MCP servers and standalone CLI commands use ordinary host
+filesystem access. Scoped output parents must exist, and destinations must
+be new. External volumes can be configured as roots and mounted subtrees are
+included. Publication uses a hard link on the destination filesystem, which
+must support hard links.
+
+The project worker copies closed, checkpointed inputs to private system
+scratch space in scoped mode. See [project file handling](docs/headless-projects.md#file-handling-and-scope)
+for temporary files and the [local trust boundary](SECURITY.md#local-mcp-filesystem-scope).
 
 ## Audacity desktop compatibility
 

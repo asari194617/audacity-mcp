@@ -14,6 +14,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 )
 
@@ -25,14 +26,15 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
-  serve [--enable-writes]              Run a local MCP server over stdio
+  serve [--enable-writes] [--read-root DIR] [--output-root DIR]
+                                        Run a local MCP server over stdio
 `
 
 type App struct {
 	Desktop  *desktop.Controller
 	Audio    *audio.Engine
 	Projects *projects.Engine
-	Serve    func(context.Context, bool) error
+	Serve    func(context.Context, bool, *filescope.Policy) error
 }
 
 func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) int {
@@ -51,8 +53,17 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(diagnostics)
 		optionName, description := "request-access", "ask macOS to show its Accessibility prompt"
+		var readRoots, outputRoots []string
 		if args[0] == "serve" {
 			optionName, description = "enable-writes", "expose desktop command and audio processing tools"
+			flags.Func("read-root", "allow headless reads under this absolute directory (repeatable)", func(path string) error {
+				readRoots = append(readRoots, path)
+				return nil
+			})
+			flags.Func("output-root", "allow headless outputs under this absolute directory (repeatable)", func(path string) error {
+				outputRoots = append(outputRoots, path)
+				return nil
+			})
 		}
 		option := flags.Bool(optionName, false, description)
 		if err := flags.Parse(args[1:]); err != nil {
@@ -65,7 +76,12 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return inputError(diagnostics, "unexpected command arguments")
 		}
 		if args[0] == "serve" {
-			err = app.Serve(ctx, *option)
+			policy, scopeErr := filescope.New(readRoots, outputRoots)
+			if scopeErr != nil {
+				return inputError(diagnostics, scopeErr.Error())
+			}
+			defer policy.Close()
+			err = app.Serve(ctx, *option, policy)
 			if err == nil {
 				return 0
 			}

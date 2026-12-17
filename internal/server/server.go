@@ -6,6 +6,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,6 +39,10 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 	local := false
 	external := true
 	readonly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local}
+	mcp.AddTool(service, &mcp.Tool{Name: "audacity_filesystem_scope", Description: "Report the active headless filesystem scope and configured read and output roots.", Annotations: readonly},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, filescope.Description, error) {
+			return nil, engine.FilesystemScope(), nil
+		})
 	mcp.AddTool(service, &mcp.Tool{Name: "audacity_status", Description: "Report Audacity's desktop version, Accessibility access and focused window.", Annotations: readonly},
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, desktop.Status, error) {
 			value, err := controller.Status(false)

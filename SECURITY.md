@@ -19,3 +19,18 @@ information before attaching anything.
 
 Maintainers may ask for more information in the private report and will
 coordinate disclosure there.
+
+## Local MCP filesystem scope
+
+The stdio server runs under the host account. Operators can limit the
+headless tools' job paths with [filesystem roots](README.md#restrict-headless-mcp-file-access).
+Keep the configured roots, their contents and mounts, the system temporary
+directory, the configured worker and its libraries under trusted local
+control. Files reached under a configured root include mounted content and
+existing hard links in that tree.
+
+The path policy applies to job inputs and destinations. The worker and its
+libraries still run with host permissions. Desktop menu commands act through
+the running Audacity application with its usual access. Use operating-system
+isolation when a deployment needs to constrain those processes or protect
+against hostile local changes to the workspace.

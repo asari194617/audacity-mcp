@@ -31,9 +31,9 @@ def manifest(cli, jobs, environment):
     return reply["jobs"]
 
 
-def mcp_call(cli, environment, arguments):
+def mcp_call(cli, environment, arguments, serve_flags=()):
     with subprocess.Popen(
-        [cli, "serve", "--enable-writes"],
+        [cli, "serve", "--enable-writes", *serve_flags],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env=environment,
@@ -209,6 +209,27 @@ def check_live_wal(cli, environment, legacy, reference, folder):
         database.rollback()
 
 
+
+def check_scoped_projects(cli, environment, legacy, folder):
+    source_root, output_root = folder / "read-root", folder / "output-root"
+    source_root.mkdir()
+    output_root.mkdir()
+    source = source_root / "closed.aup3"
+    shutil.copyfile(legacy, source)
+    saved, exported = output_root / "saved.aup4", output_root / "exported.wav"
+    jobs = [
+        {"input": str(source), "output_project": str(saved), "output_wav": str(exported)},
+        {"input": str(legacy), "output_wav": str(output_root / "denied.wav")},
+    ]
+    allowed, denied = mcp_call(cli, environment, {"jobs": jobs}, [
+        "--read-root", str(source_root), "--output-root", str(output_root),
+    ])
+    assert "error" not in allowed and allowed["saved_project"] == str(saved), allowed
+    assert peak(exported) > 0 and len(list(output_root.iterdir())) == 2
+    assert "outside configured roots" in denied["error"], denied
+    assert digest(source) == digest(legacy) and list(source_root.iterdir()) == [source]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", type=Path, required=True)
@@ -281,6 +302,7 @@ def main():
         # input project bytes must stay identical after the workers shut down.
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
+        check_scoped_projects(cli, environment, legacy, folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")

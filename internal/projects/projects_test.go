@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 )
 
 func testWorker(t *testing.T) string {
@@ -51,6 +53,16 @@ func TestWorkerProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := filepath.Base(request.Input)
+	if base == "source.aup3" || base == "source.aup4" {
+		if filepath.Dir(request.Input) != filepath.Dir(args[0]) || filepath.Dir(request.StagedProject) != filepath.Dir(args[0]) ||
+			(request.StagedWAV != "" && filepath.Dir(request.StagedWAV) != filepath.Dir(args[0])) {
+			t.Fatal("expected private worker paths", request)
+		}
+		data, err := os.ReadFile(request.Input)
+		if err != nil || string(data) != "untouched input" {
+			t.Fatal("expected a copy of the fixture", err, string(data))
+		}
+	}
 	if strings.HasPrefix(base, "parallel-") {
 		parent := filepath.Dir(request.Input)
 		if err := os.WriteFile(request.Input+".started", nil, 0600); err != nil {
@@ -187,5 +199,71 @@ func TestValidatesProjectJobsAndWorker(t *testing.T) {
 		if err := validateJob(job); err == nil {
 			t.Fatal("accepted invalid job", job)
 		}
+	}
+}
+
+func TestScopedProjectsKeepWorkerFilesPrivate(t *testing.T) {
+	read, output, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	source := filepath.Join(read, "project.aup3")
+	withWAL := filepath.Join(read, "wal.aup3")
+	withSHM := filepath.Join(read, "shm.aup4")
+	withJournal := filepath.Join(read, "journal.aup4")
+	external := filepath.Join(outside, "external.aup4")
+	projectOut, waveOut := filepath.Join(output, "allowed.aup4"), filepath.Join(output, "allowed.wav")
+	existing, reserved := filepath.Join(output, "existing.aup4"), filepath.Join(output, "reserved.aup4")
+	projectLink := filepath.Join(read, "link.aup3")
+	outputLink := filepath.Join(output, "link")
+	files(t, source, withWAL, withSHM, withJournal, withJournal+"-journal", withSHM+"-shm", external, existing, reserved+"-wal")
+	if err := os.Symlink(external, withWAL+"-wal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("project.aup3", projectLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, outputLink); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := filescope.New([]string{read}, []string{output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer policy.Close()
+
+	result, err := NewEngineWithScope(testWorker(t), policy).Run(t.Context(), Batch{Jobs: []Job{
+		{Input: source},
+		{Input: source, OutputProject: projectOut, OutputWAV: waveOut},
+		{Input: external},
+		{Input: projectLink},
+		{Input: withWAL},
+		{Input: withSHM},
+		{Input: withJournal},
+		{Input: source, OutputProject: filepath.Join(read, "denied.aup4")},
+		{Input: source, OutputWAV: filepath.Join(outputLink, "denied.wav")},
+		{Input: source, OutputProject: existing},
+		{Input: source, OutputProject: reserved},
+	}})
+	if err != nil || result.Jobs[0].Error != "" || result.Jobs[1].Error != "" ||
+		result.Jobs[1].SavedProject != projectOut || result.Jobs[1].ExportedWAV != waveOut {
+		t.Fatal(result, err)
+	}
+	for index, expected := range []string{"outside configured roots", "regular file", "SQLite sidecar", "SQLite sidecar", "SQLite sidecar",
+		"outside configured roots", "filesystem scope", "already exists", "already exists"} {
+		if !strings.Contains(result.Jobs[index+2].Error, expected) {
+			t.Fatal(index, result)
+		}
+	}
+	for path, expected := range map[string]string{source: "untouched input", projectOut: "saved project", waveOut: "exported wave", existing: "untouched input", reserved + "-wal": "untouched input"} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != expected {
+			t.Fatal(path, string(got), err)
+		}
+	}
+	for _, path := range []string{reserved, filepath.Join(read, "denied.aup4"), filepath.Join(outside, "denied.wav")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(path, err)
+		}
+	}
+	entries, err := os.ReadDir(output)
+	if err != nil || len(entries) != 5 {
+		t.Fatal(entries, err)
 	}
 }

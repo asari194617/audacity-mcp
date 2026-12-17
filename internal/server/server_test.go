@@ -7,6 +7,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -14,7 +15,16 @@ import (
 func TestConnectionAndWriteToolExposure(t *testing.T) {
 	for _, writes := range []bool{false, true} {
 		serverTransport, clientTransport := mcp.NewInMemoryTransports()
-		server := New(desktop.New(desktop.Native{}), audio.NewEngine(), projects.NewEngine("/nonexistent/native-worker"), writes)
+		var roots []string
+		if writes {
+			roots = []string{t.TempDir()}
+		}
+		policy, err := filescope.New(roots, roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(policy.Close)
+		server := New(desktop.New(desktop.Native{}), audio.NewEngineWithScope(policy), projects.NewEngineWithScope("/nonexistent/native-worker", policy), writes)
 		session, err := server.Connect(t.Context(), serverTransport, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -40,6 +50,20 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 		result, err := conn.CallTool(t.Context(), &mcp.CallToolParams{Name: "audacity_list_effects"})
 		if err != nil || result.IsError || result.StructuredContent == nil {
 			t.Fatal(result, err)
+		}
+		result, err = conn.CallTool(t.Context(), &mcp.CallToolParams{Name: "audacity_filesystem_scope"})
+		if err != nil || result.IsError {
+			t.Fatal(result, err)
+		}
+		description, ok := result.StructuredContent.(map[string]any)
+		if !ok || description["mode"] != policy.Describe().Mode {
+			t.Fatal(result.StructuredContent)
+		}
+		for _, key := range []string{"read_roots", "output_roots"} {
+			paths, ok := description[key].([]any)
+			if !ok || len(paths) != len(roots) || (len(roots) > 0 && paths[0] != roots[0]) {
+				t.Fatal(key, description[key])
+			}
 		}
 		for _, name := range []string{"audacity_status", "audacity_list_menu"} {
 			result, err := conn.CallTool(t.Context(), &mcp.CallToolParams{Name: name})

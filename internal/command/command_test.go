@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 )
 
 func TestHeadlessCLI(t *testing.T) {
@@ -42,7 +43,7 @@ func TestHeadlessCLI(t *testing.T) {
 
 func TestServeAndInvokeArguments(t *testing.T) {
 	var called bool
-	app := App{Serve: func(_ context.Context, writes bool) error { called = writes; return nil }}
+	app := App{Serve: func(_ context.Context, writes bool, _ *filescope.Policy) error { called = writes; return nil }}
 	var out, diagnostics bytes.Buffer
 	if code := app.Run(t.Context(), []string{"serve", "--enable-writes"}, nil, &out, &diagnostics); code != 0 || !called {
 		t.Fatal(code)
@@ -60,5 +61,23 @@ func TestInvokeOptionEqualsSyntax(t *testing.T) {
 	}
 	if _, _, err := invokeFlags([]string{"--expect-window=One", "--expect-window=Two"}); err == nil {
 		t.Fatal("accepted a duplicate window guard")
+	}
+}
+
+func TestServeFilesystemScope(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	var scope filescope.Description
+	app := App{Serve: func(_ context.Context, _ bool, policy *filescope.Policy) error {
+		scope = policy.Describe()
+		return nil
+	}}
+	var out, diagnostics bytes.Buffer
+	if code := app.Run(t.Context(), []string{"serve", "--read-root", first, "--read-root=" + second}, nil, &out, &diagnostics); code != 0 ||
+		scope.Mode != "restricted" || len(scope.ReadRoots) != 2 || scope.ReadRoots[0] != first || scope.ReadRoots[1] != second || len(scope.OutputRoots) != 0 {
+		t.Fatal(code, scope, diagnostics.String())
+	}
+	if code := app.Run(t.Context(), []string{"serve", "--output-root", "relative"}, nil, &out, &diagnostics); code != 2 ||
+		!strings.Contains(diagnostics.String(), "must be absolute") {
+		t.Fatal(code, diagnostics.String())
 	}
 }

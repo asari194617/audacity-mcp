@@ -8,9 +8,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -256,5 +259,61 @@ func TestWaveInputFormatsAndMalformedData(t *testing.T) {
 	}
 	if err := decodeSamples([]byte{0, 0, 0x80, 0x7f}, make([]float32, 1), wave{format: 3, bits: 32}); err == nil {
 		t.Fatal("infinity was accepted")
+	}
+}
+
+func TestScopedWAVBatch(t *testing.T) {
+	read, output, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	source, existing := filepath.Join(read, "tone.wav"), filepath.Join(output, "existing.wav")
+	makeWave(t, source, 8000, 1, []float32{.25, .25})
+	makeWave(t, filepath.Join(outside, "outside.wav"), 8000, 1, []float32{.5, .5})
+	makeWave(t, existing, 8000, 1, []float32{.75, .75})
+	inside := filepath.Join(output, "inside")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, target := range map[string]string{
+		filepath.Join(output, "alias"):             "inside",
+		filepath.Join(output, "outside"):           outside,
+		filepath.Join(output, "existing-link.wav"): "existing.wav",
+	} {
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy, err := filescope.New([]string{read}, []string{output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer policy.Close()
+
+	result, err := NewEngineWithScope(policy).Run(t.Context(), Batch{Jobs: []Job{
+		{Input: source, Output: filepath.Join(output, "alias", "allowed.wav")},
+		{Input: filepath.Join(outside, "outside.wav"), Output: filepath.Join(output, "denied-read.wav")},
+		{Input: source, Output: filepath.Join(read, "denied-write.wav")},
+		{Input: source, Output: filepath.Join(output, "outside", "denied-link.wav")},
+		{Input: source, Output: existing},
+		{Input: source, Output: filepath.Join(output, "existing-link.wav")},
+	}})
+	if err != nil || result.Jobs[0].Error != "" {
+		t.Fatal(result, err)
+	}
+	for index, expected := range []string{"outside configured roots", "outside configured roots", "filesystem scope", "already exists", "already exists"} {
+		if !strings.Contains(result.Jobs[index+1].Error, expected) {
+			t.Fatal(index, result)
+		}
+	}
+	_, samples := readSamples(t, existing)
+	if samples[0] != .75 {
+		t.Fatal(samples)
+	}
+	_, samples = readSamples(t, filepath.Join(inside, "allowed.wav"))
+	if samples[0] != .25 {
+		t.Fatal(samples)
+	}
+	for _, path := range []string{filepath.Join(output, "denied-read.wav"), filepath.Join(read, "denied-write.wav"), filepath.Join(outside, "denied-link.wav")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(path, err)
+		}
 	}
 }

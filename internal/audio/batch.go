@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 )
 
 type Job struct {
@@ -50,12 +52,23 @@ func (result BatchResult) Failed() bool {
 }
 
 type Engine struct {
-	slots chan struct{}
-	run   func(context.Context, Job) (JobResult, error)
+	policy *filescope.Policy
+	slots  chan struct{}
+	run    func(context.Context, Job) (JobResult, error)
 }
 
 func NewEngine() *Engine {
-	return &Engine{slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0))), run: processFile}
+	return NewEngineWithScope(nil)
+}
+
+func NewEngineWithScope(policy *filescope.Policy) *Engine {
+	e := &Engine{policy: policy, slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0)))}
+	e.run = e.processFile
+	return e
+}
+
+func (e *Engine) FilesystemScope() filescope.Description {
+	return e.policy.Describe()
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
@@ -65,7 +78,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if batch.Workers < 0 || batch.Workers > 16 {
 		return BatchResult{}, errors.New("workers must be between 1 and 16, or 0 for the default")
 	}
-	if err := checkOutputs(batch.Jobs); err != nil {
+	if err := checkOutputs(batch.Jobs, e.policy != nil); err != nil {
 		return BatchResult{}, err
 	}
 	workers := batch.Workers
@@ -109,7 +122,7 @@ func (e *Engine) runWithSlot(ctx context.Context, job Job) (JobResult, error) {
 	}
 }
 
-func checkOutputs(jobs []Job) error {
+func checkOutputs(jobs []Job, scoped bool) error {
 	seen := make(map[string]struct{}, len(jobs))
 	for _, job := range jobs {
 		if job.Output == "" {
@@ -119,8 +132,10 @@ func checkOutputs(jobs []Job) error {
 		if err != nil {
 			return err
 		}
-		if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-			path = filepath.Join(parent, filepath.Base(path))
+		if !scoped {
+			if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+				path = filepath.Join(parent, filepath.Base(path))
+			}
 		}
 		if _, exists := seen[path]; exists {
 			return fmt.Errorf("duplicate output path %q", job.Output)
@@ -130,21 +145,23 @@ func checkOutputs(jobs []Job) error {
 	return nil
 }
 
-func processFile(ctx context.Context, job Job) (JobResult, error) {
+func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
 		return JobResult{}, errors.New("supply an input file and a new .wav output path")
 	}
 	if len(job.Effects) > 24 {
 		return JobResult{}, errors.New("at most 24 effects per job are supported")
 	}
-	info, err := os.Stat(job.Input)
-	if err != nil {
-		return JobResult{}, err
+	var output *filescope.Output
+	if e.policy != nil {
+		var err error
+		output, err = e.policy.OpenOutput(job.Output)
+		if err != nil {
+			return JobResult{}, err
+		}
+		defer output.Close()
 	}
-	if !info.Mode().IsRegular() {
-		return JobResult{}, errors.New("input must be a regular file")
-	}
-	in, err := os.Open(job.Input)
+	in, info, err := e.policy.OpenInput(job.Input)
 	if err != nil {
 		return JobResult{}, err
 	}
@@ -176,9 +193,14 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 	if _, err := in.Seek(w.dataOffset+start*int64(w.frameBytes()), io.SeekStart); err != nil {
 		return JobResult{}, err
 	}
-	err = publishWAV(ctx, job.Output, func(out io.Writer) error {
+	build := func(out io.Writer) error {
 		return render(ctx, in, out, w, frames, chain)
-	})
+	}
+	if output == nil {
+		err = publishWAV(ctx, job.Output, build)
+	} else {
+		err = output.Publish(ctx, build)
+	}
 	if err != nil {
 		return JobResult{}, err
 	}
