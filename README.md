@@ -16,7 +16,9 @@ Download `audacity-mcp-macos-universal.tar.gz` from the
 The archive includes license notices and an ad-hoc signed executable for
 Apple Silicon and Intel. The executable needs no separate language runtime.
 The corresponding source archive is available alongside the binary archive
-and includes the Go dependencies and build scripts.
+and includes the Go dependencies and build scripts. See the
+[release verification instructions](docs/release-provenance.md) for checksums,
+attestations and the dependency inventory.
 
 To build from source on macOS 13 or later, install Go 1.25 or newer and the
 Xcode command line tools, then run `scripts/build-macos.sh`. The binary is

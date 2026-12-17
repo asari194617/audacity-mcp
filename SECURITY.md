@@ -19,3 +19,8 @@ information before attaching anything.
 
 Maintainers may ask for more information in the private report and will
 coordinate disclosure there.
+
+## Dependency review
+
+See the [release and dependency review procedure](docs/release-provenance.md)
+for Go scanner findings, native advisories, and release verification.

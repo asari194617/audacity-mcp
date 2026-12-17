@@ -1,0 +1,98 @@
+# Release provenance and dependency review
+
+## Verify a download
+
+The `audacity-mcp-macos-universal` CI artifact contains the macOS executable
+archive, the corresponding source archive, `dependency-inventory.txt`, and
+`SHA256SUMS`. The inventory identifies the source commit, the Audacity code
+used by the built-in filters, and the Go toolchain, modules and build settings
+read from each slice of the signed executable. The source archive carries the
+same commit in `audacity-mcp-source/SOURCE_REVISION`.
+
+Download all four files from the same successful CI run or GitHub Release.
+Run the checksum check from their directory before extracting them.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+```
+
+Canonical `main` and version-tag pushes also generate signed GitHub
+attestations after the tests and Go vulnerability scan pass. To authenticate
+a tagged release, set `tag` to the release tag and `revision` to its full commit
+SHA from the repository. Verify the signed checksum list before trusting it.
+
+```sh
+gh attestation verify SHA256SUMS \
+  --repo asari194617/audacity-mcp \
+  --signer-workflow asari194617/audacity-mcp/.github/workflows/ci.yml \
+  --source-ref "refs/tags/$tag" --source-digest "$revision"
+shasum -a 256 -c SHA256SUMS
+```
+
+The two archives and the inventory have individual attestations as well.
+Use the same command with the corresponding filename to verify one file on
+its own. For a canonical `main` build, use `--source-ref refs/heads/main`
+and the commit shown on that run. [GitHub CLI attestation reference](https://cli.github.com/manual/gh_attestation_verify)
+
+## Prepare a release
+
+After pushing a version tag, wait for its CI run, including **Attest macOS
+release files**, to pass. Download the `audacity-mcp-macos-universal` artifact
+from that run, verify it with the preceding commands, and attach those four
+files unchanged to the GitHub Release for that tag. The tagged run builds the
+binary and archives the vendored corresponding source from a clean checkout.
+For a local rehearsal from a clean macOS checkout, use the Go version pinned in
+CI and run:
+
+```sh
+scripts/build-macos.sh
+scripts/package-release.sh
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+## Review dependency findings
+
+The **Go vulnerabilities** job runs source analysis with `govulncheck` against
+the Go vulnerability database for both macOS architectures with cgo enabled.
+A reachable finding fails the job. Read the advisory, fixed version and call
+trace in the job log. Review lower-confidence module and package findings during
+scheduled triage. Update the affected Go module or the CI toolchain and rerun the
+scan. Treat scanner or database failures as incomplete checks.
+[Go vulnerability management](https://go.dev/doc/security/vuln/)
+
+CI also runs each Monday and publishes a separate `native-worker-dependencies`
+artifact from the optional worker build. The inventory identifies the local
+project commit, the upstream Audacity and submodule commits, and the exact
+worker architecture and SHA-256 digest. It records Muse dependency recipes and
+locked prebuilt archives or source build receipts for packages found in the
+worker's Ninja inputs and its macOS loader trace. The report includes SQLite's
+version and source ID from the loaded library, Qt's version and startup library
+hashes, and macOS-provided libraries. The upstream Qt SPDX files cover the
+installed Qt modules, including third-party code inside Qt frameworks. The
+loader trace observes startup and build inputs can include tools or headers.
+For plugins loaded by a particular operation, review that operation's dependencies
+and the final package contents as well.
+
+On each scheduled run and before a release, maintainers review these sources
+against the inventory for the candidate and latest shipped release:
+
+| Component | Advisory review |
+| --- | --- |
+| Audacity and its Muse source | Review the fixed commit and the feature affected. Check the vendored Biquad code and the worker separately. [Audacity security advisories](https://github.com/audacity/audacity/security/advisories) |
+| Qt and its third-party components | Match the affected module and version to the loaded frameworks and their SPDX records. [Qt security advisories](https://www.qt.io/security-advisories) |
+| SQLite | Match the version and source ID, then check whether project files can reach the affected parser or feature. [SQLite CVE notes](https://www.sqlite.org/cves.html) |
+| Other native packages | Follow the immutable recipe link for the upstream project, source pin and patches. Review its release notes and security advisories. Also search the [GitHub Advisory Database](https://github.com/advisories) and [NVD](https://nvd.nist.gov/vuln/search) for the package and version. |
+
+Record each applicable or uncertain advisory with its ID, affected revisions,
+reachability, decision, and follow-up. Keep unpublished findings private under
+the [security policy](../SECURITY.md). For an affected artifact, update the pin
+or apply the upstream fix, rebuild, rerun integration and review the new
+inventory before distribution. Dependabot handles proposed Go module and
+Actions version updates separately from this review. [Dependabot update work](https://github.com/asari194617/audacity-mcp/pull/7)
+
+The native inventory describes the CI development worker. When publishing a
+bundled native runtime, generate this evidence for both architecture builds
+before relocation, and include the final packaged runtime file hashes, both
+inventories and corresponding upstream source archives in the release checksums
+and attestations. Verify the native package in the isolated runtime test before
+publishing. [Standalone macOS runtime work](https://github.com/asari194617/audacity-mcp/pull/5)
