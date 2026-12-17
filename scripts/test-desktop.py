@@ -15,14 +15,16 @@ STATUS = "audacity_status"
 MENU = "audacity_list_menu"
 INVOKE = "audacity_invoke_menu"
 
-# The hosted runner's virtual input can block Audacity's startup in Core Audio.
-# Desktop menu tests only need the GUI, so expose no hardware to this process.
-NO_AUDIO_DEVICES = """(version 1)
+# Keep the hosted app away from virtual audio hardware and the first-run Audio Unit prompt.
+# The stock app still opens the project window and exposes its native menus.
+CI_AUDIO_PROFILE = """(version 1)
 (allow default)
 (deny device-microphone)
 (deny mach-lookup
     (global-name "com.apple.audio.audiohald")
-    (global-name "com.apple.audio.coreaudiod"))
+    (global-name "com.apple.audio.coreaudiod")
+    (global-name "com.apple.audio.AudioComponentPrefs")
+    (global-name "com.apple.audio.AudioComponentRegistrar"))
 """
 
 
@@ -123,7 +125,7 @@ def check_menu_actions(cli, client, process, title):
         title = client.call(STATUS)["focused_window"]
 
 
-def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices, startup_helper):
+def check_desktop(cli, app, fixture, allow_access_denied, without_system_audio):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         bundle = plistlib.load(stream)
@@ -135,8 +137,8 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices,
         shutil.copyfile(fixture, copied)
         log_path = Path(workspace) / "audacity.log"
         command = [executable, str(copied)]
-        if without_audio_devices:
-            command = ["/usr/bin/sandbox-exec", "-p", NO_AUDIO_DEVICES, *command]
+        if without_system_audio:
+            command = ["/usr/bin/sandbox-exec", "-p", CI_AUDIO_PROFILE, *command]
         with log_path.open("wb") as log, subprocess.Popen(
             command, cwd=workspace, stdout=log, stderr=subprocess.STDOUT,
         ) as process:
@@ -157,19 +159,7 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices,
                     print(message, flush=True)
                     assert allow_access_denied, message
                     return
-                skipped_validation = False
-
-                def opening_status():
-                    nonlocal skipped_validation
-                    current = client.call(STATUS)
-                    if (startup_helper is not None and not skipped_validation
-                            and current["running_processes"] == [process.pid]
-                            and current["focused_window"] == "Audio plugin validation"):
-                        result = subprocess.run([str(startup_helper), str(process.pid)], timeout=10)
-                        skipped_validation = result.returncode == 0
-                    return current
-
-                status = wait_for("focused fixture window", opening_status,
+                status = wait_for("focused fixture window", lambda: client.call(STATUS),
                                   lambda status: copied.stem in (status["focused_window"] or ""), process)
                 check_menu_actions(cli, client, process, status["focused_window"])
             except Exception:
@@ -200,12 +190,11 @@ def main():
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--allow-access-denied", action="store_true")
-    parser.add_argument("--without-audio-devices", action="store_true")
-    parser.add_argument("--skip-plugin-validation-with", type=Path)
+    parser.add_argument("--without-system-audio", action="store_true")
     args = parser.parse_args()
     check_desktop(
         str(args.cli.resolve()), args.app.resolve(), args.project.resolve(), args.allow_access_denied,
-        args.without_audio_devices, args.skip_plugin_validation_with,
+        args.without_system_audio,
     )
 
 
