@@ -24,3 +24,24 @@ func TestNativeAppKitAndAccessibilityBindings(t *testing.T) {
 		t.Fatal("empty native Accessibility root")
 	}
 }
+
+func TestNativeRetainedElementEquality(t *testing.T) {
+	native := Native{}
+	first, err := native.Open(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := first.Root()
+	release := first.Retain(root)
+	defer release()
+	first.Close()
+
+	second, err := native.Open(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if !second.Equal(root, second.Root()) || second.Equal(0, root) {
+		t.Fatal("AX elements did not compare by identity")
+	}
+}

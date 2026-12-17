@@ -1,0 +1,221 @@
+{
+  "version": "1",
+  "requests": [
+    {
+      "name": "minimal inspection with an unknown field",
+      "request": {"input": "source.aup3", "staged_project": "snapshot.aup4", "future_field": "ignored"},
+      "response": {
+        "sample_rate": 44100,
+        "label_count": 0,
+        "tracks": [
+          {
+            "index": 0,
+            "name": "Synthetic tone",
+            "channels": 1,
+            "clip_count": 1,
+            "gain_linear": 1,
+            "pan": 0,
+            "mute": false,
+            "start_seconds": 0,
+            "end_seconds": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "coordinator inspection with null edits",
+      "job": {"input": "manifest.aup3"},
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "save_project": false,
+        "recover_autosave": false,
+        "edits": null
+      },
+      "response": {
+        "sample_rate": 44100,
+        "label_count": 0,
+        "tracks": [
+          {
+            "index": 0,
+            "name": "Synthetic tone",
+            "channels": 1,
+            "clip_count": 1,
+            "gain_linear": 1,
+            "pan": 0,
+            "mute": false,
+            "start_seconds": 0,
+            "end_seconds": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "coordinator saves and exports with explicit zero and false edits",
+      "job": {
+        "input": "manifest.aup3",
+        "output_project": "published.aup4",
+        "output_wav": "published.wav",
+        "recover_autosave": true,
+        "edits": [
+          {
+            "track": 0,
+            "name": "Edited tone",
+            "gain_db": 0,
+            "pan": 0,
+            "mute": false,
+            "split_at_seconds": 0.125
+          }
+        ]
+      },
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [
+          {
+            "track": 0,
+            "name": "Edited tone",
+            "gain_db": 0,
+            "pan": 0,
+            "mute": false,
+            "split_at_seconds": 0.125
+          }
+        ],
+        "save_project": true,
+        "recover_autosave": true
+      },
+      "response": {
+        "sample_rate": 44100,
+        "label_count": 0,
+        "tracks": [
+          {
+            "index": 0,
+            "name": "Edited tone",
+            "channels": 1,
+            "clip_count": 2,
+            "gain_linear": 1,
+            "pan": 0,
+            "mute": false,
+            "start_seconds": 0,
+            "end_seconds": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing input",
+      "request": {"staged_project": "snapshot.aup4"},
+      "error": "invalid worker path field input"
+    },
+    {
+      "name": "missing staged project",
+      "request": {"input": "source.aup3"},
+      "error": "invalid worker path field staged_project"
+    },
+    {
+      "name": "invalid optional path",
+      "request": {"input": "source.aup3", "staged_project": "snapshot.aup4", "staged_wave": 7},
+      "error": "invalid worker path field staged_wave"
+    },
+    {
+      "name": "invalid recovery type",
+      "request": {"input": "source.aup3", "staged_project": "snapshot.aup4", "recover_autosave": "false"},
+      "error": "recover_autosave must be a boolean"
+    },
+    {
+      "name": "invalid edits type",
+      "request": {"input": "source.aup3", "staged_project": "snapshot.aup4", "edits": {}},
+      "error": "edits must be an array or null"
+    },
+    {
+      "name": "edit requires output",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "edits": [{"track": 0, "mute": false}]
+      },
+      "error": "edits require an output path"
+    },
+    {
+      "name": "missing track",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"mute": false}]
+      },
+      "error": "requires a nonnegative integer track index"
+    },
+    {
+      "name": "fractional track",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0.5, "mute": false}]
+      },
+      "error": "requires a nonnegative integer track index"
+    },
+    {
+      "name": "missing operation",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0}]
+      },
+      "error": "requires at least one operation"
+    },
+    {
+      "name": "invalid name",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "name": " "}]
+      },
+      "error": "a track name must be nonblank"
+    },
+    {
+      "name": "gain above range",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "gain_db": 36.01}]
+      },
+      "error": "invalid numeric edit parameter gain_db"
+    },
+    {
+      "name": "pan outside range",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "pan": -1.5}]
+      },
+      "error": "invalid numeric edit parameter pan"
+    },
+    {
+      "name": "negative split",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "split_at_seconds": -0.01}]
+      },
+      "error": "invalid numeric edit parameter split_at_seconds"
+    },
+    {
+      "name": "invalid mute type",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "mute": 0}]
+      },
+      "error": "mute must be a boolean"
+    }
+  ]
+}

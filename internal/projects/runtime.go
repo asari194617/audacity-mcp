@@ -9,38 +9,57 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const workerName = "audacity-project-worker"
 
+// WorkerRuntime owns one private copy of the bundled native runtime.
+type WorkerRuntime struct {
+	worker string
+	mu     sync.Mutex
+	dir    string
+}
+
+func NewWorkerRuntime() *WorkerRuntime {
+	override := os.Getenv("AUDACITY_PROJECT_WORKER")
+	if override == "" && runtimeArchive == "" {
+		override = DefaultWorker()
+	}
+	return &WorkerRuntime{worker: override}
+}
+
 // Close removes the private runtime after the launcher has finished using it.
-func (e *Engine) Close() {
-	e.runtimeMu.Lock()
-	defer e.runtimeMu.Unlock()
-	if e.runtimeDir != "" {
-		_ = os.RemoveAll(e.runtimeDir)
-		e.runtimeDir = ""
+func (r *WorkerRuntime) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dir != "" {
+		_ = os.RemoveAll(r.dir)
+		r.dir = ""
 	}
 }
 
 func (e *Engine) workerPath() (string, error) {
-	if e.worker != "" {
+	if e.runtime == nil {
 		return e.worker, nil
 	}
-	if runtimeArchive == "" {
-		return adjacentWorker(), nil
-	}
+	return e.runtime.path()
+}
 
-	e.runtimeMu.Lock()
-	defer e.runtimeMu.Unlock()
-	if e.runtimeDir == "" {
+func (r *WorkerRuntime) path() (string, error) {
+	if r.worker != "" {
+		return r.worker, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dir == "" {
 		dir, err := unpackRuntime(runtimeArchive)
 		if err != nil {
 			return "", fmt.Errorf("prepare embedded Audacity runtime: %w", err)
 		}
-		e.runtimeDir = dir
+		r.dir = dir
 	}
-	return filepath.Join(e.runtimeDir, workerName), nil
+	return filepath.Join(r.dir, workerName), nil
 }
 
 func WriteRuntimeNotices(out io.Writer) error {

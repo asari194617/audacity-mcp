@@ -1,0 +1,139 @@
+# Configure the local MCP server
+
+Use the absolute path to `audacity-desktop-mcp` as the stdio command. For
+project inspection or processing, use the portable executable with its bundled
+[Audacity 4.0.2 worker](headless-projects.md). Set `AUDACITY_PROJECT_WORKER` in
+the MCP environment when using a separate development worker.
+
+## Codex configuration
+
+For inspection, register the default profile.
+
+```sh
+codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve
+```
+
+For WAV or project outputs, enable file output. For project inspection alone,
+set the worker environment and omit `--enable-file-output`. A WAV-only
+registration can omit the worker environment.
+
+```sh
+codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
+```
+
+For a desktop session that dispatches menu commands, enable desktop writes.
+
+```sh
+codex mcp add audacity-desktop \
+  -- /absolute/path/audacity-desktop-mcp serve --enable-desktop-writes
+```
+
+Start a new Codex session after registration. Use one or more registrations
+as needed. A single server can enable both permissions with both flags.
+Existing configurations can continue to use `--enable-writes` to enable both.
+
+## JSON configuration for other clients
+
+Clients that use an `mcpServers` object can register all three workflows on a
+single local stdio server as shown here. The root directories must already
+exist. Omit both root flags for ordinary host filesystem access, or see
+[filesystem scoping](../README.md#restrict-headless-mcp-file-access) to choose
+which directories and kinds of access to allow.
+
+```json
+{
+  "mcpServers": {
+    "audacity": {
+      "command": "/absolute/path/audacity-desktop-mcp",
+      "args": [
+        "serve",
+        "--enable-file-output",
+        "--enable-desktop-writes",
+        "--read-root", "/absolute/path/audio",
+        "--output-root", "/absolute/path/audio/output"
+      ]
+    }
+  }
+}
+```
+
+Remove the relevant write flags for narrower tool access. Omit the worker
+environment for WAV and desktop workflows or when the worker is beside the
+server executable. This example uses the `output` subdirectory for all
+headless results.
+
+## Choose a workflow
+
+Call `audacity_capabilities` after connecting. Clients handle initialization
+automatically. If sending raw stdio messages, send each JSON object on one
+line. Wait for the `initialize` response before sending
+`notifications/initialized` and tool requests.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"example","version":"1.0.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"audacity_capabilities","arguments":{}}}
+```
+
+Read the report in `result.structuredContent`.
+
+| Report field | Operation |
+| --- | --- |
+| `wav.inspect.available` | Read WAV headers with `audacity_probe_wav` |
+| `wav.process.available` | Process WAV files with `audacity_process_batch` |
+| `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
+| `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
+| `desktop.inspect.available` | Browse menus with `audacity_list_menu` |
+| `desktop.invoke.available` | Dispatch commands with `audacity_invoke_menu` |
+
+Unavailable operations report a machine-readable `reason` and a `setup_hint`.
+The worker check passes only `--protocol-version` and has five seconds to
+acquire a shared project slot and receive a compatible version response.
+It reports `projects.worker.protocol_version` on success. Worker paths and
+native output are excluded. The report also lists file formats, limits,
+desktop Accessibility, and the active `filesystem_scope`. Inspect each
+job's outcome for file-specific results.
+
+## WAV processing
+
+When `wav.inspect.available` is true, probe the source for its sample rate and
+duration. Call `audacity_list_effects` for effect parameters. With
+`wav.process.available` true, use an absolute path for the input and a new output
+path.
+
+```jsonl
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"audacity_probe_wav","arguments":{"path":"/absolute/path/audio/source.wav"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"audacity_list_effects","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"audacity_process_batch","arguments":{"workers":2,"jobs":[{"input":"/absolute/path/audio/source.wav","output":"/absolute/path/audio/output/voice.wav","effects":[{"type":"high_pass","cutoff_hz":80},{"type":"amplify","db":-3}]}]}}}
+```
+
+## Saved Audacity projects
+
+When `projects.inspect.available` is true, use the first request to inspect a
+saved project. Use the returned track indices to construct edits. When
+`projects.process.available` is true, use the second request to save an edited
+copy and export audio to new paths.
+
+```jsonl
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"audacity_inspect_projects","arguments":{"inputs":["/absolute/path/audio/legacy.aup3"],"include_clip_intervals":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"audacity_process_projects","_meta":{"progressToken":"edit-project-1"},"arguments":{"jobs":[{"input":"/absolute/path/audio/legacy.aup3","output_project":"/absolute/path/audio/output/edited.aup4","output_wav":"/absolute/path/audio/output/edited.wav","edits":[{"track":0,"gain_db":-4}]}]}}}
+```
+
+## Desktop commands
+
+Open one Audacity 4 instance and grant the MCP host macOS Accessibility access.
+Use `audacity_list_menu` to confirm the exact path and the command's enabled
+state. When `desktop.invoke.available` is true, replace the sample
+`observation_id` with the value from `result.structuredContent.desktop.observation_id`
+of the preceding read. Substitute the menu path reported by Audacity and keep
+the observed window in the foreground. Read the status again after dispatch.
+
+```jsonl
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"audacity_status","arguments":{}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"audacity_list_menu","arguments":{"path":["Edit","Clip"]}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"audacity_invoke_menu","arguments":{"path":["Edit","Clip","Split"],"observation_id":"OBSERVATION_ID_FROM_MENU_RESULT"}}}
+```
+
+The project process example uses a progress token. See
+[progress and cancellation](architecture.md#mcp-batch-progress-and-cancellation)
+and [batch outcomes and retries](batch-outcomes.md).

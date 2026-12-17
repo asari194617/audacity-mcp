@@ -20,7 +20,12 @@ char *audacity_metadata(void) {
         NSMutableArray *running = [NSMutableArray array];
         for (NSRunningApplication *app in instances) {
             if (!app.terminated) {
-                [running addObject:@{@"PID": @(app.processIdentifier), @"Version": versionAtURL(app.bundleURL)}];
+                [running addObject:@{
+                    @"PID": @(app.processIdentifier),
+                    @"Version": versionAtURL(app.bundleURL),
+                    @"LaunchTime": @(app.launchDate.timeIntervalSinceReferenceDate),
+                    @"Active": @(app.active),
+                }];
             }
         }
         NSURL *url = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:bundleID];
@@ -65,8 +70,20 @@ AudacityAXResult audacity_attribute(uintptr_t node, const char *attribute) {
     return (AudacityAXResult){error, (uintptr_t)value};
 }
 
+void audacity_retain(uintptr_t value) {
+    CFRetain((CFTypeRef)value);
+}
+
 void audacity_release(uintptr_t value) {
     if (value) CFRelease((CFTypeRef)value);
+}
+
+int audacity_equal(uintptr_t lhs, uintptr_t rhs) {
+    return CFEqual((CFTypeRef)lhs, (CFTypeRef)rhs);
+}
+
+int audacity_is_element(uintptr_t value) {
+    return value && CFGetTypeID((CFTypeRef)value) == AXUIElementGetTypeID();
 }
 
 size_t audacity_count(uintptr_t array) {
@@ -94,10 +111,23 @@ int audacity_boolean(uintptr_t value) {
     return CFBooleanGetValue((CFBooleanRef)type);
 }
 
-int audacity_press(uintptr_t node, int pid) {
+int audacity_press(uintptr_t node, int pid, int *outcome_unknown) {
     pid_t actualPID = 0;
     AXError error = AXUIElementGetPid((AXUIElementRef)node, &actualPID);
     if (error != kAXErrorSuccess) return error;
     if (actualPID != pid) return 1;
-    return AXUIElementPerformAction((AXUIElementRef)node, kAXPressAction);
+    error = AXUIElementPerformAction((AXUIElementRef)node, kAXPressAction);
+    switch (error) {
+        case kAXErrorSuccess:
+        case kAXErrorActionUnsupported:
+        case kAXErrorIllegalArgument:
+        case kAXErrorInvalidUIElement:
+        case kAXErrorAPIDisabled:
+        case kAXErrorNotImplemented:
+            break;
+        default:
+            // The caller may have timed out while the action was running.
+            *outcome_unknown = 1;
+    }
+    return error;
 }

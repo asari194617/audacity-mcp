@@ -12,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -19,7 +22,7 @@ func ptr[T any](v T) *T { return &v }
 func makeWave(t *testing.T, path string, rate, channels int, samples []float32) {
 	t.Helper()
 	var file bytes.Buffer
-	if err := writeWaveHeader(&file, channels, rate, int64(len(samples)/channels)); err != nil {
+	if err := writeWaveHeader(&file, wave{channels: channels, rate: rate}, int64(len(samples)/channels)); err != nil {
 		t.Fatal(err)
 	}
 	if err := binary.Write(&file, le, samples); err != nil {
@@ -67,6 +70,38 @@ func TestBatchProcessesIndependentFilesAndKeepsOrder(t *testing.T) {
 	_, two := readSamples(t, b)
 	if w.channels != 2 || w.rate != 8000 || len(one) != 4 || math.Abs(float64(one[2]-1)) > 1e-5 || two[0] != -.25 || two[7] != 0 {
 		t.Fatalf("wrong samples: %v %v", one, two)
+	}
+}
+
+func TestBatchRejectsDependenciesBeforePublishing(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.wav")
+	makeWave(t, source, 8000, 1, []float32{.25, -.25})
+	intermediate := filepath.Join(dir, "intermediate.wav")
+	output := filepath.Join(dir, "output.wav")
+	alias := filepath.Join(dir, "future-input.wav")
+	if err := os.Symlink(filepath.Base(intermediate), alias); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := NewEngine()
+	for _, input := range []string{intermediate, alias} {
+		for _, workers := range []int{1, 2} {
+			result, err := engine.Run(t.Context(), Batch{Workers: workers, Jobs: []Job{
+				{Input: source, Output: intermediate},
+				{Input: input, Output: output},
+			}})
+			if err == nil || !strings.Contains(err.Error(), "job 1 output") ||
+				!strings.Contains(err.Error(), "job 2 input") ||
+				!strings.Contains(err.Error(), "sequential requests") || len(result.Jobs) != 0 {
+				t.Fatalf("input %q, workers %d: got %+v, %v", input, workers, result, err)
+			}
+			for _, path := range []string{intermediate, output} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("workers %d: a rejected batch published %q (lstat error %v)", workers, path, err)
+				}
+			}
+		}
 	}
 }
 
@@ -118,7 +153,7 @@ func TestWorkersOverlap(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	engine := &Engine{slots: make(chan struct{}, 2), run: func(ctx context.Context, job Job) (JobResult, error) {
+	engine := &Engine{slots: make(chan struct{}, 2), jobTimeout: time.Minute, run: func(ctx context.Context, job Job) (JobResult, error) {
 		started <- struct{}{}
 		select {
 		case <-release:
@@ -211,7 +246,8 @@ func TestInvalidJobsAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	result, err := engine.Run(ctx, Batch{Jobs: []Job{{Input: input, Output: out}}})
-	if err != nil || result.Jobs[0].Error != context.Canceled.Error() {
+	if err != nil || result.Status != jobs.Canceled || result.Jobs[0].ErrorCode != jobs.RequestCanceled ||
+		result.Jobs[0].Published != (jobs.Artifacts{}) {
 		t.Fatal(result, err)
 	}
 }
@@ -257,6 +293,111 @@ func TestWaveInputFormatsAndMalformedData(t *testing.T) {
 	}
 	if err := decodeSamples([]byte{0, 0, 0x80, 0x7f}, make([]float32, 1), wave{format: 3, bits: 32}); err == nil {
 		t.Fatal("infinity was accepted")
+	}
+}
+
+func TestMixedBatchCanRetryOnlyAnUnpublishedJob(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.wav"), filepath.Join(dir, "second.wav")
+	published, pending := filepath.Join(dir, "published.wav"), filepath.Join(dir, "pending.wav")
+	makeWave(t, first, 8000, 1, []float32{.125})
+	manifest := Batch{Jobs: []Job{
+		{ID: "first", Input: first, Output: published},
+		{ID: "second", Input: second, Output: pending},
+	}}
+	engine := NewEngine()
+	result, err := engine.Run(t.Context(), manifest)
+	if err != nil || result.Status != jobs.Partial {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	success, failed := result.Jobs[0], result.Jobs[1]
+	if success.Index != 0 || success.ID != "first" || success.Status != jobs.Succeeded || success.Published.WAV != published {
+		t.Fatalf("%+v", success)
+	}
+	if failed.Index != 1 || failed.ID != "second" || failed.Status != jobs.Failed || failed.ErrorCode != jobs.InputNotFound ||
+		failed.Requested.WAV != pending || failed.Published != (jobs.Artifacts{}) || failed.Output != pending {
+		t.Fatalf("%+v", failed)
+	}
+
+	makeWave(t, second, 8000, 1, []float32{.25})
+	retry, err := engine.Run(t.Context(), Batch{Jobs: manifest.Jobs[1:]})
+	if err != nil || retry.Status != jobs.Succeeded || retry.Jobs[0].Index != 0 || retry.Jobs[0].ID != failed.ID ||
+		retry.Jobs[0].Published.WAV != pending {
+		t.Fatalf("%+v, %v", retry, err)
+	}
+
+	conflict, err := engine.Run(t.Context(), Batch{Jobs: []Job{{ID: "first", Input: second, Output: published}}})
+	if err != nil || conflict.Status != jobs.Failed || conflict.Jobs[0].ErrorCode != jobs.OutputExists ||
+		conflict.Jobs[0].Published != (jobs.Artifacts{}) {
+		t.Fatalf("%+v, %v", conflict, err)
+	}
+	_, samples := readSamples(t, published)
+	if samples[0] != .125 {
+		t.Fatal(samples)
+	}
+}
+
+func TestScopedWAVBatch(t *testing.T) {
+	read, output, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	source, existing := filepath.Join(read, "tone.wav"), filepath.Join(output, "existing.wav")
+	makeWave(t, source, 8000, 1, []float32{.25, .25})
+	makeWave(t, filepath.Join(outside, "outside.wav"), 8000, 1, []float32{.5, .5})
+	makeWave(t, existing, 8000, 1, []float32{.75, .75})
+	inside := filepath.Join(output, "inside")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, target := range map[string]string{
+		filepath.Join(output, "alias"):             "inside",
+		filepath.Join(output, "outside"):           outside,
+		filepath.Join(output, "existing-link.wav"): "existing.wav",
+	} {
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy, err := filescope.New([]string{read}, []string{output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer policy.Close()
+
+	result, err := NewEngineWithScope(policy).Run(t.Context(), Batch{Jobs: []Job{
+		{Input: source, Output: filepath.Join(output, "alias", "allowed.wav")},
+		{Input: filepath.Join(outside, "outside.wav"), Output: filepath.Join(output, "denied-read.wav")},
+		{Input: source, Output: filepath.Join(read, "denied-write.wav")},
+		{Input: source, Output: filepath.Join(output, "outside", "denied-link.wav")},
+		{Input: source, Output: existing},
+		{Input: source, Output: filepath.Join(output, "existing-link.wav")},
+	}})
+	if err != nil || result.Jobs[0].Error != "" {
+		t.Fatal(result, err)
+	}
+	for index, expected := range []string{"outside configured roots", "outside configured roots", "filesystem scope", "already exists", "already exists"} {
+		if !strings.Contains(result.Jobs[index+1].Error, expected) {
+			t.Fatal(index, result)
+		}
+	}
+	if result.Jobs[0].Published.WAV != filepath.Join(output, "alias", "allowed.wav") {
+		t.Fatal(result.Jobs[0])
+	}
+	for _, collision := range result.Jobs[4:] {
+		if collision.ErrorCode != jobs.OutputExists || collision.Published != (jobs.Artifacts{}) {
+			t.Fatal(collision)
+		}
+	}
+	_, samples := readSamples(t, existing)
+	if samples[0] != .75 {
+		t.Fatal(samples)
+	}
+	_, samples = readSamples(t, filepath.Join(inside, "allowed.wav"))
+	if samples[0] != .25 {
+		t.Fatal(samples)
+	}
+	for _, path := range []string{filepath.Join(output, "denied-read.wav"), filepath.Join(read, "denied-write.wav"), filepath.Join(outside, "denied-link.wav")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(path, err)
+		}
 	}
 }
 
@@ -371,7 +512,7 @@ func TestWriteWaveHeaderRIFFSizeLimit(t *testing.T) {
 		maxFrames = (math.MaxUint32 - 48) / bytesPerFrame
 	)
 	var header bytes.Buffer
-	if err := writeWaveHeader(&header, channels, 48000, maxFrames); err != nil {
+	if err := writeWaveHeader(&header, wave{channels: channels, rate: 48000}, maxFrames); err != nil {
 		t.Fatal(err)
 	}
 	data := header.Bytes()
@@ -389,7 +530,7 @@ func TestWriteWaveHeaderRIFFSizeLimit(t *testing.T) {
 	}
 
 	header.Reset()
-	err := writeWaveHeader(&header, channels, 48000, maxFrames+1)
+	err := writeWaveHeader(&header, wave{channels: channels, rate: 48000}, maxFrames+1)
 	if err == nil || !strings.Contains(err.Error(), "too large for a RIFF/WAVE file") || header.Len() != 0 {
 		t.Fatalf("oversized header wrote %d bytes with error %v", header.Len(), err)
 	}

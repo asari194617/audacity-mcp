@@ -50,7 +50,7 @@ func TestUnpackRuntimeCreatesPrivateFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := Engine{runtimeDir: runtimeDir}
+	engine := WorkerRuntime{dir: runtimeDir}
 	defer engine.Close()
 	for name, mode := range map[string]os.FileMode{
 		".": 0700, workerName: 0700, "lib/example.dylib": 0600,

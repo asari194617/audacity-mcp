@@ -1,6 +1,10 @@
 set(builtin_effects "${CMAKE_SOURCE_DIR}/src/effects/builtin_collection")
 add_executable(audacity-project-worker
     "${AUDACITY_PROJECT_WORKER_DIR}/main.cpp"
+    "${AUDACITY_PROJECT_WORKER_DIR}/operations.cpp"
+    "${AUDACITY_PROJECT_WORKER_DIR}/protocol.cpp"
+    "${AUDACITY_PROJECT_WORKER_DIR}/runtime.cpp"
+    "${AUDACITY_PROJECT_WORKER_DIR}/snapshot.cpp"
     "${CMAKE_SOURCE_DIR}/au3/libraries/au3-wx-init/SettingsWX.cpp"
     "${builtin_effects}/basstreble/basstrebleeffect.cpp"
     "${builtin_effects}/dynamics/compressor/compressoreffect.cpp"

@@ -14,7 +14,11 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-mcp/internal/headless"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
 const help = `Usage: audacity-desktop-mcp COMMAND
@@ -22,18 +26,24 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   status [--request-access]            Report desktop status and Accessibility access
   menu [TITLE ...]                     Inspect desktop menus
   invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
+  probe WAV                            Inspect a WAV file header
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
   project-licenses                    Print embedded project runtime notices
-  serve [--enable-writes]              Run a local MCP server over stdio
+  serve [OPTIONS]                      Run a local MCP server over stdio
+    --enable-file-output               Expose headless WAV and project processing
+    --enable-desktop-writes            Expose desktop menu dispatch
+    --enable-writes                    Enable both write permissions (compatibility)
+    --read-root DIR                    Allow headless reads under an absolute directory (repeatable)
+    --output-root DIR                  Allow headless outputs under an absolute directory (repeatable)
 `
 
 type App struct {
 	Desktop  *desktop.Controller
 	Audio    *audio.Engine
 	Projects *projects.Engine
-	Serve    func(context.Context, bool) error
+	Serve    func(context.Context, server.Options, *filescope.Policy) error
 }
 
 func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) int {
@@ -48,14 +58,12 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	case "--help", "-h", "help":
 		fmt.Fprint(out, help)
 		return 0
-	case "status", "serve":
-		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	case "serve":
+		return app.serve(ctx, args[1:], diagnostics)
+	case "status":
+		flags := flag.NewFlagSet("status", flag.ContinueOnError)
 		flags.SetOutput(diagnostics)
-		optionName, description := "request-access", "ask macOS to show its Accessibility prompt"
-		if args[0] == "serve" {
-			optionName, description = "enable-writes", "expose desktop command and audio processing tools"
-		}
-		option := flags.Bool(optionName, false, description)
+		requestAccess := flags.Bool("request-access", false, "ask macOS to show its Accessibility prompt")
 		if err := flags.Parse(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return 0
@@ -65,22 +73,32 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if flags.NArg() != 0 {
 			return inputError(diagnostics, "unexpected command arguments")
 		}
-		if args[0] == "serve" {
-			err = app.Serve(ctx, *option)
-			if err == nil {
-				return 0
-			}
-		} else {
-			value, err = app.Desktop.Status(*option)
+		status, statusErr := app.Desktop.Status(*requestAccess)
+		if status.Desktop != nil {
+			status.Desktop.ID = ""
 		}
+		value, err = status, statusErr
 	case "menu":
-		value, err = app.Desktop.Menu(args[1:])
+		menu, menuErr := app.Desktop.Menu(args[1:])
+		if menu.Desktop != nil {
+			menu.Desktop.ID = ""
+		}
+		value, err = menu, menuErr
 	case "invoke":
 		path, expected, parseErr := invokeFlags(args[1:])
 		if parseErr != nil {
 			return inputError(diagnostics, parseErr.Error())
 		}
-		value, err = app.Desktop.Invoke(path, expected)
+		result, _ := app.Desktop.Invoke(path, expected, nil)
+		value = result
+		if result.Outcome != desktop.Dispatched {
+			exit = executionError(diagnostics, errors.New(result.Message))
+		}
+	case "probe":
+		if len(args) != 2 || args[1] == "" {
+			return inputError(diagnostics, "probe requires one WAV path")
+		}
+		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")
@@ -101,7 +119,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if len(args) == 2 && args[1] != "-" {
 			file, openErr := os.Open(args[1])
 			if openErr != nil {
-				return executionError(diagnostics, openErr)
+				return batchManifestError(out, diagnostics, jobs.WithCode(jobs.ManifestUnreadable, openErr))
 			}
 			defer file.Close()
 			in = file
@@ -109,30 +127,28 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if args[0] == "projects" {
 			batch, decodeErr := readManifest[projects.Batch](in)
 			if decodeErr != nil {
-				return executionError(diagnostics, decodeErr)
+				return batchManifestError(out, diagnostics, decodeErr)
 			}
-			result, batchErr := app.Projects.Run(ctx, batch)
-			value, err = result, batchErr
-			if result.Failed() {
-				exit = 1
-			}
+			result, _ := app.Projects.Run(ctx, batch)
+			value, exit = result, batchExit(result.Outcome)
 			break
 		}
 		batch, decodeErr := readManifest[audio.Batch](in)
 		if decodeErr != nil {
-			return executionError(diagnostics, decodeErr)
+			return batchManifestError(out, diagnostics, decodeErr)
 		}
-		result, batchErr := app.Audio.Run(ctx, batch)
-		value, err = result, batchErr
-		if result.Failed() {
-			exit = 1
-		}
+		result, _ := app.Audio.Run(ctx, batch)
+		value, exit = result, batchExit(result.Outcome)
 	default:
 		return inputError(diagnostics, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	if err != nil {
 		return executionError(diagnostics, err)
 	}
+	return writeJSON(out, diagnostics, value, exit)
+}
+
+func writeJSON(out, diagnostics io.Writer, value any, exit int) int {
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
@@ -140,6 +156,26 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		return executionError(diagnostics, err)
 	}
 	return exit
+}
+
+func batchManifestError(out, diagnostics io.Writer, err error) int {
+	outcome := jobs.NewOutcome(err)
+	value := struct {
+		jobs.Outcome
+		Jobs []struct{} `json:"jobs"`
+	}{Outcome: outcome, Jobs: []struct{}{}}
+	return writeJSON(out, diagnostics, value, batchExit(outcome))
+}
+
+func batchExit(outcome jobs.Outcome) int {
+	switch outcome.Status {
+	case jobs.Succeeded:
+		return 0
+	case jobs.Invalid:
+		return 2
+	default:
+		return 1
+	}
 }
 
 func invokeFlags(args []string) ([]string, *string, error) {
@@ -174,21 +210,20 @@ func invokeFlags(args []string) ([]string, *string, error) {
 
 func readManifest[T any](reader io.Reader) (T, error) {
 	var batch T
-	const limit = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	data, err := io.ReadAll(io.LimitReader(reader, headless.RequestBytes+1))
 	if err != nil {
-		return batch, err
+		return batch, jobs.WithCode(jobs.ManifestUnreadable, err)
 	}
-	if len(data) > limit {
-		return batch, errors.New("manifest exceeds 1 MiB")
+	if len(data) > headless.RequestBytes {
+		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest exceeds 1 MiB"))
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&batch); err != nil {
-		return batch, fmt.Errorf("invalid manifest: %w", err)
+		return batch, jobs.WithCode(jobs.InvalidBatch, fmt.Errorf("invalid manifest: %w", err))
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return batch, errors.New("manifest must contain one JSON object")
+		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest must contain one JSON object"))
 	}
 	return batch, nil
 }

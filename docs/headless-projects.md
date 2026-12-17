@@ -4,10 +4,10 @@ The portable macOS executable includes the Audacity 4.0.2 worker and Qt 6.10.1.
 Run `audacity-desktop-mcp projects manifest.json` or register the executable for
 local MCP. Project jobs run in separate processes and share a private,
 per-launcher copy of the native runtime. The launcher extracts it on the first
-project request and removes it when the CLI command or MCP server exits.
+project request or capability probe and removes it when the CLI command or MCP server exits.
 
 ```sh
-codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-writes
+codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
 ```
 
 ## Build on macOS
@@ -53,39 +53,95 @@ Keep the build directory and Qt libraries in place when using this override.
         {"track": 0, "split_at_seconds": 2.5}
       ]
     },
-    {"input": "/audio/second.aup4"}
+    {"input": "/audio/second.aup4", "include_clip_intervals": true}
   ]
 }
 ```
 
 Run `audacity-desktop-mcp projects manifest.json` or pass the same object to
-`audacity_process_projects` with writes enabled. With both outputs omitted,
-a job inspects the saved project. The read-only `audacity_inspect_projects`
-tool accepts an `inputs` array and optional `workers` and `recover_autosave`.
+`audacity_process_projects` with file output enabled. A job with both outputs
+omitted inspects the saved project. The read-only `audacity_inspect_projects`
+tool accepts an `inputs` array and optional `workers`, `recover_autosave` and
+`include_clip_intervals`. Set `include_clip_intervals` per manifest job or for
+all inputs to the inspection tool.
 
-Track indices are zero-based indices among audio tracks. Each edit can set a
-name, absolute gain from -60 to 36 dB, pan from -1 to 1, or mute. A split
-requires a point inside a clip. Operations execute in the listed order. The
-Audacity PCM exporter produces a 16-bit WAV at the project rate. When no audio
-tracks are included in the mix, the exporter writes silence through the end
-of the project. The default is two processes per batch, with a shared
-process-wide limit of eight or the available Go CPU parallelism, whichever is
-smaller.
+Edits use zero-based audio track indices. Apply a name, absolute gain from
+−60 to 36 dB, pan from −1 to 1, mute, or a split. Choose a nonnegative point
+strictly between a clip's start and end for splitting. Audacity snaps the split
+to a sample and applies edits in manifest order. The optional `clip_intervals`
+array reports trimmed playable boundaries in project timeline seconds. The
+start is inclusive and the end is exclusive for playback. The worker returns
+the earliest clips in each track, in track order, up to 256 intervals per
+project. The full count is always available as `clip_count`. A track with
+omitted clips has `clip_intervals_truncated: true`, even with an empty array.
+
+The Audacity PCM exporter produces 16-bit WAV at the project rate. When no
+audio tracks enter the mix and the project has a positive duration, it writes
+silence through the end of the project. The default is two processes per
+batch. The shared project limit is eight or the available Go CPU parallelism,
+whichever is smaller.
+
+## Headless limits and timeouts
+
+CLI manifests and MCP headless tool arguments are limited to 1 MiB. The MCP
+stdio transport also limits each incoming JSON-RPC message to 1 MiB plus
+64 KiB for its envelope. Split larger manifests into smaller requests.
+
+Project worker protocol probes share the same worker slots as project jobs.
+A probe has five seconds to acquire a slot and get a version response. If
+all slots stay busy, the new batch returns a timeout before it starts any
+jobs. Retry once a slot is available. The worker request is limited to
+1 MiB, and retained diagnostics are capped at 8 KiB per captured stream.
+
+Each active WAV or project job has a 30-minute deadline starting when its
+processing slot is acquired. The deadline covers WAV scanning and rendering
+or project snapshot, editing, saving and export. The service stops a timed-out
+project worker, then cleans up its staged files before releasing its slot.
+WAV cancellation is checked between chunks and rendering blocks, and cleanup
+runs after any in-progress file operation returns. Both engines check for
+cancellation before publishing. A project job reports any file it published
+before a later output failed or was cancelled.
+
+For longer jobs, set `AUDACITY_HEADLESS_JOB_TIMEOUT` in the environment of
+the CLI or MCP server before starting it. For example,
+`AUDACITY_HEADLESS_JOB_TIMEOUT=2h` allows two hours per active job. Positive
+Go durations up to `24h` are accepted. Clients can set a shorter deadline
+or cancel the request.
+
+Each project job's worker response is limited to the smaller of 256 KiB
+and its equal share of 4 MiB across the batch. An oversized description
+appears as a job error, and that job publishes no outputs. Retrying in a
+smaller batch can give the project a larger share, up to 256 KiB. A description
+that exceeds the single-job limit requires a less complex project.
 
 ## File handling and scope
 
-SQLite reads the source into a private snapshot, including committed WAL pages.
-It may create ordinary SQLite sidecar files next to a source in WAL mode.
-Audacity opens, edits, mixes and saves the snapshot. The source project database
-bytes are preserved. The default opens the last saved project document. Set
-`recover_autosave` on a job to use the autosave document when present.
+With unrestricted access, SQLite reads the source into a private snapshot,
+including committed WAL pages. It may create ordinary SQLite sidecar files
+next to a source in WAL mode. Audacity opens, edits, mixes and saves the
+snapshot. The source project database bytes are preserved. The default opens
+the last saved project document. Set `recover_autosave` on a job to use the
+autosave document when present.
+
+With [MCP filesystem scope](../README.md#restrict-headless-mcp-file-access),
+use projects that are closed and checkpointed. A source with a `-wal`, `-shm`
+or `-journal` entry is rejected, including when the entry is a symlink. The
+launcher copies the database to a private directory under the server's
+system temporary directory, usually configured via `TMPDIR`. The worker
+uses this directory for its copy, configuration, request, response, SQLite
+sidecars and intermediate files. It receives no paths to the original input
+or to the final destinations. The launcher removes its temporary files after
+each job. Scoped jobs need enough temporary space for the private input copy,
+the worker's snapshot and any WAV export, plus staging space on each
+destination filesystem.
 
 Outputs must use new paths. SQLite projects are saved by Audacity as `.aup4`
-and closed before publication. Workers stage each file on the destination
-filesystem and publish using a no-overwrite hard link. If another process
-claims one destination after another output has already been published, the
-result reports the path that was published and the later error. Each job
-reports its own result in manifest order.
+and closed before publication. The launcher stages each file on the destination
+filesystem and publishes using a no-overwrite hard link. With scope enabled,
+a new project destination also requires the absence of any existing SQLite
+sidecar entries for that filename. If publication stops after
+one output was linked, the result reports the published artifact and the later
+error. See [batch outcomes and retries](batch-outcomes.md).
 
 WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
 and Reverb using the project's saved track and master effect chains. Export
@@ -93,6 +149,35 @@ honors bypass, including bypassing master effects during silence-only exports.
 Export fails if an active effect on an exported track or the master
 cannot be loaded. Saving a new `.aup4` requires every effect to be available so
 the copy retains its settings, including bypassed effects. Third-party plugins
-such as VST3 and Audio Units and interactive dialogs use the desktop workflow.
+such as VST3 and Audio Units require the desktop workflow.
+
+The `eligibility` result has a `supported` boolean for `save_project` and
+`export_wav`. When blocked, `reason` gives the first code and `message` supplies
+a description. Possible reasons are `unavailable_master_realtime_effect`,
+`unavailable_track_realtime_effect`, and `no_audio` (WAV export only). Eligibility
+describes the inspected project or the project after edits and precedes checks on
+user-supplied output paths. Older protocol-1 workers can omit eligibility and
+clip interval fields. See the [worker protocol](project-worker-protocol.md).
+
+The worker uses Audacity 4's supported audio and project format. The portable build includes the worker and its shared libraries.
+Redistribution of Audacity and Qt libraries uses their respective licenses.
+
+## Local worker diagnostics
+
+To troubleshoot a project failure, supply an existing private directory to the
+CLI or MCP server in `AUDACITY_PROJECT_DEBUG_DIR`. This command runs a manifest
+with local diagnostics enabled.
+
+```sh
+debug_dir="$(mktemp -d)"
+AUDACITY_PROJECT_DEBUG_DIR="$debug_dir" ./audacity-desktop-mcp projects manifest.json
+```
+
+Each failed worker run or protocol check can write one
+`audacity-project-worker-*.log` file with mode `0600`. Logging is best effort
+and requires a writable directory. The log keeps the first 8 KiB of each
+native output stream and marks truncated streams. Logs may contain local
+paths, project contents or terminal control sequences. Keep them local and
+delete them when finished troubleshooting.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)

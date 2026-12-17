@@ -10,3 +10,4 @@ dist/
 coverage.out
 coverage.txt
 coverage.html
+/.audacity-source/
