@@ -28,7 +28,7 @@ jobs:
             runner: macos-26-intel
             build_jobs: 4
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CMAKE_VERSION: '4.3.4'
       NINJA_VERSION: '1.13.2'
