@@ -35,8 +35,9 @@ def wait_for(description, probe, ready, process):
         try:
             value = probe()
         except AssertionError as error:
-            # AX can fail to answer while Qt is opening a window or rebuilding a menu.
-            if "AX error -25204" not in str(error):
+            # Qt can invalidate the splash window between reading AXFocusedWindow and AXTitle.
+            transient = ("AX error -25202", "AX error -25204")
+            if not any(code in str(error) for code in transient):
                 raise
             value = str(error)
         else:
@@ -146,8 +147,8 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_system_audio):
                 status = wait_for("Audacity process", lambda: cli_call(cli, "status"),
                                   lambda status: status["running_processes"] == [process.pid], process)
                 assert status["installed_version"] == bundle["CFBundleShortVersionString"], status
-                mcp_status = client.call(STATUS)
-                assert mcp_status["running_processes"] == [process.pid], mcp_status
+                mcp_status = wait_for("MCP discovery of Audacity", lambda: client.call(STATUS),
+                                      lambda status: status["running_processes"] == [process.pid], process)
                 assert mcp_status["accessibility_granted"] == status["accessibility_granted"], mcp_status
                 if not status["accessibility_granted"]:
                     error = "grant Accessibility access"
