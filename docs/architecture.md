@@ -30,14 +30,27 @@ only schedules I/O, validates requests, and publishes completed files.
 ## Desktop compatibility
 
 The bridge selects the Audacity 4 bundle identifier and resolves exact
-Accessibility menu paths. It rejects ambiguous commands, disabled items,
-and a mismatched expected window. AX ownership is checked immediately
-before dispatch. The desktop controller serializes access. Window titles
-can repeat, so a title is a context check rather than a project identity.
+Accessibility menu paths. The serialized desktop controller rejects ambiguous
+commands and disabled items. The title guard is available for compatibility
+with CLI and existing MCP callers. Window titles can repeat.
 
-The bridge exposes focused window titles and menus only when requested.
-These may contain recent file or project names. Treat titles as untrusted
-data. Commands are dispatched once and can still open an interactive dialog.
+A guarded MCP call supplies an opaque, server-local observation ID. The
+controller keeps one retained AX window reference and checks its identity
+with `CFEqual`. AppKit supplies the PID, launch time and foreground state.
+The controller checks focus and process identity after resolving the menu,
+and the bridge checks menu item ownership before pressing. A detected focus
+or process change or a press attempt invalidates the ID. Each check is
+point-in-time, so a focus change that reverses between checks can go
+undetected. AX checks and dispatch are separate calls.
+
+The read tools report focused titles, app foreground state, and exposed
+non-minimized dialog windows and sheets. Reported state depends on the
+attributes supplied by Audacity. When AX returns a dialog-read error, the
+response includes `dialog_read_error` and withholds the observation ID.
+Window and dialog titles can include project and file names and are untrusted
+UI data. The action outcome reflects whether the press was acknowledged,
+rejected, or uncertain. Subsequent edits and delayed dialogs are checked
+with a fresh read.
 
 ## References
 

@@ -21,6 +21,7 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	controller := desktop.New(desktop.Native{})
+	defer controller.Close()
 	engine := audio.NewEngine()
 	projectEngine := projects.NewEngine(projects.DefaultWorker())
 	app := command.App{Desktop: controller, Audio: engine, Projects: projectEngine, Serve: func(ctx context.Context, writes bool) error {

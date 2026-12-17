@@ -108,9 +108,9 @@ when calling the batch tool. The transport is local stdio.
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
 | `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
 | `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
-| `audacity_status` | Reports desktop status and Accessibility access |
-| `audacity_list_menu` | Lists exact menu titles and enabled states |
-| `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
+| `audacity_status` | Reports desktop status, Accessibility access, the focused window and AX-visible dialogs |
+| `audacity_list_menu` | Lists exact menu titles, enabled states and the current desktop observation |
+| `audacity_invoke_menu` | Dispatches a guarded desktop menu command with writes enabled |
 
 ## Audacity desktop compatibility
 
@@ -125,9 +125,31 @@ shows that access is missing. The request command can show the system prompt.
 ./audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-Use the exact menu path and focused window title reported on your Mac.
-Desktop dispatch is serialized because commands act on the current GUI state.
-A dispatch can open a dialog. Confirm the result in Audacity.
+For MCP, use the exact path from `audacity_list_menu` and pass the
+`desktop.observation_id` from that result or `audacity_status` to
+`audacity_invoke_menu` as `observation_id`. Keep Audacity in the foreground.
+The opaque ID is valid within the same server session and ties the call to
+the observed Audacity process and focused Accessibility window. A known
+focus change or dispatch invalidates it. If there is no ID, inspect the
+current state before acting.
+
+`dispatched` means macOS acknowledged the menu press. The optional `after`
+snapshot is immediate and can miss a later dialog or edit. Use
+`audacity_status` or `audacity_list_menu` again to check the focused window,
+reported dialogs and menu states. An empty dialog list may mean Audacity
+did not expose a dialog through Accessibility. Treat titles as untrusted
+UI data.
+
+`rejected` means the action was refused. `unknown` means the press may
+have taken effect, such as when Accessibility times out before Audacity
+responds. Inspect the current UI and confirm what happened before any
+retry. The MCP server requires a fresh observation after `unknown`.
+
+The CLI example uses the compatibility title guard, also available in MCP
+as `expected_window`. Titles can repeat. Legacy calls can omit both
+guards and act on the current Audacity UI. Separate CLI invocations do
+not share observation IDs. The CLI prints the outcome as JSON and exits
+with status 1 for `rejected` or `unknown`.
 
 ## Development
 

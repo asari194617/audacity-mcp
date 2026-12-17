@@ -56,6 +56,10 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 			if err != nil || !result.IsError {
 				t.Fatal(result, err)
 			}
+			state, ok := result.StructuredContent.(map[string]any)
+			if !ok || state["outcome"] != "rejected" || state["dispatched"] != false {
+				t.Fatalf("missing rejected desktop outcome: %+v", result)
+			}
 		}
 		if err := conn.Close(); err != nil && err != context.Canceled {
 			t.Fatal(err)

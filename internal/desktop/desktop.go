@@ -11,8 +11,10 @@ import (
 )
 
 type Application struct {
-	PID     int
-	Version *string
+	PID        int
+	Version    *string
+	LaunchTime float64
+	Active     bool
 }
 
 type Backend interface {
@@ -30,14 +32,20 @@ type Session interface {
 	Children(Element) ([]Element, error)
 	Text(Element, string) (*string, error)
 	Enabled(Element) (*bool, error)
-	Press(Element) error
+	Elements(Element, string) ([]Element, error)
+	Bool(Element, string) (*bool, error)
+	Equal(Element, Element) bool
+	// Retain keeps an element valid after Close and returns its release function.
+	Retain(Element) func()
+	Press(Element) (Outcome, error)
 }
 
 type Status struct {
-	InstalledVersion     *string `json:"installed_version"`
-	RunningProcesses     []int   `json:"running_processes"`
-	AccessibilityGranted bool    `json:"accessibility_granted"`
-	FocusedWindow        *string `json:"focused_window"`
+	InstalledVersion     *string      `json:"installed_version"`
+	RunningProcesses     []int        `json:"running_processes"`
+	AccessibilityGranted bool         `json:"accessibility_granted"`
+	FocusedWindow        *string      `json:"focused_window"`
+	Desktop              *Observation `json:"desktop"`
 }
 
 type MenuItem struct {
@@ -48,24 +56,45 @@ type MenuItem struct {
 }
 
 type MenuResult struct {
-	Path          []string   `json:"path"`
-	Items         []MenuItem `json:"items"`
-	FocusedWindow *string    `json:"focused_window"`
+	Path          []string     `json:"path"`
+	Items         []MenuItem   `json:"items"`
+	FocusedWindow *string      `json:"focused_window"`
+	Desktop       *Observation `json:"desktop"`
 }
 
+type Outcome string
+
+const (
+	Dispatched Outcome = "dispatched"
+	Rejected   Outcome = "rejected"
+	Unknown    Outcome = "unknown"
+)
+
 type ActionResult struct {
-	Path                []string `json:"path"`
-	Dispatched          bool     `json:"dispatched"`
-	FocusedWindowBefore *string  `json:"focused_window_before"`
+	Path                []string     `json:"path"`
+	Dispatched          bool         `json:"dispatched"`
+	Outcome             Outcome      `json:"outcome"`
+	Message             string       `json:"message,omitempty"`
+	RequiresObservation bool         `json:"requires_observation"`
+	FocusedWindowBefore *string      `json:"focused_window_before"`
+	After               *Observation `json:"after,omitempty"`
 }
 
 type Controller struct {
-	backend Backend
-	mu      sync.Mutex
+	backend             Backend
+	mu                  sync.Mutex
+	targetWindow        *windowObservation
+	requiresObservation bool
 }
 
 func New(backend Backend) *Controller {
 	return &Controller{backend: backend}
+}
+
+func (c *Controller) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.clearObservation()
 }
 
 func (c *Controller) Status(prompt bool) (Status, error) {
@@ -73,10 +102,12 @@ func (c *Controller) Status(prompt bool) (Status, error) {
 	defer c.mu.Unlock()
 	version, apps, err := c.backend.Metadata()
 	if err != nil {
+		c.clearObservation()
 		return Status{}, err
 	}
 	trusted, err := c.backend.Trusted(prompt)
 	if err != nil {
+		c.clearObservation()
 		return Status{}, err
 	}
 	status := Status{
@@ -88,20 +119,26 @@ func (c *Controller) Status(prompt bool) (Status, error) {
 		status.RunningProcesses = append(status.RunningProcesses, app.PID)
 	}
 	if len(apps) != 1 {
+		c.clearObservation()
 		return status, nil
 	}
 	if apps[0].Version != nil {
 		status.InstalledVersion = apps[0].Version
 	}
 	if !trusted {
+		c.clearObservation()
 		return status, nil
 	}
 	session, err := c.backend.Open(apps[0].PID)
 	if err != nil {
+		c.clearObservation()
 		return Status{}, err
 	}
 	defer session.Close()
-	status.FocusedWindow, err = windowTitle(session)
+	status.Desktop, err = c.observe(session, apps[0], nil, true)
+	if err == nil {
+		status.FocusedWindow = status.Desktop.FocusedWindow
+	}
 	return status, err
 }
 
@@ -111,11 +148,20 @@ func (c *Controller) Menu(path []string) (MenuResult, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	session, err := c.target()
+	app, session, err := c.target()
 	if err != nil {
+		c.clearObservation()
 		return MenuResult{}, err
 	}
 	defer session.Close()
+	// Read focus before and after enumerating the menu so that its enabled
+	// states are not paired with a window that became focused during the read.
+	initial, err := focusedWindow(session)
+	if err != nil {
+		c.clearObservation()
+		return MenuResult{}, err
+	}
+	c.invalidateDifferentWindow(session, app, initial)
 	parent, err := resolve(session, path)
 	if err != nil {
 		return MenuResult{}, err
@@ -136,75 +182,138 @@ func (c *Controller) Menu(path []string) (MenuResult, error) {
 		}
 		result.Items = append(result.Items, MenuItem{entry.title, append(slices.Clone(result.Path), entry.title), enabled, submenu})
 	}
-	result.FocusedWindow, err = windowTitle(session)
+	result.Desktop, err = c.observe(session, app, &initial, true)
+	if err == nil {
+		result.FocusedWindow = result.Desktop.FocusedWindow
+	}
 	return result, err
 }
 
-func (c *Controller) Invoke(path []string, expected *string) (ActionResult, error) {
+func (c *Controller) Invoke(path []string, expectedWindow, observationID *string) (ActionResult, error) {
+	result := ActionResult{Path: append([]string{}, path...), Outcome: Rejected}
 	if err := validatePath(path); err != nil {
-		return ActionResult{}, err
+		return result.reject(err)
 	}
 	if len(path) < 2 {
-		return ActionResult{}, errors.New("specify a command path, including its top-level menu")
+		return result.reject(errors.New("specify a command path, including its top-level menu"))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	session, err := c.target()
+	if c.requiresObservation {
+		result.RequiresObservation = true
+		return result.reject(errors.New("the previous command may have been dispatched. Inspect Audacity with a status or menu read before retrying"))
+	}
+	if observationID != nil && (c.targetWindow == nil || *observationID != c.targetWindow.id) {
+		result.RequiresObservation = true
+		return result.reject(errStaleObservation)
+	}
+	app, session, err := c.target()
 	if err != nil {
-		return ActionResult{}, err
+		c.clearObservation()
+		return result.reject(err)
 	}
 	defer session.Close()
+	if c.targetWindow != nil {
+		window, err := focusedWindow(session)
+		if err != nil {
+			c.clearObservation()
+			return result.reject(err)
+		}
+		c.invalidateDifferentWindow(session, app, window)
+		if observationID != nil && c.targetWindow == nil {
+			result.RequiresObservation = true
+			return result.reject(errStaleObservation)
+		}
+	}
+
 	element, err := resolve(session, path)
 	if err != nil {
-		return ActionResult{}, err
+		return result.reject(err)
 	}
 	submenu, err := hasSubmenu(session, element)
 	if err != nil {
-		return ActionResult{}, err
+		return result.reject(err)
 	}
 	if submenu {
-		return ActionResult{}, errors.New("that path points to a submenu; choose a command inside it")
+		return result.reject(errors.New("that path points to a submenu; choose a command inside it"))
 	}
 	enabled, err := session.Enabled(element)
 	if err != nil {
-		return ActionResult{}, err
+		return result.reject(err)
 	}
 	if enabled == nil || !*enabled {
-		return ActionResult{}, errors.New("the command is disabled or its enabled state is unavailable")
+		return result.reject(errors.New("the command is disabled or its enabled state is unavailable"))
 	}
-	window, err := windowTitle(session)
+
+	window, err := focusedWindow(session)
 	if err != nil {
-		return ActionResult{}, err
+		c.clearObservation()
+		return result.reject(err)
 	}
-	if expected != nil && (window == nil || *window != *expected) {
-		return ActionResult{}, errors.New("the focused Audacity window changed; inspect it before retrying")
+	if window != 0 {
+		result.FocusedWindowBefore, err = session.Text(window, "AXTitle")
+		if err != nil {
+			c.clearObservation()
+			return result.reject(err)
+		}
 	}
-	if err := session.Press(element); err != nil {
-		return ActionResult{}, err
+	if expectedWindow != nil && (result.FocusedWindowBefore == nil || *result.FocusedWindowBefore != *expectedWindow) {
+		return result.reject(errors.New("the focused Audacity window changed. Inspect it before retrying"))
 	}
-	return ActionResult{Path: path, Dispatched: true, FocusedWindowBefore: window}, nil
+	if observationID != nil {
+		if err := c.checkObservation(session, window); err != nil {
+			c.clearObservation()
+			result.RequiresObservation = true
+			return result.reject(err)
+		}
+	}
+	c.clearObservation()
+	result.Outcome, err = session.Press(element)
+	switch result.Outcome {
+	case Rejected:
+		return result.reject(err)
+	case Dispatched:
+		result.Dispatched = true
+		// An immediate snapshot can precede a delayed UI change.
+		result.After, err = c.afterDispatch(session, app)
+		if err != nil {
+			result.Message = fmt.Sprintf("could not read the UI after dispatch: %v", err)
+		}
+	default:
+		c.requiresObservation = true
+		result.Outcome = Unknown
+		result.RequiresObservation = true
+		result.Message = fmt.Sprintf("%v. The command may have run. Inspect Audacity with a status or menu read before retrying", err)
+	}
+	return result, nil
 }
 
-func (c *Controller) target() (Session, error) {
+func (r ActionResult) reject(err error) (ActionResult, error) {
+	r.Message = err.Error()
+	return r, err
+}
+
+func (c *Controller) target() (Application, Session, error) {
 	_, apps, err := c.backend.Metadata()
 	if err != nil {
-		return nil, err
+		return Application{}, nil, err
 	}
 	switch len(apps) {
 	case 0:
-		return nil, errors.New("open Audacity 4 in your macOS session first")
+		return Application{}, nil, errors.New("open Audacity 4 in your macOS session first")
 	case 1:
 	default:
-		return nil, errors.New("close extra Audacity 4 instances before issuing commands")
+		return Application{}, nil, errors.New("close extra Audacity 4 instances before issuing commands")
 	}
 	trusted, err := c.backend.Trusted(false)
 	if err != nil {
-		return nil, err
+		return Application{}, nil, err
 	}
 	if !trusted {
-		return nil, errors.New("grant Accessibility access to the process hosting this command")
+		return Application{}, nil, errors.New("grant Accessibility access to the process hosting this command")
 	}
-	return c.backend.Open(apps[0].PID)
+	session, err := c.backend.Open(apps[0].PID)
+	return apps[0], session, err
 }
 
 func validatePath(path []string) error {
@@ -218,14 +327,6 @@ func validatePath(path []string) error {
 		}
 	}
 	return nil
-}
-
-func windowTitle(session Session) (*string, error) {
-	window, err := session.Child(session.Root(), "AXFocusedWindow")
-	if err != nil || window == 0 {
-		return nil, err
-	}
-	return session.Text(window, "AXTitle")
 }
 
 func resolve(session Session, path []string) (Element, error) {

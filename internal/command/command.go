@@ -70,16 +70,28 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 				return 0
 			}
 		} else {
-			value, err = app.Desktop.Status(*option)
+			status, statusErr := app.Desktop.Status(*option)
+			if status.Desktop != nil {
+				status.Desktop.ID = ""
+			}
+			value, err = status, statusErr
 		}
 	case "menu":
-		value, err = app.Desktop.Menu(args[1:])
+		menu, menuErr := app.Desktop.Menu(args[1:])
+		if menu.Desktop != nil {
+			menu.Desktop.ID = ""
+		}
+		value, err = menu, menuErr
 	case "invoke":
 		path, expected, parseErr := invokeFlags(args[1:])
 		if parseErr != nil {
 			return inputError(diagnostics, parseErr.Error())
 		}
-		value, err = app.Desktop.Invoke(path, expected)
+		result, _ := app.Desktop.Invoke(path, expected, nil)
+		value = result
+		if result.Outcome != desktop.Dispatched {
+			exit = executionError(diagnostics, errors.New(result.Message))
+		}
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")
