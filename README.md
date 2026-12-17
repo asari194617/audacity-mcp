@@ -27,17 +27,24 @@ brew upgrade --cask asari194617/audacity-mcp/audacity-mcp
 ```
 
 Restart your MCP client after upgrading so it starts the new executable.
-The Homebrew cask currently installs the v0.2.0 preview release. Build from
-source for features added after that release, including headless project jobs.
+The Homebrew cask currently installs the
+[`v0.2.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.2.0).
 
 ### Download or build from source
 
-Download `audacity-mcp-macos-universal.tar.gz` from the
-[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) or the
-`audacity-mcp-macos-universal` artifact in
-[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml).
-The archive includes license notices and an ad-hoc signed executable for
-Apple Silicon and Intel. The executable needs no separate language runtime.
+Download `audacity-mcp-macos-universal.tar.gz` from
+[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) and use
+the README for that release. The `v0.2.0` prerelease supports headless WAV jobs
+and desktop controls.
+
+To follow this README with the current `main` build, download the
+`audacity-mcp-macos-universal` artifact from a successful `main` run in
+[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml)
+and extract the binary archive it contains. For saved-project commands, also
+build the [optional project worker](docs/headless-projects.md).
+
+The binary archive includes license notices and an ad-hoc signed executable
+for Apple Silicon and Intel. The executable needs no separate language runtime.
 The corresponding source archive is available alongside the binary archive
 and includes the Go dependencies and build scripts.
 
