@@ -1,0 +1,105 @@
+package projects
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// The worker exchanges filesystem paths and project descriptions only.
+// See docs/project-worker-protocol.md for the v1 compatibility rules.
+const workerProtocolVersion = "1"
+
+type workerRequest struct {
+	Input           string       `json:"input"`
+	StagedProject   string       `json:"staged_project"`
+	StagedWAV       string       `json:"staged_wave,omitempty"`
+	SaveProject     bool         `json:"save_project"`
+	RecoverAutosave bool         `json:"recover_autosave"`
+	Edits           []workerEdit `json:"edits"`
+}
+
+type workerEdit struct {
+	Track          int      `json:"track"`
+	Name           *string  `json:"name,omitempty"`
+	GainDB         *float64 `json:"gain_db,omitempty"`
+	Pan            *float64 `json:"pan,omitempty"`
+	Mute           *bool    `json:"mute,omitempty"`
+	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+}
+
+// makeWorkerRequest takes a Job that has passed validateJob.
+func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
+	request := workerRequest{
+		Input:           source,
+		StagedProject:   project,
+		StagedWAV:       wav,
+		SaveProject:     job.OutputProject != "",
+		RecoverAutosave: job.RecoverAutosave,
+	}
+	if job.Edits != nil {
+		request.Edits = make([]workerEdit, len(job.Edits))
+		for i, edit := range job.Edits {
+			request.Edits[i] = workerEdit{
+				Track:          *edit.Track,
+				Name:           edit.Name,
+				GainDB:         edit.GainDB,
+				Pan:            edit.Pan,
+				Mute:           edit.Mute,
+				SplitAtSeconds: edit.SplitAtSeconds,
+			}
+		}
+	}
+	return request
+}
+
+type workerResponse struct {
+	SampleRate float64       `json:"sample_rate"`
+	Tracks     []workerTrack `json:"tracks"`
+	LabelCount int           `json:"label_count"`
+}
+
+type workerTrack struct {
+	Index        int     `json:"index"`
+	Name         string  `json:"name"`
+	Channels     int     `json:"channels"`
+	ClipCount    int     `json:"clip_count"`
+	GainLinear   float64 `json:"gain_linear"`
+	Pan          float64 `json:"pan"`
+	Mute         bool    `json:"mute"`
+	StartSeconds float64 `json:"start_seconds"`
+	EndSeconds   float64 `json:"end_seconds"`
+}
+
+func decodeWorkerResponse(data []byte) (workerResponse, error) {
+	var response workerResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return workerResponse{}, fmt.Errorf("decode Audacity worker response: %w", err)
+	}
+	if response.SampleRate <= 0 || response.Tracks == nil {
+		return workerResponse{}, errors.New("Audacity worker returned an incomplete project description")
+	}
+	return response, nil
+}
+
+func (response workerResponse) jobResult() JobResult {
+	result := JobResult{
+		SampleRate: response.SampleRate,
+		Tracks:     make([]Track, len(response.Tracks)),
+		LabelCount: response.LabelCount,
+	}
+	for i, track := range response.Tracks {
+		result.Tracks[i] = Track{
+			Index:        track.Index,
+			Name:         track.Name,
+			Channels:     track.Channels,
+			ClipCount:    track.ClipCount,
+			GainLinear:   track.GainLinear,
+			Pan:          track.Pan,
+			Mute:         track.Mute,
+			StartSeconds: track.StartSeconds,
+			EndSeconds:   track.EndSeconds,
+		}
+	}
+	return result
+}

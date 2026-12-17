@@ -149,8 +149,8 @@ func verifyWorker(ctx context.Context, path string) error {
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr))
 	}
-	if strings.TrimSpace(stdout.String()) != "1" {
-		return errors.New("Audacity project worker protocol mismatch; expected version 1")
+	if strings.TrimSpace(stdout.String()) != workerProtocolVersion {
+		return fmt.Errorf("Audacity project worker protocol mismatch; expected version %s", workerProtocolVersion)
 	}
 	return nil
 }
@@ -232,14 +232,7 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		}
 		defer cleanup()
 	}
-	request := struct {
-		Input         string `json:"input"`
-		StagedProject string `json:"staged_project"`
-		StagedWAV     string `json:"staged_wave,omitempty"`
-		SaveProject   bool   `json:"save_project"`
-		Recover       bool   `json:"recover_autosave"`
-		Edits         []Edit `json:"edits"`
-	}{source, project, wav, job.OutputProject != "", job.RecoverAutosave, job.Edits}
+	request := makeWorkerRequest(job, source, project, wav)
 	requestPath, responsePath := filepath.Join(scratch, "request.json"), filepath.Join(scratch, "response.json")
 	data, err := json.Marshal(request)
 	if err != nil {
@@ -259,13 +252,11 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	if err != nil {
 		return result, fmt.Errorf("read Audacity worker response: %w", err)
 	}
-	if err := json.Unmarshal(response, &result); err != nil {
-		return result, fmt.Errorf("decode Audacity worker response: %w", err)
+	decoded, err := decodeWorkerResponse(response)
+	if err != nil {
+		return result, err
 	}
-	if result.SampleRate <= 0 || result.Tracks == nil {
-		return JobResult{}, errors.New("Audacity worker returned an incomplete project description")
-	}
-	result.SavedProject, result.ExportedWAV, result.Error = "", "", ""
+	result = decoded.jobResult()
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -302,7 +293,8 @@ func validateJob(job Job) error {
 		return errors.New("up to 128 edits are supported, and edits require an output path")
 	}
 	for _, edit := range job.Edits {
-		if edit.Track == nil || *edit.Track < 0 || (edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
+		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
+			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
 			return errors.New("each edit requires a nonnegative track index and at least one operation")
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > 1024 || strings.ContainsRune(*edit.Name, '\x00')) {

@@ -4,6 +4,8 @@ Build the worker from Audacity 4.0.2 at commit
 `7472497768314bcd4c641ef6dc91e366d92b2fcc`. The worker is a separate executable
 because its Audacity and Qt libraries carry process-wide state. This also keeps
 the WAV-only path independent of the project engine.
+The [worker protocol](project-worker-protocol.md) documents the internal
+interface between the coordinator and native executable.
 
 ## Build on macOS
 

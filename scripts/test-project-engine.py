@@ -209,6 +209,49 @@ def check_live_wal(cli, environment, legacy, reference, folder):
         database.rollback()
 
 
+def check_worker_contract(worker, legacy, folder):
+    fixtures = Path(__file__).resolve().parents[1] / "testdata/project-worker/contract-v1.json"
+    contract = json.loads(fixtures.read_text())
+    probe = subprocess.run([worker, "--protocol-version"], capture_output=True, text=True, timeout=30)
+    assert probe.returncode == 0 and probe.stdout.strip() == contract["version"], probe
+
+    for index, fixture in enumerate(contract["requests"]):
+        case = folder / f"contract-{index}"
+        case.mkdir()
+        shutil.copyfile(legacy, case / "source.aup3")
+        (case / "request.json").write_text(json.dumps(fixture["request"]))
+        result = subprocess.run(
+            [worker, "request.json", "response.json"], cwd=case, capture_output=True, text=True, timeout=30,
+        )
+        response = case / "response.json"
+        if "error" in fixture:
+            assert result.returncode == 1 and fixture["error"] in result.stderr, (fixture["name"], result)
+            assert not response.exists() and not (case / "snapshot.aup4").exists(), fixture["name"]
+            continue
+        assert result.returncode == 0, (fixture["name"], result)
+        actual = json.loads(response.read_text())
+        expected = fixture["response"]
+        assert actual["sample_rate"] == expected["sample_rate"], actual
+        assert actual["label_count"] == expected["label_count"], actual
+        assert len(actual["tracks"]) == len(expected["tracks"]), actual
+        for track, fields in zip(actual["tracks"], expected["tracks"]):
+            assert {key: track[key] for key in fields} == fields, (fixture["name"], actual)
+        assert not actual.keys() & {"input", "error", "saved_project", "exported_wav"}, actual
+        if fixture["request"].get("staged_wave"):
+            assert peak(case / fixture["request"]["staged_wave"]) > 0, fixture["name"]
+
+    # Trailing whitespace is legal JSON but counts toward the request size.
+    case = folder / "contract-size"
+    case.mkdir()
+    request = json.dumps(contract["requests"][0]["request"]).encode()
+    (case / "request.json").write_bytes(request.ljust(1024 * 1024 + 1))
+    result = subprocess.run(
+        [worker, "request.json", "response.json"], cwd=case, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 1 and "worker request exceeds 1 MiB" in result.stderr, result
+    assert not (case / "response.json").exists(), result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", type=Path, required=True)
@@ -225,6 +268,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="audacity-engine-test-") as directory:
         folder = Path(directory)
+        check_worker_contract(str(args.worker.resolve()), legacy, folder)
         # Audacity's upstream fixture has silent clips. Generate an audible
         # modern project with the real writer for comparisons of the mix.
         modern = folder / "audacity-4-tone.aup4"
