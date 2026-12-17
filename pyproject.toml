@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "audacity-desktop-mcp"
+version = "0.1.0"
+description = "Local MCP server and CLI for the stock Audacity 4 desktop app on macOS"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "mcp>=1.26,<2",
+    "pyobjc-framework-ApplicationServices>=11,<13; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=11,<13; sys_platform == 'darwin'",
+]
+
+[project.urls]
+Repository = "https://github.com/asari194617/audacity-mcp"
+Issues = "https://github.com/asari194617/audacity-mcp/issues"
+
+[project.scripts]
+audacity-desktop-mcp = "audacity_desktop_mcp.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "pytest-cov>=6,<8",
+    "ruff>=0.15,<0.18",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"
+markers = ["macos: requires the native macOS bindings"]
+
+[tool.coverage.run]
+branch = true
+source = ["audacity_desktop_mcp"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
