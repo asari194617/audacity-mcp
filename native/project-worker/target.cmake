@@ -1,6 +1,11 @@
+set(builtin_effects "${CMAKE_SOURCE_DIR}/src/effects/builtin_collection")
 add_executable(audacity-project-worker
     "${AUDACITY_PROJECT_WORKER_DIR}/main.cpp"
     "${CMAKE_SOURCE_DIR}/au3/libraries/au3-wx-init/SettingsWX.cpp"
+    "${builtin_effects}/basstreble/basstrebleeffect.cpp"
+    "${builtin_effects}/dynamics/compressor/compressoreffect.cpp"
+    "${builtin_effects}/dynamics/limiter/limitereffect.cpp"
+    "${builtin_effects}/reverb/reverbeffect.cpp"
 )
 target_compile_definitions(audacity-project-worker PRIVATE WX_INIT_API=)
 target_include_directories(audacity-project-worker PRIVATE
@@ -10,9 +15,10 @@ target_include_directories(audacity-project-worker PRIVATE
     "${CMAKE_SOURCE_DIR}/muse/framework/global"
     "${CMAKE_SOURCE_DIR}/au3/libraries"
     "${CMAKE_SOURCE_DIR}/au3/modules/import-export"
+    "${builtin_effects}"
 )
 target_link_libraries(audacity-project-worker PRIVATE
-    au3wrap au3-project-rate au3-project-file-io
+    au3wrap au3-builtin-effects au3-project-rate au3-project-file-io
     muse::global Qt::Core sqlite SndFile::sndfile
 )
 set_target_properties(audacity-project-worker PROPERTIES
