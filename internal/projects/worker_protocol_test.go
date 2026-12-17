@@ -1,0 +1,127 @@
+package projects
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type workerContractFixtures struct {
+	Version  string `json:"version"`
+	Requests []struct {
+		Name     string          `json:"name"`
+		Request  json.RawMessage `json:"request"`
+		Job      *Job            `json:"job"`
+		Response json.RawMessage `json:"response"`
+	} `json:"requests"`
+}
+
+func loadWorkerContract(t *testing.T) workerContractFixtures {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/project-worker/contract-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures workerContractFixtures
+	if err := json.Unmarshal(data, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	return fixtures
+}
+
+func TestWorkerContractFixtures(t *testing.T) {
+	for _, fixture := range loadWorkerContract(t).Requests {
+		if fixture.Response == nil {
+			continue
+		}
+		t.Run(fixture.Name, func(t *testing.T) {
+			if fixture.Job != nil {
+				if err := validateJob(*fixture.Job); err != nil {
+					t.Fatal(err)
+				}
+				wav := ""
+				if fixture.Job.OutputWAV != "" {
+					wav = "preview.wav"
+				}
+				encoded, err := json.Marshal(makeWorkerRequest(*fixture.Job, "source.aup3", "snapshot.aup4", wav))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want, got map[string]any
+				if err := json.Unmarshal(fixture.Request, &want); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(encoded, &got); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("encoded request %s, want %s", encoded, fixture.Request)
+				}
+			}
+			response, err := decodeWorkerResponse(fixture.Response)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want JobResult
+			if err := json.Unmarshal(fixture.Response, &want); err != nil {
+				t.Fatal(err)
+			}
+			if got := response.jobResult(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("public result %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestWorkerProtocolNegotiation(t *testing.T) {
+	version := loadWorkerContract(t).Version
+	for _, test := range []struct {
+		name   string
+		stdout string
+		valid  bool
+	}{
+		{"supported", version, true},
+		{"unsupported", "2", false},
+		{"unexpected stdout", version + "\nextra output", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			worker := filepath.Join(t.TempDir(), "worker")
+			script := "#!/bin/sh\n[ \"$#\" = 1 ] && [ \"$1\" = --protocol-version ] || exit 1\nprintf '%s\\n' '" + test.stdout + "'\n"
+			if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			err := NewEngine(worker).probeWorker(t.Context(), worker)
+			if test.valid && err != nil || !test.valid && (err == nil || !strings.Contains(err.Error(), "protocol mismatch")) {
+				t.Fatalf("unexpected negotiation result: %v", err)
+			}
+		})
+	}
+}
+
+func TestWorkerResponseValidationAndFieldOwnership(t *testing.T) {
+	for _, data := range []string{
+		`{"tracks":[]}`,
+		`{"sample_rate":0,"tracks":[]}`,
+		`{"sample_rate":44100}`,
+		`{"sample_rate":44100,"tracks":null}`,
+		`{"sample_rate":44100,"tracks":"bad"}`,
+	} {
+		if _, err := decodeWorkerResponse([]byte(data)); err == nil {
+			t.Errorf("accepted invalid response %s", data)
+		}
+	}
+	response, err := decodeWorkerResponse([]byte(`{
+		"sample_rate":48000, "tracks":[], "input":"worker path",
+		"saved_project":"worker path", "exported_wav":"worker path", "error":"worker diagnostic"
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := JobResult{SampleRate: 48000, Tracks: []Track{}}
+	if got := response.jobResult(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("public result %+v, want %+v", got, want)
+	}
+}

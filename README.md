@@ -46,7 +46,9 @@ build the [optional project worker](docs/headless-projects.md).
 The binary archive includes license notices and an ad-hoc signed executable
 for Apple Silicon and Intel. The executable needs no separate language runtime.
 The corresponding source archive is available alongside the binary archive
-and includes the Go dependencies and build scripts.
+and includes the Go dependencies and build scripts. See the
+[release verification instructions](docs/release-provenance.md) for checksums,
+attestations and the dependency inventory.
 
 To build from source on macOS 13 or later, install Go 1.25 or newer and the
 Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
@@ -57,6 +59,7 @@ build, use the path to your executable in the examples below.
 
 ```sh
 audacity-desktop-mcp effects
+audacity-desktop-mcp probe source.wav
 audacity-desktop-mcp batch manifest.json
 # With an existing source.wav, a two-file parallel example:
 audacity-desktop-mcp batch - <<'JSON'
@@ -88,16 +91,40 @@ JSON
 Each job trims the requested time range and applies its effects in order.
 Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
 with one to eight channels. Outputs are float 32-bit WAV at the source sample
-rate. Effects include Butterworth low-pass and high-pass, amplify, invert,
-and linear fades. Consult `effects` for parameters.
+rate and keep the source channel order. Effects include Butterworth low-pass
+and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
+
+Classic mono and stereo inputs keep a classic WAV header. Multichannel or
+WAVE_FORMAT_EXTENSIBLE inputs produce extensible float WAV. A source speaker
+mask is preserved when it assigns each channel to a defined WAV speaker
+position. Missing or invalid masks produce an unspecified layout. The renderer
+writes new headers and audio data and drops ancillary RIFF chunks such as cue
+points, broadcast metadata, and INFO tags.
 
 The default is up to four workers per batch. The server shares a
 process-wide limit across requests, capped at 16 or the available Go CPU
-parallelism, whichever is lower. Jobs return one result each in input order.
-Failures are reported per job. The CLI exits with status 1 if any job fails.
-Each output is published only when complete and must use a new path. Outputs
-require a filesystem that supports hard links. A job never rewrites the source.
-Start and end times are in seconds and are rounded to sample frames.
+parallelism, whichever is lower. Jobs return in input order with a status,
+error code when applicable, and the outputs they published. Each output path
+must be new and on a filesystem that supports hard links. Submit a stage that
+uses an earlier batch's output as a separate request. See
+[batch outcomes and retries](docs/batch-outcomes.md) and
+[headless limits and timeouts](docs/headless-projects.md#headless-limits-and-timeouts).
+
+The `probe` command and `audacity_probe_wav` MCP tool report `frames`,
+`duration_seconds`, `sample_rate`, `channels`, `encoding` (`pcm` or `ieee_float`),
+and `bit_depth` using the same supported WAV formats as batch processing.
+The probe reports a nonzero WAVE_FORMAT_EXTENSIBLE speaker mask as
+`channel_mask`. If the mask identifies every speaker, it also reports
+`channel_layout` in interleaved channel order. The probe skips sample data
+and can inspect source files and finished WAVs with writes disabled.
+See Microsoft's [WAVEFORMATEXTENSIBLE reference](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible)
+for the speaker mask values.
+
+Set `start_seconds` and `end_seconds` between zero and `duration_seconds`,
+inclusive, with the rounded end at least one sample frame after the rounded
+start. To get a bound from a frame index, divide the index by `sample_rate`.
+For either filter, choose `cutoff_hz` strictly between zero and half of
+`sample_rate`.
 
 Use the project worker below for saved Audacity projects. Third-party plugin
 hosting and interactive dialogs use the desktop workflow.
@@ -109,7 +136,8 @@ The `projects` command and its MCP tools use an optional
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
 a mixed PCM WAV file with supported built-in realtime effects. Each job can
 rename audio tracks, set gain, pan or mute, and split clips. A read-only job
-returns the audio tracks and label count.
+returns audio tracks, label counts, export eligibility and optional clip intervals
+when the worker supports those details.
 
 ```sh
 export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
@@ -123,38 +151,78 @@ and desktop commands directly.
 
 ## Codex and other MCP clients
 
-Register the Homebrew executable as a local stdio server:
+For the current `main` build, register the executable as a local stdio server
+using its absolute path. For WAV or project workflows that create files,
+enable file output.
+
+```sh
+codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
+```
+
+The default profile exposes inspection tools. Use `--enable-desktop-writes`
+to enable menu dispatch. The two flags can be combined. The compatibility
+flag `--enable-writes` enables both. These flags apply to MCP tool exposure.
+Standalone CLI commands run when invoked directly.
+
+If a registration points to a different installation, remove that registration
+with `codex mcp remove <name>` and carry over any custom arguments or environment
+variables when adding the new path. For the Homebrew v0.2.0 prerelease, use the
+release configuration with the stable Homebrew path.
 
 ```sh
 codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-writes
 ```
 
-For a manual download or source build, substitute the absolute path to the
-executable. If an existing `audacity` entry points to a different install,
-run `codex mcp remove audacity` before adding it again and carry over any
-custom arguments or environment variables. The Homebrew path stays the same
-across upgrades, so you only need to register it once.
-
-Start a fresh Codex session and use `/mcp` to see the configured server.
-Omit `--enable-writes` for read-only access. Use absolute input and output paths
-when calling the batch tool. The transport is local stdio.
+Start a fresh Codex session and use `/mcp` to see the registration. On `main`,
+call `audacity_capabilities` before selecting a workflow. Check `tools/list`
+for batch schemas, WAV effect parameters, and project edit constraints. Use
+absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
+full configurations, worker environment setup, and requests for each workflow.
 
 | Tool | What it does |
 | --- | --- |
+| `audacity_capabilities` | Reports workflow availability, formats, limits, Accessibility, worker compatibility, and the active filesystem scope |
 | `audacity_list_effects` | Lists available headless effects |
-| `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
-| `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
-| `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
-| `audacity_status` | Reports desktop status and Accessibility access |
-| `audacity_list_menu` | Lists exact menu titles and enabled states |
-| `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
+| `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
+| `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
+| `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
+| `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
+| `audacity_status` | Reports desktop status, Accessibility and window observations |
+| `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
+| `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |
+
+For headless batches, clients can opt into
+[MCP progress and cancellation](docs/architecture.md#mcp-batch-progress-and-cancellation).
+For privacy controls and handling of returned paths and titles, see
+[text and visibility](docs/architecture.md#text-and-visibility).
+
+### Restrict headless MCP file access
+
+Pass repeatable `--read-root` and `--output-root` options at launch. In this
+file-output example, the recordings and exports directories must already exist.
+
+```sh
+codex mcp add audacity-scoped -- /absolute/path/audacity-desktop-mcp serve \
+  --enable-file-output --read-root /audio/recordings --output-root /audio/exports
+```
+
+Either option enables restricted mode. A missing list denies that type of
+access. Roots and job paths must be absolute and omit `..` components. Relative
+symbolic links can resolve within their root. Absolute links and links that
+escape a root are disallowed. A scoped project path must name the database
+directly so the server can check for SQLite sidecars.
+
+Output parents must exist, and publication requires hard links on that
+filesystem. The capability report shows the active policy and configured
+roots. Unconfigured MCP servers and standalone CLI commands use ordinary
+host filesystem access. See [scoped project file handling](docs/headless-projects.md#file-handling-and-scope)
+and the [local trust boundary](SECURITY.md#local-mcp-filesystem-scope).
 
 ## Audacity desktop compatibility
 
 The desktop tools require a running Audacity 4 app and macOS Accessibility
-permission for the host. Headless batch processing does not require these.
-Open **System Settings → Privacy & Security → Accessibility** if the status
-shows that access is missing. The request command can show the system prompt.
+permission for the host. Open **System Settings → Privacy & Security →
+Accessibility** if access is missing. The CLI can request the prompt.
 
 ```sh
 audacity-desktop-mcp status --request-access
@@ -162,9 +230,23 @@ audacity-desktop-mcp menu Edit Clip
 audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-Use the exact menu path and focused window title reported on your Mac.
-Desktop dispatch is serialized because commands act on the current GUI state.
-A dispatch can open a dialog. Confirm the result in Audacity.
+For MCP dispatch, keep Audacity in the foreground. Use the exact path from
+`audacity_list_menu` and its `desktop.observation_id` from the same MCP server.
+The observation ties the command to a specific Audacity process and
+Accessibility window. A detected focus change or dispatch attempt invalidates
+it. Read the current menus again if the ID is missing or stale.
+
+A `dispatched` outcome means macOS acknowledged the press. Read the status
+or menus again to verify the edit or any dialog. A `rejected` outcome means
+the command was refused. An `unknown` outcome means the press may have taken
+effect. Check the UI and get a fresh observation before retrying. The optional
+`after` snapshot can precede a delayed edit or dialog.
+
+The CLI and MCP compatibility guard uses the window title. Titles can repeat,
+and independent CLI invocations cannot share observation IDs. The CLI prints
+the outcome as JSON and exits with status 1 for `rejected` or `unknown`. Follow
+the [manual desktop smoke test](docs/manual-smoke-test.md#desktop) with a
+disposable project.
 
 ## Development
 
@@ -177,10 +259,10 @@ scripts/build-macos.sh
 ```
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
-the universal build, and real Audacity project integration tests on pull
-requests. Merging to `main` requires at least 80% overall Go statement coverage.
-The run summary reports coverage, and the workflow uploads the HTML report and
-raw profile. See
+the universal build, MCP stdio workflow tests, and real Audacity project
+integration tests on pull requests. Merging to `main` requires at least 80%
+overall Go statement coverage. The run summary reports coverage, and the
+workflow uploads the HTML report and raw profile. See
 [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
 

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "operations.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "au3-import-export/ExportPlugin.h"
+#include "au3-import-export/ExportUtils.h"
+#include "au3-label-track/LabelTrack.h"
+#include "au3-project/Project.h"
+#include "au3-project-file-io/ProjectFileIO.h"
+#include "au3-project-rate/ProjectRate.h"
+#include "au3-realtime-effects/RealtimeEffectList.h"
+#include "au3-realtime-effects/RealtimeEffectState.h"
+#include "au3-utility/MemoryX.h"
+#include "au3-wave-track/WaveClip.h"
+#include "au3-wave-track/WaveTrack.h"
+#include "au3wrap/internal/au3project.h"
+#include "framework/global/modularity/ioc.h"
+#include "mod-pcm/ExportPCM.h"
+
+#include "runtime.h"
+#include "snapshot.h"
+
+namespace project_worker {
+namespace {
+std::optional<OutputBlocker> effectBlocker(
+    const RealtimeEffectList& effects, bool saving, const WaveTrack* track = nullptr)
+{
+    if (!saving && !effects.IsActive()) {
+        return std::nullopt;
+    }
+    for (size_t index = 0; index < effects.GetStatesCount(); ++index) {
+        const auto state = effects.GetStateAt(index);
+        // An unresolved state cannot serialize its original parameters on save.
+        if ((saving || state->IsEnabled()) && !state->GetEffect()) {
+            const auto location = track ? "track " + track->GetName().ToStdString() : "master";
+            return OutputBlocker{
+                track ? "unavailable_track_realtime_effect" : "unavailable_master_realtime_effect",
+                "unavailable realtime effect on " + location + ": " + state->GetID().ToStdString(),
+            };
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<OutputBlocker> saveBlocker(const AudacityProject& project, const std::vector<WaveTrack*>& tracks)
+{
+    if (auto blocker = effectBlocker(RealtimeEffectList::Get(project), true)) {
+        return blocker;
+    }
+    for (const auto* track : tracks) {
+        if (auto blocker = effectBlocker(RealtimeEffectList::Get(*track), true, track)) {
+            return blocker;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, bool noTracks, double endTime)
+{
+    if (noTracks || endTime <= 0) {
+        return OutputBlocker{"no_audio", "the project has no audio to export"};
+    }
+    if (auto blocker = effectBlocker(RealtimeEffectList::Get(project), false)) {
+        return blocker;
+    }
+    for (const auto* track : ExportUtils::FindExportWaveTracks(TrackList::Get(project), false)) {
+        if (auto blocker = effectBlocker(RealtimeEffectList::Get(*track), false, track)) {
+            return blocker;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<WaveTrack*> waveTracks(AudacityProject& project)
+{
+    std::vector<WaveTrack*> result;
+    for (auto* track : TrackList::Get(project).Any<WaveTrack>()) {
+        result.push_back(track);
+    }
+    return result;
+}
+
+void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
+{
+    for (const auto& edit : edits) {
+        if (static_cast<size_t>(edit.track) >= tracks.size()) {
+            throw std::runtime_error("edit track index is outside the project's audio tracks");
+        }
+        auto& track = *tracks[edit.track];
+        if (edit.name) {
+            track.SetName(wxPath(*edit.name));
+        }
+        if (edit.gainDB) {
+            track.SetVolume(std::pow(10.0, *edit.gainDB / 20.0));
+        }
+        if (edit.pan) {
+            track.SetPan(*edit.pan);
+        }
+        if (edit.mute) {
+            track.SetMute(*edit.mute);
+        }
+        if (edit.splitAtSeconds) {
+            const auto time = *edit.splitAtSeconds;
+            if (time < track.GetStartTime() || time > track.GetEndTime()) {
+                throw std::runtime_error("invalid numeric edit parameter split_at_seconds");
+            }
+            const auto [left, right] = track.SplitAt(time);
+            if (!left || !right) {
+                throw std::runtime_error("split position must be inside an audio clip");
+            }
+        }
+    }
+}
+
+class ExportProgress final : public ExportProcessorDelegate
+{
+public:
+    explicit ExportProgress(bool report) : report{report} {}
+
+    bool IsCancelled() const override { return false; }
+    bool IsStopped() const override { return false; }
+    void SetStatusString(const TranslatableString&) override {}
+    void OnProgress(double fraction) override
+    {
+        if (!report || !std::isfinite(fraction) || fraction <= 0 || fraction > 1) {
+            return;
+        }
+        const int percent = static_cast<int>(fraction * 100);
+        if (percent > lastPercent) {
+            lastPercent = percent;
+            writeExportProgress(percent);
+        }
+    }
+
+private:
+    const bool report;
+    int lastPercent = 0;
+};
+
+void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
+                double endTime, bool reportProgress)
+{
+    bool stereo = false;
+    for (const auto* track : tracks) {
+        stereo = stereo || track->NChannels() > 1 || track->GetPan() != 0;
+    }
+    const auto rate = ProjectRate::Get(project).GetRate();
+    const auto channels = stereo ? 2 : 1;
+    auto& trackList = TrackList::Get(project);
+    auto& masterEffects = RealtimeEffectList::Get(project);
+    WaveTrack* silence = nullptr;
+    const auto masterWasActive = masterEffects.IsActive();
+    const auto restoreProject = finally([&] {
+        if (silence) {
+            trackList.Remove(*silence);
+            masterEffects.SetActive(masterWasActive);
+        }
+    });
+    // Audacity's mixer needs an input to write a full-duration silent render.
+    if (ExportUtils::FindExportWaveTracks(trackList, false).empty()) {
+        const auto track = WaveTrackFactory::Get(project).Create(channels, int16Sample, rate);
+        track->InsertSilence(0.0, endTime);
+        silence = trackList.Add(track);
+        masterEffects.SetActive(false);
+    }
+    ExportPCM exporter;
+    for (int format = 0; format < exporter.GetFormatCount(); ++format) {
+        if (exporter.GetFormatInfo(format).format != "WAV") {
+            continue;
+        }
+        auto processor = exporter.CreateProcessor(format);
+        ExportProcessor::Parameters parameters;
+        if (!exporter.ParseConfig(format, "{}", parameters)
+            || !processor->Initialize(project, parameters, wxPath(path), 0.0, endTime,
+                                      false, rate, channels)) {
+            throw std::runtime_error("Audacity could not initialize its WAV exporter");
+        }
+        ExportProgress progress{reportProgress};
+        if (processor->Process(progress) != ExportResult::Success) {
+            throw std::runtime_error("Audacity WAV export failed");
+        }
+        return;
+    }
+    throw std::runtime_error("Audacity has no WAV exporter");
+}
+
+std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit)
+{
+    std::vector<ClipInterval> result;
+    if (limit == 0) {
+        return result;
+    }
+
+    // A max heap retains only the earliest intervals that fit in the response.
+    std::vector<std::array<double, 2>> earliest;
+    earliest.reserve(limit);
+    for (const auto& clip : track.Intervals()) {
+        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime()};
+        if (earliest.size() < limit) {
+            earliest.push_back(bounds);
+        } else if (bounds < earliest.front()) {
+            std::pop_heap(earliest.begin(), earliest.end());
+            earliest.back() = bounds;
+        } else {
+            continue;
+        }
+        std::push_heap(earliest.begin(), earliest.end());
+    }
+    std::sort_heap(earliest.begin(), earliest.end());
+    result.reserve(earliest.size());
+    for (const auto& [start, end] : earliest) {
+        result.push_back({start, end});
+    }
+    return result;
+}
+
+std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals)
+{
+    std::vector<Track> result;
+    result.reserve(tracks.size());
+    size_t remaining = 256;
+    for (const auto* track : tracks) {
+        const auto clipCount = track->GetNumClips();
+        Track description{
+            static_cast<int>(result.size()),
+            QString::fromUtf8(track->GetName().utf8_str().data()),
+            static_cast<int>(track->NChannels()),
+            clipCount,
+            track->GetVolume(),
+            track->GetPan(),
+            track->GetMute(),
+            track->GetStartTime(),
+            track->GetEndTime(),
+            std::nullopt,
+            false,
+        };
+        if (includeClipIntervals) {
+            auto& clips = description.clipIntervals.emplace(
+                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount))));
+            remaining -= clips.size();
+            description.clipIntervalsTruncated = clips.size() < static_cast<size_t>(clipCount);
+        }
+        result.push_back(std::move(description));
+    }
+    return result;
+}
+} // namespace
+
+Response runProject(const Request& request)
+{
+    snapshot(request.input, request.stagedProject);
+    const auto copy = request.stagedProject.toStdString();
+    au::au3::Au3ProjectAccessor accessor(muse::modularity::globalCtx());
+    const auto load = accessor.load(copy, !request.recoverAutosave);
+    if (!load) {
+        throw std::runtime_error("Audacity could not open the project snapshot: " + load.text());
+    }
+    struct Close {
+        au::au3::Au3ProjectAccessor& accessor;
+        ~Close() { accessor.close(); }
+    } close{accessor};
+    auto& project = *reinterpret_cast<AudacityProject*>(accessor.au3ProjectPtr());
+    if (ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
+        throw std::runtime_error("project has no saved document; use recover_autosave for recoverable projects");
+    }
+    const auto tracks = waveTracks(project);
+    if (request.saveProject) {
+        if (auto blocker = saveBlocker(project, tracks)) {
+            throw std::runtime_error(blocker->message);
+        }
+    }
+    applyEdits(tracks, request.edits);
+    auto saving = request.saveProject ? std::nullopt : saveBlocker(project, tracks);
+    const auto endTime = TrackList::Get(project).GetEndTime();
+    auto exporting = exportBlocker(project, tracks.empty(), endTime);
+    if (!request.stagedWave.isEmpty()) {
+        if (exporting) {
+            throw std::runtime_error(exporting->message);
+        }
+        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress);
+    }
+    if (request.saveProject && !accessor.save(copy)) {
+        throw std::runtime_error("Audacity could not save the edited project");
+    }
+    int labels = 0;
+    for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
+        labels += track->GetNumLabels();
+    }
+    return {
+        ProjectRate::Get(project).GetRate(),
+        describe(tracks, request.includeClipIntervals),
+        labels,
+        {std::move(saving), std::move(exporting)},
+    };
+}
+} // namespace project_worker
