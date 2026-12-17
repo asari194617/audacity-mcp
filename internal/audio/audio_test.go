@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -210,7 +212,8 @@ func TestInvalidJobsAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	result, err := engine.Run(ctx, Batch{Jobs: []Job{{Input: input, Output: out}}})
-	if err != nil || result.Jobs[0].Error != context.Canceled.Error() {
+	if err != nil || result.Status != jobs.Canceled || result.Jobs[0].ErrorCode != jobs.RequestCanceled ||
+		result.Jobs[0].Published != (jobs.Artifacts{}) {
 		t.Fatal(result, err)
 	}
 }
@@ -256,5 +259,46 @@ func TestWaveInputFormatsAndMalformedData(t *testing.T) {
 	}
 	if err := decodeSamples([]byte{0, 0, 0x80, 0x7f}, make([]float32, 1), wave{format: 3, bits: 32}); err == nil {
 		t.Fatal("infinity was accepted")
+	}
+}
+
+func TestMixedBatchCanRetryOnlyAnUnpublishedJob(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.wav"), filepath.Join(dir, "second.wav")
+	published, pending := filepath.Join(dir, "published.wav"), filepath.Join(dir, "pending.wav")
+	makeWave(t, first, 8000, 1, []float32{.125})
+	manifest := Batch{Jobs: []Job{
+		{ID: "first", Input: first, Output: published},
+		{ID: "second", Input: second, Output: pending},
+	}}
+	engine := NewEngine()
+	result, err := engine.Run(t.Context(), manifest)
+	if err != nil || result.Status != jobs.Partial {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	success, failed := result.Jobs[0], result.Jobs[1]
+	if success.Index != 0 || success.ID != "first" || success.Status != jobs.Succeeded || success.Published.WAV != published {
+		t.Fatalf("%+v", success)
+	}
+	if failed.Index != 1 || failed.ID != "second" || failed.Status != jobs.Failed || failed.ErrorCode != jobs.InputNotFound ||
+		failed.Requested.WAV != pending || failed.Published != (jobs.Artifacts{}) || failed.Output != pending {
+		t.Fatalf("%+v", failed)
+	}
+
+	makeWave(t, second, 8000, 1, []float32{.25})
+	retry, err := engine.Run(t.Context(), Batch{Jobs: manifest.Jobs[1:]})
+	if err != nil || retry.Status != jobs.Succeeded || retry.Jobs[0].Index != 0 || retry.Jobs[0].ID != failed.ID ||
+		retry.Jobs[0].Published.WAV != pending {
+		t.Fatalf("%+v, %v", retry, err)
+	}
+
+	conflict, err := engine.Run(t.Context(), Batch{Jobs: []Job{{ID: "first", Input: second, Output: published}}})
+	if err != nil || conflict.Status != jobs.Failed || conflict.Jobs[0].ErrorCode != jobs.OutputExists ||
+		conflict.Jobs[0].Published != (jobs.Artifacts{}) {
+		t.Fatalf("%+v, %v", conflict, err)
+	}
+	_, samples := readSamples(t, published)
+	if samples[0] != .125 {
+		t.Fatal(samples)
 	}
 }

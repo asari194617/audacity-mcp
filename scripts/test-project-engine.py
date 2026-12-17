@@ -31,7 +31,7 @@ def manifest(cli, jobs, environment):
     return reply["jobs"]
 
 
-def mcp_call(cli, environment, arguments):
+def mcp_call(cli, environment, arguments, is_error=False):
     with subprocess.Popen(
         [cli, "serve", "--enable-writes"],
         stdin=subprocess.PIPE,
@@ -63,7 +63,7 @@ def mcp_call(cli, environment, arguments):
             result = send("tools/call", {
                 "name": "audacity_process_projects", "arguments": arguments,
             }, 2)
-            assert not result.get("isError"), result
+            assert result.get("isError", False) == is_error, result
             return result["structuredContent"]["jobs"]
         finally:
             process.stdin.close()
@@ -179,7 +179,7 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     results = mcp_call(cli, environment, {"jobs": [
         {"input": str(missing), "output_wav": str(missing_wav)},
         {"input": jobs[-1]["input"], "output_project": str(missing_save)},
-    ]})
+    ]}, is_error=True)
     assert "unavailable realtime effect on master" in results[0]["error"], results
     assert "unavailable realtime effect on master" in results[1]["error"], results
     assert not missing_wav.exists() and not missing_save.exists()

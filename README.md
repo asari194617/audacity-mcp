@@ -63,7 +63,8 @@ and linear fades. Consult `effects` for parameters.
 The default is up to four workers per batch. The server shares a
 process-wide limit across requests, capped at 16 or the available Go CPU
 parallelism, whichever is lower. Jobs return one result each in input order.
-Failures are reported per job. The CLI exits with status 1 if any job fails.
+[Batch results](docs/batch-outcomes.md) identify published files and the jobs
+to retry.
 Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.

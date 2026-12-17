@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 func testWorker(t *testing.T) string {
@@ -137,8 +139,8 @@ func TestFailedProjectIsIndependentAndNeverOverwrites(t *testing.T) {
 		{Input: invalid, OutputWAV: failed},
 		{Input: good, OutputProject: out},
 	}})
-	if err != nil || !result.Failed() || !strings.Contains(result.Jobs[0].Error, "already exists") ||
-		!strings.Contains(result.Jobs[1].Error, "rejected the fixture") || result.Jobs[2].Error != "" {
+	if err != nil || result.Status != jobs.Partial || result.Jobs[0].ErrorCode != jobs.OutputExists ||
+		result.Jobs[1].ErrorCode != jobs.WorkerFailed || !strings.Contains(result.Jobs[1].Error, "rejected the fixture") || result.Jobs[2].Error != "" {
 		t.Fatalf("%+v, %v", result, err)
 	}
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "untouched input" {
@@ -154,9 +156,20 @@ func TestResultReportsAnOutputPublishedBeforeACompetingWriter(t *testing.T) {
 	input := filepath.Join(dir, "race.aup4")
 	project, wav := filepath.Join(dir, "published.aup4"), filepath.Join(dir, "raced.wav")
 	files(t, input)
-	result, err := NewEngine(testWorker(t)).Run(t.Context(), Batch{Jobs: []Job{{Input: input, OutputProject: project, OutputWAV: wav}}})
-	if err != nil || !result.Failed() || result.Jobs[0].SavedProject != project || result.Jobs[0].ExportedWAV != "" {
+	engine := NewEngine(testWorker(t))
+	result, err := engine.Run(t.Context(), Batch{Jobs: []Job{{ID: "edit", Input: input, OutputProject: project, OutputWAV: wav}}})
+	if err != nil || result.Status != jobs.Partial || result.Jobs[0].SavedProject != project || result.Jobs[0].ExportedWAV != "" {
 		t.Fatal(result, err)
+	}
+	job := result.Jobs[0]
+	if job.Status != jobs.Partial || job.ErrorCode != jobs.OutputExists || job.Index != 0 || job.ID != "edit" ||
+		job.Requested != (jobs.Artifacts{Project: project, WAV: wav}) || job.Published != (jobs.Artifacts{Project: project}) {
+		t.Fatalf("%+v", job)
+	}
+	recovered := filepath.Join(dir, "recovered.wav")
+	retry, err := engine.Run(t.Context(), Batch{Jobs: []Job{{ID: job.ID, Input: input, OutputWAV: recovered}}})
+	if err != nil || retry.Status != jobs.Succeeded || retry.Jobs[0].Published != (jobs.Artifacts{WAV: recovered}) {
+		t.Fatal(retry, err)
 	}
 	if got, err := os.ReadFile(wav); err != nil || string(got) != "other writer" {
 		t.Fatal(err, string(got))
@@ -169,11 +182,24 @@ func TestValidatesProjectJobsAndWorker(t *testing.T) {
 		{},
 		{Workers: 9, Jobs: []Job{{Input: "test.aup4"}}},
 		{Jobs: []Job{{OutputWAV: "same.wav"}, {OutputWAV: "same.wav"}}},
-		{Jobs: []Job{{Input: "test.aup4"}}},
 	} {
-		if _, err := e.Run(t.Context(), b); err == nil {
-			t.Fatal("accepted invalid batch", b)
+		if result, err := e.Run(t.Context(), b); err == nil || result.Status != jobs.Invalid ||
+			result.ErrorCode != jobs.InvalidBatch || len(result.Jobs) != 0 {
+			t.Fatal("expected invalid batch", result, err)
 		}
+	}
+	batch := Batch{Jobs: []Job{{Input: "test.aup4", OutputWAV: "test.wav"}}}
+	result, err := e.Run(t.Context(), batch)
+	if err == nil || result.Status != jobs.Failed || result.ErrorCode != jobs.WorkerUnavailable ||
+		result.Jobs[0].ErrorCode != jobs.WorkerUnavailable || result.Jobs[0].Requested.WAV != "test.wav" {
+		t.Fatal(result, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result, err = e.Run(ctx, batch)
+	if !errors.Is(err, context.Canceled) || result.Status != jobs.Canceled || result.Jobs[0].ErrorCode != jobs.RequestCanceled ||
+		result.Jobs[0].Published != (jobs.Artifacts{}) {
+		t.Fatal(result, err)
 	}
 	index, bad := 1, 2.
 	for _, job := range []Job{

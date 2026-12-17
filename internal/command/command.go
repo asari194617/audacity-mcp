@@ -14,6 +14,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 )
 
@@ -92,7 +93,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if len(args) == 2 && args[1] != "-" {
 			file, openErr := os.Open(args[1])
 			if openErr != nil {
-				return executionError(diagnostics, openErr)
+				return batchManifestError(out, diagnostics, jobs.WithCode(jobs.ManifestUnreadable, openErr))
 			}
 			defer file.Close()
 			in = file
@@ -100,30 +101,28 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if args[0] == "projects" {
 			batch, decodeErr := readManifest[projects.Batch](in)
 			if decodeErr != nil {
-				return executionError(diagnostics, decodeErr)
+				return batchManifestError(out, diagnostics, decodeErr)
 			}
-			result, batchErr := app.Projects.Run(ctx, batch)
-			value, err = result, batchErr
-			if result.Failed() {
-				exit = 1
-			}
+			result, _ := app.Projects.Run(ctx, batch)
+			value, exit = result, batchExit(result.Outcome)
 			break
 		}
 		batch, decodeErr := readManifest[audio.Batch](in)
 		if decodeErr != nil {
-			return executionError(diagnostics, decodeErr)
+			return batchManifestError(out, diagnostics, decodeErr)
 		}
-		result, batchErr := app.Audio.Run(ctx, batch)
-		value, err = result, batchErr
-		if result.Failed() {
-			exit = 1
-		}
+		result, _ := app.Audio.Run(ctx, batch)
+		value, exit = result, batchExit(result.Outcome)
 	default:
 		return inputError(diagnostics, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	if err != nil {
 		return executionError(diagnostics, err)
 	}
+	return writeJSON(out, diagnostics, value, exit)
+}
+
+func writeJSON(out, diagnostics io.Writer, value any, exit int) int {
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
@@ -131,6 +130,26 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		return executionError(diagnostics, err)
 	}
 	return exit
+}
+
+func batchManifestError(out, diagnostics io.Writer, err error) int {
+	outcome := jobs.NewOutcome(err)
+	value := struct {
+		jobs.Outcome
+		Jobs []struct{} `json:"jobs"`
+	}{Outcome: outcome, Jobs: []struct{}{}}
+	return writeJSON(out, diagnostics, value, batchExit(outcome))
+}
+
+func batchExit(outcome jobs.Outcome) int {
+	switch outcome.Status {
+	case jobs.Succeeded:
+		return 0
+	case jobs.Invalid:
+		return 2
+	default:
+		return 1
+	}
 }
 
 func invokeFlags(args []string) ([]string, *string, error) {
@@ -168,18 +187,18 @@ func readManifest[T any](reader io.Reader) (T, error) {
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
-		return batch, err
+		return batch, jobs.WithCode(jobs.ManifestUnreadable, err)
 	}
 	if len(data) > limit {
-		return batch, errors.New("manifest exceeds 1 MiB")
+		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest exceeds 1 MiB"))
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&batch); err != nil {
-		return batch, fmt.Errorf("invalid manifest: %w", err)
+		return batch, jobs.WithCode(jobs.InvalidBatch, fmt.Errorf("invalid manifest: %w", err))
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return batch, errors.New("manifest must contain one JSON object")
+		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest must contain one JSON object"))
 	}
 	return batch, nil
 }

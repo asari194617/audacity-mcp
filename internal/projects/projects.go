@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 type Edit struct {
@@ -27,6 +29,7 @@ type Edit struct {
 }
 
 type Job struct {
+	ID              string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
 	Input           string `json:"input"`
 	OutputProject   string `json:"output_project,omitempty"`
 	OutputWAV       string `json:"output_wav,omitempty"`
@@ -52,26 +55,30 @@ type Track struct {
 }
 
 type JobResult struct {
+	jobs.JobOutcome
 	Input        string  `json:"input"`
 	SavedProject string  `json:"saved_project,omitempty"`
 	ExportedWAV  string  `json:"exported_wav,omitempty"`
 	SampleRate   float64 `json:"sample_rate,omitempty"`
 	LabelCount   int     `json:"label_count"`
 	Tracks       []Track `json:"tracks"`
-	Error        string  `json:"error,omitempty"`
 }
 
 type BatchResult struct {
+	jobs.Outcome
 	Jobs []JobResult `json:"jobs"`
 }
 
-func (result BatchResult) Failed() bool {
-	for _, job := range result.Jobs {
-		if job.Error != "" {
-			return true
-		}
-	}
-	return false
+func rejectBatch(err error) (BatchResult, error) {
+	err = jobs.WithCode(jobs.InvalidBatch, err)
+	return BatchResult{Outcome: jobs.NewOutcome(err), Jobs: []JobResult{}}, err
+}
+
+func (out *JobResult) complete(index int, job Job, err error) {
+	out.Input = job.Input
+	requested := jobs.Artifacts{Project: job.OutputProject, WAV: job.OutputWAV}
+	published := jobs.Artifacts{Project: out.SavedProject, WAV: out.ExportedWAV}
+	out.JobOutcome = jobs.Complete(index, job.ID, requested, published, err)
 }
 
 type Engine struct {
@@ -95,26 +102,27 @@ func DefaultWorker() string {
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if len(batch.Jobs) < 1 || len(batch.Jobs) > 128 {
-		return BatchResult{}, errors.New("provide 1–128 project jobs")
+		return rejectBatch(errors.New("provide 1–128 project jobs"))
 	}
 	if batch.Workers < 0 || batch.Workers > 8 {
-		return BatchResult{}, errors.New("workers must be 1–8, or zero for the default")
+		return rejectBatch(errors.New("workers must be 1–8, or zero for the default"))
 	}
 	if err := checkDestinations(batch.Jobs); err != nil {
-		return BatchResult{}, err
+		return rejectBatch(err)
 	}
-	worker, err := filepath.Abs(e.worker)
+	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
+	worker, err := e.readyWorker(ctx)
 	if err != nil {
-		return BatchResult{}, err
-	}
-	if err := verifyWorker(ctx, worker); err != nil {
-		return BatchResult{}, err
+		result.Outcome = jobs.NewOutcome(err)
+		for index, job := range batch.Jobs {
+			result.Jobs[index].complete(index, job, err)
+		}
+		return result, err
 	}
 	count := batch.Workers
 	if count == 0 {
 		count = 2
 	}
-	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
 	queue := make(chan int, len(batch.Jobs))
 	for index := range batch.Jobs {
 		queue <- index
@@ -127,30 +135,39 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 			for index := range queue {
 				job := batch.Jobs[index]
 				out, err := e.runJob(ctx, worker, job)
-				if err != nil {
-					out.Error = err.Error()
-				}
-				out.Input = job.Input
+				out.complete(index, job, err)
 				result.Jobs[index] = out
 			}
 		})
 	}
 	pending.Wait()
+	result.Outcome = jobs.Summarize(result.Jobs)
 	return result, nil
 }
 
-func verifyWorker(ctx context.Context, path string) error {
-	if path == "" {
-		return errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker")
+func (e *Engine) readyWorker(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
+	if e.worker == "" {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker"))
+	}
+	path, err := filepath.Abs(e.worker)
+	if err != nil {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, err)
+	}
+	return path, verifyWorker(ctx, path)
+}
+
+func verifyWorker(ctx context.Context, path string) error {
 	var stdout, stderr cappedBuffer
 	command := exec.CommandContext(ctx, path, "--protocol-version")
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr))
+		return jobs.WithCode(jobs.WorkerUnavailable, fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr)))
 	}
 	if strings.TrimSpace(stdout.String()) != "1" {
-		return errors.New("Audacity project worker protocol mismatch; expected version 1")
+		return jobs.WithCode(jobs.WorkerUnavailable, errors.New("Audacity project worker protocol mismatch; expected version 1"))
 	}
 	return nil
 }
@@ -200,18 +217,18 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		return result, err
 	}
 	if err := validateJob(job); err != nil {
-		return result, err
+		return result, jobs.WithCode(jobs.InvalidJob, err)
 	}
 	source, err := filepath.Abs(job.Input)
 	if err != nil {
-		return result, err
+		return result, jobs.WithCode(jobs.InputUnreadable, err)
 	}
 	info, err := os.Stat(source)
 	if err != nil {
-		return result, err
+		return result, jobs.InputError(err)
 	}
 	if !info.Mode().IsRegular() {
-		return result, errors.New("input project must be a regular file")
+		return result, jobs.WithCode(jobs.InputUnreadable, errors.New("input project must be a regular file"))
 	}
 	scratch, err := os.MkdirTemp("", "audacity-project-")
 	if err != nil {
@@ -221,14 +238,14 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 
 	project, cleanup, err := stage(scratch, job.OutputProject, "staged.aup4")
 	if err != nil {
-		return result, err
+		return result, publicationError(err)
 	}
 	defer cleanup()
 	var wav string
 	if job.OutputWAV != "" {
 		wav, cleanup, err = stage(scratch, job.OutputWAV, "staged.wav")
 		if err != nil {
-			return result, err
+			return result, publicationError(err)
 		}
 		defer cleanup()
 	}
@@ -253,17 +270,17 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	cmd.Dir = scratch
 	cmd.Stdout, cmd.Stderr = io.Discard, &logs
 	if err := cmd.Run(); err != nil {
-		return result, workerFailure(ctx, err, &logs)
+		return result, jobs.WithCode(jobs.WorkerFailed, workerFailure(ctx, err, &logs))
 	}
 	response, err := os.ReadFile(responsePath)
 	if err != nil {
-		return result, fmt.Errorf("read Audacity worker response: %w", err)
+		return result, jobs.WithCode(jobs.WorkerFailed, fmt.Errorf("read Audacity worker response: %w", err))
 	}
 	if err := json.Unmarshal(response, &result); err != nil {
-		return result, fmt.Errorf("decode Audacity worker response: %w", err)
+		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, fmt.Errorf("decode Audacity worker response: %w", err))
 	}
 	if result.SampleRate <= 0 || result.Tracks == nil {
-		return JobResult{}, errors.New("Audacity worker returned an incomplete project description")
+		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("Audacity worker returned an incomplete project description"))
 	}
 	result.SavedProject, result.ExportedWAV, result.Error = "", "", ""
 	if err := ctx.Err(); err != nil {
@@ -271,16 +288,22 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	}
 	if job.OutputProject != "" {
 		if err := closedProject(project); err != nil {
+			return result, publicationError(err)
+		}
+		if err := ctx.Err(); err != nil {
 			return result, err
 		}
 		if err := publish(project, job.OutputProject); err != nil {
-			return result, err
+			return result, publicationError(err)
 		}
 		result.SavedProject = job.OutputProject
 	}
 	if job.OutputWAV != "" {
-		if err := publish(wav, job.OutputWAV); err != nil {
+		if err := ctx.Err(); err != nil {
 			return result, err
+		}
+		if err := publish(wav, job.OutputWAV); err != nil {
+			return result, publicationError(err)
 		}
 		result.ExportedWAV = job.OutputWAV
 	}
@@ -325,7 +348,7 @@ func stage(scratch, output, basename string) (string, func(), error) {
 	}
 	if _, err := os.Lstat(output); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
-			err = fmt.Errorf("output already exists: %s", output)
+			err = fmt.Errorf("output already exists: %s: %w", output, os.ErrExist)
 		}
 		return "", nil, err
 	}
@@ -364,6 +387,13 @@ func publish(staged, destination string) error {
 		return fmt.Errorf("publish %q without overwriting: %w", destination, err)
 	}
 	return nil
+}
+
+func publicationError(err error) error {
+	if errors.Is(err, os.ErrExist) {
+		return jobs.WithCode(jobs.OutputExists, err)
+	}
+	return jobs.WithCode(jobs.PublicationFailed, err)
 }
 
 type cappedBuffer struct{ bytes.Buffer }

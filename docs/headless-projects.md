@@ -73,8 +73,8 @@ Outputs must use new paths. SQLite projects are saved by Audacity as `.aup4`
 and closed before publication. Workers stage each file on the destination
 filesystem and publish using a no-overwrite hard link. If another process
 claims one destination after another output has already been published, the
-result reports the path that was published and the later error. Each job
-reports its own result in manifest order.
+job reports `partial` and lists the published path. See the shared
+[batch result and retry contract](batch-outcomes.md).
 
 WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
 and Reverb using the project's saved track and master effect chains. Export
