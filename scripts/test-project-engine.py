@@ -77,6 +77,14 @@ def peak(path):
         return max(abs(sample) for (sample,) in struct.iter_unpack("<h", stream.readframes(stream.getnframes())))
 
 
+def assert_silence(output, reference):
+    with wave.open(str(output), "rb") as actual, wave.open(str(reference), "rb") as audible:
+        assert actual.getparams() == audible.getparams(), (actual.getparams(), audible.getparams())
+        frames = actual.readframes(actual.getnframes())
+        assert len(frames) == actual.getnframes() * actual.getnchannels() * actual.getsampwidth()
+        assert not any(frames), output
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -162,6 +170,16 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     reopened = manifest(cli, [{"input": str(saved), "output_wav": str(folder / "reopened.wav")}], environment)[0]
     assert math.isclose(peak(reopened["exported_wav"]) / reference_peak, 10 ** (-12 / 20), abs_tol=0.002), reopened
     assert [digest(Path(job["input"])) for job in jobs] == original
+
+    muted = folder / "realtime-muted.aup4"
+    silent_wav = folder / "realtime-muted.wav"
+    manifest(cli, [{"input": jobs[1]["input"], "output_project": str(muted), "output_wav": str(silent_wav),
+                    "edits": [{"track": 0, "mute": True}]}], environment)
+    assert_silence(silent_wav, reference)
+    restored_wav = folder / "realtime-unmuted.wav"
+    manifest(cli, [{"input": str(muted), "output_wav": str(restored_wav),
+                    "edits": [{"track": 0, "mute": False}]}], environment)
+    assert math.isclose(peak(restored_wav) / reference_peak, 10 ** (-6 / 20), abs_tol=0.002)
 
     default_jobs = []
     for name in ("Compressor", "Limiter", "Reverb"):
@@ -276,6 +294,29 @@ def main():
             assert math.isclose(record["tracks"][0]["gain_linear"], 10 ** (-12 / 20), rel_tol=1e-5), record
             assert record["tracks"][0]["clip_count"] == edited[index]["tracks"][0]["clip_count"], record
             assert record["label_count"] == loaded[index]["label_count"], record
+
+        split = Path(edited[0]["saved_project"])
+        split_digest = digest(split)
+        muted_project = folder / "muted.aup4"
+        muted = mcp_call(cli, environment, {"jobs": [
+            {"input": str(split), "output_project": str(muted_project),
+             "output_wav": str(folder / "muted-mono.wav"), "edits": [{"track": 0, "mute": True}]},
+            {"input": str(modern), "output_wav": str(folder / "muted-stereo.wav"),
+             "edits": [{"track": 0, "mute": True}]},
+        ]})
+        assert len(muted) == 2, muted
+        for result, reference in zip(muted, (edited[0], originals[1])):
+            assert "error" not in result, result
+            assert_silence(result["exported_wav"], reference["exported_wav"])
+        muted_digest = digest(muted_project)
+        reexported = mcp_call(cli, environment, {"jobs": [
+            {"input": str(muted_project), "output_wav": str(folder / "muted-reexport.wav")},
+        ]})[0]
+        assert "error" not in reexported, reexported
+        assert reexported["tracks"] == [{**saved[0]["tracks"][0], "mute": True}], reexported
+        assert_silence(reexported["exported_wav"], edited[0]["exported_wav"])
+        assert digest(split) == split_digest
+        assert digest(muted_project) == muted_digest
 
         # Ancillary SQLite WAL files can appear during read-only access. The
         # input project bytes must stay identical after the workers shut down.
