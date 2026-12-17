@@ -151,6 +151,12 @@ Project inspection in any profile uses a private temporary snapshot and may
 create SQLite `-wal` and `-shm` sidecars alongside a source in WAL mode. The
 source project database bytes are preserved. See the [project worker file handling](docs/headless-projects.md#file-handling-and-scope).
 
+The `tools/list` response includes worker and batch limits, WAV effect
+arguments, and project edit requirements. The batch tools accept the same job
+fields as the CLI manifests. File-dependent requirements such as filter
+cutoffs below the source Nyquist frequency and split points inside an audio
+clip are checked during processing.
+
 | Tool | What it does |
 | --- | --- |
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |

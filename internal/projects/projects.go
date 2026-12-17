@@ -19,6 +19,19 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/batchrun"
 )
 
+const (
+	MinJobs           = 1
+	MaxJobs           = 128
+	MaxWorkers        = 8
+	DefaultWorkers    = 2
+	MaxEdits          = 128
+	MaxTrackNameBytes = 1024
+	MinGainDB         = -60
+	MaxGainDB         = 36
+	MinPan            = -1
+	MaxPan            = 1
+)
+
 type Edit struct {
 	Track          *int     `json:"track"`
 	Name           *string  `json:"name,omitempty"`
@@ -77,7 +90,7 @@ type Engine struct {
 }
 
 func NewEngine(worker string) *Engine {
-	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
+	return &Engine{worker: worker, slots: make(chan struct{}, min(MaxWorkers, runtime.GOMAXPROCS(0)))}
 }
 
 func DefaultWorker() string {
@@ -91,11 +104,11 @@ func DefaultWorker() string {
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
-	if len(batch.Jobs) < 1 || len(batch.Jobs) > 128 {
-		return BatchResult{}, errors.New("provide 1–128 project jobs")
+	if len(batch.Jobs) < MinJobs || len(batch.Jobs) > MaxJobs {
+		return BatchResult{}, fmt.Errorf("provide %d–%d project jobs", MinJobs, MaxJobs)
 	}
-	if batch.Workers < 0 || batch.Workers > 8 {
-		return BatchResult{}, errors.New("workers must be 1–8, or zero for the default")
+	if batch.Workers < 0 || batch.Workers > MaxWorkers {
+		return BatchResult{}, fmt.Errorf("workers must be 1–%d, or zero for the default", MaxWorkers)
 	}
 	if err := checkDestinations(batch.Jobs); err != nil {
 		return BatchResult{}, err
@@ -109,7 +122,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	}
 	workers := batch.Workers
 	if workers == 0 {
-		workers = 2
+		workers = DefaultWorkers
 	}
 	jobs := batchrun.Run(ctx, e.slots, workers, batch.Jobs, func(ctx context.Context, job Job) (JobResult, error) {
 		return runJob(ctx, worker, job)
@@ -274,17 +287,17 @@ func validateJob(job Job) error {
 	if job.OutputWAV != "" && !strings.EqualFold(filepath.Ext(job.OutputWAV), ".wav") {
 		return errors.New("audio output must have a .wav extension")
 	}
-	if len(job.Edits) > 128 || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
-		return errors.New("up to 128 edits are supported, and edits require an output path")
+	if len(job.Edits) > MaxEdits || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
+		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)
 	}
 	for _, edit := range job.Edits {
 		if edit.Track == nil || *edit.Track < 0 || (edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
 			return errors.New("each edit requires a nonnegative track index and at least one operation")
 		}
-		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > 1024 || strings.ContainsRune(*edit.Name, '\x00')) {
-			return errors.New("a track name must be nonblank and at most 1024 bytes")
+		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
+			return fmt.Errorf("a track name must be nonblank and at most %d bytes", MaxTrackNameBytes)
 		}
-		if !between(edit.GainDB, -60, 36) || !between(edit.Pan, -1, 1) || !between(edit.SplitAtSeconds, 0, math.MaxFloat64) {
+		if !between(edit.GainDB, MinGainDB, MaxGainDB) || !between(edit.Pan, MinPan, MaxPan) || !between(edit.SplitAtSeconds, 0, math.MaxFloat64) {
 			return errors.New("project edit has invalid gain, pan or split values")
 		}
 	}
