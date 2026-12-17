@@ -102,6 +102,12 @@ Start a fresh Codex session and use `/mcp` to see the configured server.
 Omit `--enable-writes` for read-only access. Use absolute input and output paths
 when calling the batch tool. The transport is local stdio.
 
+The `tools/list` response includes worker and batch limits, WAV effect
+arguments, and project edit requirements. The batch tools accept the same job
+fields as the CLI manifests. File-dependent requirements such as filter
+cutoffs below the source Nyquist frequency and split points inside an audio
+clip are checked during processing.
+
 | Tool | What it does |
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |

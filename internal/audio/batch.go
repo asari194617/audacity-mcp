@@ -14,6 +14,14 @@ import (
 	"sync"
 )
 
+const (
+	MinJobs        = 1
+	MaxJobs        = 256
+	MaxWorkers     = 16
+	DefaultWorkers = 4
+	MaxEffects     = 24
+)
+
 type Job struct {
 	Input        string   `json:"input"`
 	Output       string   `json:"output"`
@@ -55,22 +63,22 @@ type Engine struct {
 }
 
 func NewEngine() *Engine {
-	return &Engine{slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0))), run: processFile}
+	return &Engine{slots: make(chan struct{}, min(MaxWorkers, runtime.GOMAXPROCS(0))), run: processFile}
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
-	if len(batch.Jobs) < 1 || len(batch.Jobs) > 256 {
-		return BatchResult{}, errors.New("provide 1–256 jobs")
+	if len(batch.Jobs) < MinJobs || len(batch.Jobs) > MaxJobs {
+		return BatchResult{}, fmt.Errorf("provide %d–%d jobs", MinJobs, MaxJobs)
 	}
-	if batch.Workers < 0 || batch.Workers > 16 {
-		return BatchResult{}, errors.New("workers must be between 1 and 16, or 0 for the default")
+	if batch.Workers < 0 || batch.Workers > MaxWorkers {
+		return BatchResult{}, fmt.Errorf("workers must be between 1 and %d, or 0 for the default", MaxWorkers)
 	}
 	if err := checkOutputs(batch.Jobs); err != nil {
 		return BatchResult{}, err
 	}
 	workers := batch.Workers
 	if workers == 0 {
-		workers = 4
+		workers = DefaultWorkers
 	}
 	workers = min(workers, cap(e.slots), len(batch.Jobs))
 	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
@@ -134,8 +142,8 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
 		return JobResult{}, errors.New("supply an input file and a new .wav output path")
 	}
-	if len(job.Effects) > 24 {
-		return JobResult{}, errors.New("at most 24 effects per job are supported")
+	if len(job.Effects) > MaxEffects {
+		return JobResult{}, fmt.Errorf("at most %d effects per job are supported", MaxEffects)
 	}
 	info, err := os.Stat(job.Input)
 	if err != nil {
