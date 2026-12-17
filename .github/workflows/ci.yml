@@ -126,7 +126,11 @@ jobs:
           ditto "${apps[0]}" "$RUNNER_TEMP/Audacity 4.app"
           # This runner has a fresh user profile. Start with the project window unobstructed.
           defaults write org.audacityteam.Audacity4 application.hasCompletedFirstLaunchSetup -bool true
-          defaults write org.audacityteam.Audacity4 application.welcomeDialogLastShownVersion -string 4.0.2
+          # Audacity compares this preference with the marketing version and build number.
+          info="$RUNNER_TEMP/Audacity 4.app/Contents/Info.plist"
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$info")"
+          build="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$info")"
+          defaults write org.audacityteam.Audacity4 application.welcomeDialogLastShownVersion -string "$version.$build"
           defaults write org.audacityteam.Audacity4 application.welcomeDialogShowOnStartup -bool false
           defaults write org.audacityteam.Audacity4 application.checkForUpdate -bool false
       - name: Exercise Audacity desktop through CLI and MCP
