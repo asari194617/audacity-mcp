@@ -1,9 +1,11 @@
 """Check the CLI and MCP against a fresh Audacity GUI process on macOS."""
 
 import argparse
+import os
 from pathlib import Path
 import plistlib
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -113,26 +115,76 @@ def check_menu_actions(cli, client, process, title):
         title = client.call(STATUS)["focused_window"]
 
 
+def find_audacity(executable, project):
+    # Match the unique project argument to identify the instance this suite launched.
+    processes = subprocess.check_output(
+        ["/bin/ps", "-axww", "-o", "pid=,command="], text=True, timeout=5,
+    )
+    for line in processes.splitlines():
+        pid, command = line.strip().split(maxsplit=1)
+        if command.startswith(f"{executable} ") and command.endswith(f" {project}"):
+            return int(pid)
+    return None
+
+
+def report_startup(launcher, executable, project, folder):
+    for name in ("audacity.stdout", "audacity.stderr"):
+        print((folder / name).read_text(errors="replace")[-6000:], flush=True)
+    pid = find_audacity(executable, project)
+    if pid is None or launcher.poll() is not None:
+        return
+    report = folder / "audacity.sample"
+    try:
+        subprocess.run(["/usr/bin/sample", str(pid), "2", "-file", str(report)],
+                       timeout=8, check=True, capture_output=True)
+        print(report.read_text(errors="replace")[:14000], flush=True)
+    except (subprocess.SubprocessError, OSError) as error:
+        print(f"Could not sample Audacity: {error}", flush=True)
+
+
+def stop_audacity(launcher, executable, project):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        pid = find_audacity(executable, project)
+        if pid is not None:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        try:
+            launcher.wait(timeout=5)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    launcher.kill()
+    launcher.wait()
+
+
 def check_desktop(cli, app, fixture, allow_access_denied):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         bundle = plistlib.load(stream)
     assert bundle["CFBundleIdentifier"] == "org.audacityteam.audacity4", bundle["CFBundleIdentifier"]
-    executable = str(contents / "MacOS" / bundle["CFBundleExecutable"])
+    executable = contents / "MacOS" / bundle["CFBundleExecutable"]
     with mcp_session(cli, writes=True) as client, tempfile.TemporaryDirectory() as workspace:
         check_idle(cli, client)
-        copied = Path(workspace) / "audacity-e2e.aup4"
+        folder = Path(workspace).resolve()
+        copied = folder / "audacity-e2e.aup4"
         shutil.copyfile(fixture, copied)
-        log_path = Path(workspace) / "audacity.log"
-        with log_path.open("wb") as log, subprocess.Popen(
-            [executable, str(copied)], cwd=workspace, stdout=log, stderr=subprocess.STDOUT,
-        ) as process:
+        stdout, stderr = folder / "audacity.stdout", folder / "audacity.stderr"
+        stdout.touch()
+        stderr.touch()
+        command = [
+            "/usr/bin/open", "-n", "-F", "-W", "-a", str(app),
+            "--stdout", str(stdout), "--stderr", str(stderr), "--args", str(copied),
+        ]
+        with subprocess.Popen(command, cwd=folder) as launcher:
             try:
+                pid = wait_for("Launched Audacity PID", lambda: find_audacity(executable, copied), bool, launcher)
                 status = wait_for("Audacity process", lambda: cli_call(cli, "status"),
-                                  lambda status: status["running_processes"] == [process.pid], process)
+                                  lambda status: status["running_processes"] == [pid], launcher)
                 assert status["installed_version"] == bundle["CFBundleShortVersionString"], status
                 mcp_status = client.call(STATUS)
-                assert mcp_status["running_processes"] == [process.pid], mcp_status
+                assert mcp_status["running_processes"] == [pid], mcp_status
                 assert mcp_status["accessibility_granted"] == status["accessibility_granted"], mcp_status
                 if not status["accessibility_granted"]:
                     error = "grant Accessibility access"
@@ -145,19 +197,13 @@ def check_desktop(cli, app, fixture, allow_access_denied):
                     assert allow_access_denied, message
                     return
                 status = wait_for("focused fixture window", lambda: client.call(STATUS),
-                                  lambda status: copied.stem in (status["focused_window"] or ""), process)
-                check_menu_actions(cli, client, process, status["focused_window"])
+                                  lambda status: copied.stem in (status["focused_window"] or ""), launcher)
+                check_menu_actions(cli, client, launcher, status["focused_window"])
             except Exception:
-                print(log_path.read_text(errors="replace")[-8000:], flush=True)
+                report_startup(launcher, executable, copied, folder)
                 raise
             finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+                stop_audacity(launcher, executable, copied)
     print("Desktop E2E: CLI and MCP passed menu guards, track creation, Undo, and Redo state checks.")
 
 
