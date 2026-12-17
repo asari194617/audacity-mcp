@@ -87,4 +87,22 @@ The worker uses Audacity 4's supported audio and project format. The worktree
 build is a development distribution of the worker.
 Redistribution of Audacity and Qt libraries uses their respective licenses.
 
+## Local worker diagnostics
+
+To troubleshoot a project failure, supply an existing private directory to the
+CLI or MCP server in `AUDACITY_PROJECT_DEBUG_DIR`. For example, from a local
+shell:
+
+```sh
+debug_dir="$(mktemp -d)"
+AUDACITY_PROJECT_DEBUG_DIR="$debug_dir" ./audacity-desktop-mcp projects manifest.json
+```
+
+Each failed worker run or protocol check can write one
+`audacity-project-worker-*.log` file with mode `0600`. Logging is best effort
+and requires a writable directory. The log keeps the first 8 KiB of each
+native output stream and marks truncated streams. Logs may contain local
+paths, project contents or terminal control sequences. Keep them local and
+delete them when finished troubleshooting.
+
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)

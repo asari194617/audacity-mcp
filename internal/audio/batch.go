@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 )
 
 type Job struct {
@@ -28,8 +30,8 @@ type Batch struct {
 }
 
 type JobResult struct {
-	Input      string `json:"input"`
-	Output     string `json:"output"`
+	Input      string `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	Output     string `json:"output,omitempty" jsonschema:"Untrusted requested output path. Omitted in reduced-detail mode."`
 	Frames     int64  `json:"frames,omitempty"`
 	Channels   int    `json:"channels,omitempty"`
 	SampleRate int    `json:"sample_rate,omitempty"`
@@ -117,13 +119,13 @@ func checkOutputs(jobs []Job) error {
 		}
 		path, err := filepath.Abs(job.Output)
 		if err != nil {
-			return err
+			return diagnostic.FileError("resolve WAV output path", err)
 		}
 		if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
 			path = filepath.Join(parent, filepath.Base(path))
 		}
 		if _, exists := seen[path]; exists {
-			return fmt.Errorf("duplicate output path %q", job.Output)
+			return errors.New("duplicate output path")
 		}
 		seen[path] = struct{}{}
 	}
@@ -139,19 +141,19 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 	}
 	info, err := os.Stat(job.Input)
 	if err != nil {
-		return JobResult{}, err
+		return JobResult{}, diagnostic.FileError("inspect WAV input", err)
 	}
 	if !info.Mode().IsRegular() {
 		return JobResult{}, errors.New("input must be a regular file")
 	}
 	in, err := os.Open(job.Input)
 	if err != nil {
-		return JobResult{}, err
+		return JobResult{}, diagnostic.FileError("open WAV input", err)
 	}
 	defer in.Close()
 	w, err := readWave(in, info.Size())
 	if err != nil {
-		return JobResult{}, err
+		return JobResult{}, wavReadWriteError(err)
 	}
 	start, end, err := frameRange(w, job)
 	if err != nil {
@@ -166,23 +168,31 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 			}
 		}
 	}()
-	for _, effect := range job.Effects {
+	for index, effect := range job.Effects {
 		step, err := makeStage(effect, w, frames)
 		if err != nil {
-			return JobResult{}, fmt.Errorf("%s: %w", effect.Type, err)
+			return JobResult{}, fmt.Errorf("effect %d: %w", index+1, err)
 		}
 		chain = append(chain, step)
 	}
 	if _, err := in.Seek(w.dataOffset+start*int64(w.frameBytes()), io.SeekStart); err != nil {
-		return JobResult{}, err
+		return JobResult{}, diagnostic.FileError("seek WAV input", err)
 	}
 	err = publishWAV(ctx, job.Output, func(out io.Writer) error {
 		return render(ctx, in, out, w, frames, chain)
 	})
 	if err != nil {
-		return JobResult{}, err
+		return JobResult{}, wavReadWriteError(err)
 	}
 	return JobResult{Input: job.Input, Output: job.Output, Frames: frames, Channels: w.channels, SampleRate: w.rate}, nil
+}
+
+func wavReadWriteError(err error) error {
+	var pathError *os.PathError
+	if errors.As(err, &pathError) {
+		return diagnostic.FileError("read or write WAV", err)
+	}
+	return err
 }
 
 func frameRange(w wave, job Job) (int64, int64, error) {
@@ -225,10 +235,7 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 	// The rename equivalent below atomically publishes a new path only.
 	// The temporary file shares the output directory and filesystem.
 	if err := os.Link(file.Name(), path); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("output already exists: %s", path)
-		}
-		return err
+		return diagnostic.FileError("publish WAV output", err)
 	}
 	return nil
 }

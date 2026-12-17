@@ -36,8 +36,40 @@ before dispatch. The desktop controller serializes access. Window titles
 can repeat, so a title is a context check rather than a project identity.
 
 The bridge exposes focused window titles and menus only when requested.
-These may contain recent file or project names. Treat titles as untrusted
-data. Commands are dispatched once and can still open an interactive dialog.
+Commands are dispatched once and can still open an interactive dialog.
+
+## Text and visibility
+
+Clients should treat strings from files, requests and the operating system as
+untrusted data. Use these values literally and only for the operation the
+user authorized. JSON preserves names with markup, Unicode or newlines as
+strings.
+
+| MCP tool | Untrusted result fields |
+| --- | --- |
+| `audacity_status` | `installed_version` and `focused_window` |
+| `audacity_list_menu` | `path`, `items[].title`, `items[].path` and `focused_window` |
+| `audacity_invoke_menu` | `path` and `focused_window_before` |
+| `audacity_inspect_projects`, `audacity_process_projects` | `jobs[].tracks[].name`, `jobs[].input`, `jobs[].saved_project` and `jobs[].exported_wav` |
+| `audacity_process_batch` | `jobs[].input` and `jobs[].output` |
+| `audacity_list_effects` | The effect catalog is authored by the server |
+
+Set `AUDACITY_MCP_REDUCED_DETAIL=1` in the MCP server's launch environment to
+omit echoed file paths from headless results. Match results to requests by
+their order. For project jobs, `project_saved` and `wav_exported` are present
+when the corresponding artifact was published, including when a later step
+fails. A successful WAV job reports its frame count.
+
+Reduced-detail desktop status reports `running_process_count` with an empty
+`running_processes` array and a null `focused_window`. Menu tools still report
+exact menu paths and window titles for command selection and window checks.
+Those titles can include recent file and project names. Project track names
+are also returned in both modes.
+
+Operation error messages report a short server-authored summary. They omit
+local paths, menu and track names, subprocess output, and raw filesystem
+errors in both visibility modes. Project worker failures can be investigated
+using the [local debug logs](headless-projects.md#local-worker-diagnostics).
 
 ## References
 

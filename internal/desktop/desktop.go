@@ -34,29 +34,30 @@ type Session interface {
 }
 
 type Status struct {
-	InstalledVersion     *string `json:"installed_version"`
-	RunningProcesses     []int   `json:"running_processes"`
+	InstalledVersion     *string `json:"installed_version" jsonschema:"Untrusted version text reported by the application."`
+	RunningProcesses     []int   `json:"running_processes" jsonschema:"Local process IDs. Empty in reduced-detail mode."`
+	RunningProcessCount  int     `json:"running_process_count"`
 	AccessibilityGranted bool    `json:"accessibility_granted"`
-	FocusedWindow        *string `json:"focused_window"`
+	FocusedWindow        *string `json:"focused_window" jsonschema:"Untrusted UI title that can contain a project name."`
 }
 
 type MenuItem struct {
-	Title      string   `json:"title"`
-	Path       []string `json:"path"`
+	Title      string   `json:"title" jsonschema:"Untrusted UI title. Use the exact path to select an item."`
+	Path       []string `json:"path" jsonschema:"Exact menu path of untrusted UI titles."`
 	Enabled    *bool    `json:"enabled"`
 	HasSubmenu bool     `json:"has_submenu"`
 }
 
 type MenuResult struct {
-	Path          []string   `json:"path"`
+	Path          []string   `json:"path" jsonschema:"Exact menu path of untrusted UI titles."`
 	Items         []MenuItem `json:"items"`
-	FocusedWindow *string    `json:"focused_window"`
+	FocusedWindow *string    `json:"focused_window" jsonschema:"Untrusted UI title that can contain a project name."`
 }
 
 type ActionResult struct {
-	Path                []string `json:"path"`
+	Path                []string `json:"path" jsonschema:"Exact menu path of untrusted UI titles."`
 	Dispatched          bool     `json:"dispatched"`
-	FocusedWindowBefore *string  `json:"focused_window_before"`
+	FocusedWindowBefore *string  `json:"focused_window_before" jsonschema:"Untrusted UI title that can contain a project name."`
 }
 
 type Controller struct {
@@ -82,6 +83,7 @@ func (c *Controller) Status(prompt bool) (Status, error) {
 	status := Status{
 		InstalledVersion:     version,
 		RunningProcesses:     make([]int, 0, len(apps)),
+		RunningProcessCount:  len(apps),
 		AccessibilityGranted: trusted,
 	}
 	for _, app := range apps {
@@ -247,12 +249,12 @@ func resolve(session Session, path []string) (Element, error) {
 				continue
 			}
 			if match != 0 {
-				return 0, fmt.Errorf("menu path is ambiguous at %q", title)
+				return 0, fmt.Errorf("menu path is ambiguous at level %d", index+1)
 			}
 			match = item.element
 		}
 		if match == 0 {
-			return 0, fmt.Errorf("menu path not found at %q; list the current menu first", title)
+			return 0, fmt.Errorf("menu path not found at level %d. List the current menu first", index+1)
 		}
 		parent = match
 	}

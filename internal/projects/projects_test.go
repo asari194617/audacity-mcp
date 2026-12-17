@@ -72,7 +72,10 @@ func TestWorkerProcess(t *testing.T) {
 		}
 	}
 	if strings.HasPrefix(base, "invalid") {
-		fmt.Fprintln(os.Stderr, "Audacity rejected the fixture")
+		fmt.Fprintln(os.Stdout, "synthetic native progress")
+		fmt.Fprintf(os.Stderr, "synthetic worker detail %q\n", request.Input)
+		fmt.Fprint(os.Stderr, strings.Repeat("x", workerLogLimit))
+		fmt.Fprint(os.Stderr, "after diagnostic limit")
 		os.Exit(1)
 	}
 	if request.Save {
@@ -138,7 +141,7 @@ func TestFailedProjectIsIndependentAndNeverOverwrites(t *testing.T) {
 		{Input: good, OutputProject: out},
 	}})
 	if err != nil || !result.Failed() || !strings.Contains(result.Jobs[0].Error, "already exists") ||
-		!strings.Contains(result.Jobs[1].Error, "rejected the fixture") || result.Jobs[2].Error != "" {
+		result.Jobs[1].Error != "Audacity project worker failed" || result.Jobs[2].Error != "" {
 		t.Fatalf("%+v, %v", result, err)
 	}
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "untouched input" {
@@ -187,5 +190,44 @@ func TestValidatesProjectJobsAndWorker(t *testing.T) {
 		if err := validateJob(job); err == nil {
 			t.Fatal("accepted invalid job", job)
 		}
+	}
+}
+
+func TestWorkerDiagnosticsStayInOptInLocalLogs(t *testing.T) {
+	input := filepath.Join(t.TempDir(), "invalid-example.aup4")
+	files(t, input)
+	debugDir := t.TempDir()
+	worker := testWorker(t)
+	for _, dir := range []string{"", debugDir} {
+		result, err := NewEngineWithDebug(worker, dir).Run(t.Context(), Batch{Jobs: []Job{{Input: input}}})
+		if err != nil || len(result.Jobs) != 1 || result.Jobs[0].Error != "Audacity project worker failed" {
+			t.Fatal(result, err)
+		}
+	}
+	logs, err := filepath.Glob(filepath.Join(debugDir, "audacity-project-worker-*.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatal(logs, err)
+	}
+	data, err := os.ReadFile(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	if !strings.Contains(content, "synthetic native progress") ||
+		!strings.Contains(content, input) || !strings.Contains(content, "[truncated]") ||
+		strings.Contains(content, "after diagnostic limit") || len(data) > workerLogLimit+256 {
+		t.Fatal("unexpected local log contents or size")
+	}
+	info, err := os.Stat(logs[0])
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+}
+
+func TestWorkerStartupErrorOmitsExecutablePath(t *testing.T) {
+	worker := filepath.Join(t.TempDir(), "example-unavailable")
+	_, err := NewEngine(worker).Run(t.Context(), Batch{Jobs: []Job{{Input: "example.aup4"}}})
+	if err == nil || !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), worker) {
+		t.Fatal(err)
 	}
 }

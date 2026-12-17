@@ -2,7 +2,6 @@ package audio
 
 import (
 	"errors"
-	"fmt"
 	"math"
 
 	"github.com/asari194617/audacity-mcp/internal/filters"
@@ -78,7 +77,7 @@ func makeStage(e Effect, w wave, frames int64) (stage, error) {
 		}
 		return fadeStage(e.Type == "fade_in", duration, frames, w.channels), nil
 	default:
-		return stage{}, fmt.Errorf("unknown effect %q", e.Type)
+		return stage{}, errors.New("unknown effect type")
 	}
 }
 

@@ -102,6 +102,11 @@ Start a fresh Codex session and use `/mcp` to see the configured server.
 Omit `--enable-writes` for read-only access. Use absolute input and output paths
 when calling the batch tool. The transport is local stdio.
 
+Set `AUDACITY_MCP_REDUCED_DETAIL=1` in the server environment to hide echoed
+paths and desktop status details. See the
+[returned text and visibility contract](docs/architecture.md#text-and-visibility)
+for the fields each tool returns.
+
 | Tool | What it does |
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |

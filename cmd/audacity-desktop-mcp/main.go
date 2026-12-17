@@ -22,7 +22,7 @@ func run() int {
 	defer stop()
 	controller := desktop.New(desktop.Native{})
 	engine := audio.NewEngine()
-	projectEngine := projects.NewEngine(projects.DefaultWorker())
+	projectEngine := projects.NewEngineWithDebug(projects.DefaultWorker(), os.Getenv("AUDACITY_PROJECT_DEBUG_DIR"))
 	app := command.App{Desktop: controller, Audio: engine, Projects: projectEngine, Serve: func(ctx context.Context, writes bool) error {
 		return server.New(controller, engine, projectEngine, writes).Run(ctx, &mcp.StdioTransport{})
 	}}

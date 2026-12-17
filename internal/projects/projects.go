@@ -2,12 +2,9 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -15,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 )
 
 type Edit struct {
@@ -41,7 +40,7 @@ type Batch struct {
 
 type Track struct {
 	Index        int     `json:"index"`
-	Name         string  `json:"name"`
+	Name         string  `json:"name" jsonschema:"Untrusted track name read from or written to the project."`
 	Channels     int     `json:"channels"`
 	ClipCount    int     `json:"clip_count"`
 	GainLinear   float64 `json:"gain_linear"`
@@ -52,9 +51,11 @@ type Track struct {
 }
 
 type JobResult struct {
-	Input        string  `json:"input"`
-	SavedProject string  `json:"saved_project,omitempty"`
-	ExportedWAV  string  `json:"exported_wav,omitempty"`
+	Input        string  `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	SavedProject string  `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
+	ExportedWAV  string  `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
+	ProjectSaved bool    `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
+	WAVExported  bool    `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
 	SampleRate   float64 `json:"sample_rate,omitempty"`
 	LabelCount   int     `json:"label_count"`
 	Tracks       []Track `json:"tracks"`
@@ -75,12 +76,21 @@ func (result BatchResult) Failed() bool {
 }
 
 type Engine struct {
-	worker string
-	slots  chan struct{}
+	worker   string
+	debugDir string
+	slots    chan struct{}
 }
 
 func NewEngine(worker string) *Engine {
-	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
+	return NewEngineWithDebug(worker, "")
+}
+
+// NewEngineWithDebug enables local logs for failed worker runs when debugDir is set.
+func NewEngineWithDebug(worker, debugDir string) *Engine {
+	return &Engine{
+		worker: worker, debugDir: debugDir,
+		slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0))),
+	}
 }
 
 func DefaultWorker() string {
@@ -103,11 +113,14 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if err := checkDestinations(batch.Jobs); err != nil {
 		return BatchResult{}, err
 	}
+	if e.worker == "" {
+		return BatchResult{}, errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker")
+	}
 	worker, err := filepath.Abs(e.worker)
 	if err != nil {
-		return BatchResult{}, err
+		return BatchResult{}, diagnostic.FileError("resolve project worker path", err)
 	}
-	if err := verifyWorker(ctx, worker); err != nil {
+	if err := e.verifyWorker(ctx, worker); err != nil {
 		return BatchResult{}, err
 	}
 	count := batch.Workers
@@ -139,18 +152,24 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	return result, nil
 }
 
-func verifyWorker(ctx context.Context, path string) error {
-	if path == "" {
-		return errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker")
-	}
+func (e *Engine) verifyWorker(ctx context.Context, path string) error {
 	var stdout, stderr cappedBuffer
 	command := exec.CommandContext(ctx, path, "--protocol-version")
-	command.Stdout, command.Stderr = &stdout, &stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr))
+	command.Stdout = &stdout
+	if e.debugDir != "" {
+		command.Stderr = &stderr
 	}
-	if strings.TrimSpace(stdout.String()) != "1" {
-		return errors.New("Audacity project worker protocol mismatch; expected version 1")
+	if err := command.Run(); err != nil {
+		writeWorkerLog(e.debugDir, "worker protocol check", err, &stdout, &stderr)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return diagnostic.Wrap("Cannot start the Audacity project worker. Check AUDACITY_PROJECT_WORKER.", err)
+	}
+	if stdout.truncated || strings.TrimSpace(stdout.buffer.String()) != "1" {
+		err := errors.New("Audacity project worker protocol mismatch. Expected version 1.")
+		writeWorkerLog(e.debugDir, "worker protocol check", err, &stdout, &stderr)
+		return err
 	}
 	return nil
 }
@@ -172,16 +191,16 @@ func checkDestinations(jobs []Job) error {
 			}
 			absolute, err := filepath.Abs(name)
 			if err != nil {
-				return err
+				return diagnostic.FileError("resolve project output path", err)
 			}
 			if parent, err := filepath.EvalSymlinks(filepath.Dir(absolute)); err == nil {
 				absolute = filepath.Join(parent, filepath.Base(absolute))
 			}
 			if _, used := outputs[absolute]; used {
-				return fmt.Errorf("duplicate output path %q", name)
+				return errors.New("duplicate output path")
 			}
 			if _, source := sources[absolute]; source {
-				return fmt.Errorf("an output path is also an input project: %q", name)
+				return errors.New("an output path is also an input project")
 			}
 			outputs[absolute] = struct{}{}
 		}
@@ -204,18 +223,18 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	}
 	source, err := filepath.Abs(job.Input)
 	if err != nil {
-		return result, err
+		return result, diagnostic.FileError("resolve project input path", err)
 	}
 	info, err := os.Stat(source)
 	if err != nil {
-		return result, err
+		return result, diagnostic.FileError("inspect project input", err)
 	}
 	if !info.Mode().IsRegular() {
 		return result, errors.New("input project must be a regular file")
 	}
 	scratch, err := os.MkdirTemp("", "audacity-project-")
 	if err != nil {
-		return result, err
+		return result, diagnostic.FileError("create project scratch directory", err)
 	}
 	defer os.RemoveAll(scratch)
 
@@ -243,29 +262,46 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	requestPath, responsePath := filepath.Join(scratch, "request.json"), filepath.Join(scratch, "response.json")
 	data, err := json.Marshal(request)
 	if err != nil {
-		return result, err
+		return result, diagnostic.Wrap("could not encode Audacity worker request", err)
 	}
 	if err := os.WriteFile(requestPath, data, 0600); err != nil {
-		return result, err
+		return result, diagnostic.FileError("write Audacity worker request", err)
 	}
-	var logs cappedBuffer
+	var stdout, stderr cappedBuffer
 	cmd := exec.CommandContext(ctx, worker, requestPath, responsePath)
 	cmd.Dir = scratch
-	cmd.Stdout, cmd.Stderr = io.Discard, &logs
+	if e.debugDir != "" {
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	}
 	if err := cmd.Run(); err != nil {
-		return result, workerFailure(ctx, err, &logs)
+		writeWorkerLog(e.debugDir, "run project worker", err, &stdout, &stderr)
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		return result, diagnostic.Wrap("Audacity project worker failed", err)
 	}
 	response, err := os.ReadFile(responsePath)
 	if err != nil {
-		return result, fmt.Errorf("read Audacity worker response: %w", err)
+		writeWorkerLog(e.debugDir, "read worker response", err, &stdout, &stderr)
+		return result, diagnostic.FileError("read Audacity worker response", err)
 	}
-	if err := json.Unmarshal(response, &result); err != nil {
-		return result, fmt.Errorf("decode Audacity worker response: %w", err)
+	// Decode only the fields produced by the worker. Paths and errors in the
+	// public result come from the coordinator.
+	var description struct {
+		SampleRate float64 `json:"sample_rate"`
+		LabelCount int     `json:"label_count"`
+		Tracks     []Track `json:"tracks"`
 	}
-	if result.SampleRate <= 0 || result.Tracks == nil {
-		return JobResult{}, errors.New("Audacity worker returned an incomplete project description")
+	if err := json.Unmarshal(response, &description); err != nil {
+		writeWorkerLog(e.debugDir, "decode worker response", err, &stdout, &stderr)
+		return result, diagnostic.Wrap("could not decode Audacity worker response", err)
 	}
-	result.SavedProject, result.ExportedWAV, result.Error = "", "", ""
+	if description.SampleRate <= 0 || description.Tracks == nil {
+		err := errors.New("Audacity worker returned an incomplete project description")
+		writeWorkerLog(e.debugDir, "validate worker response", err, &stdout, &stderr)
+		return result, err
+	}
+	result.SampleRate, result.LabelCount, result.Tracks = description.SampleRate, description.LabelCount, description.Tracks
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -325,18 +361,18 @@ func stage(scratch, output, basename string) (string, func(), error) {
 	}
 	if _, err := os.Lstat(output); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
-			err = fmt.Errorf("output already exists: %s", output)
+			err = os.ErrExist
 		}
-		return "", nil, err
+		return "", nil, diagnostic.FileError("stage project output", err)
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(output), ".audacity-project-")
 	if err != nil {
-		return "", nil, err
+		return "", nil, diagnostic.FileError("create project staging directory", err)
 	}
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
 		os.RemoveAll(dir)
-		return "", nil, err
+		return "", nil, diagnostic.FileError("resolve project staging path", err)
 	}
 	return filepath.Join(absolute, basename), func() { os.RemoveAll(dir) }, nil
 }
@@ -347,7 +383,7 @@ func closedProject(path string) error {
 			return errors.New("Audacity did not checkpoint the saved project")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return diagnostic.FileError("check saved project journal", err)
 	}
 	return nil
 }
@@ -355,33 +391,13 @@ func closedProject(path string) error {
 func publish(staged, destination string) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
-		return err
+		return diagnostic.FileError("check staged project output", err)
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("Audacity did not finish writing its output")
 	}
 	if err := os.Link(staged, destination); err != nil {
-		return fmt.Errorf("publish %q without overwriting: %w", destination, err)
+		return diagnostic.FileError("publish project output without overwriting", err)
 	}
 	return nil
-}
-
-type cappedBuffer struct{ bytes.Buffer }
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	remaining := 8192 - b.Len()
-	if remaining > 0 {
-		_, _ = b.Buffer.Write(p[:min(len(p), remaining)])
-	}
-	return len(p), nil
-}
-
-func workerFailure(ctx context.Context, err error, stderr *cappedBuffer) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if message := strings.TrimSpace(stderr.String()); message != "" {
-		return fmt.Errorf("%w: %s", err, message)
-	}
-	return err
 }

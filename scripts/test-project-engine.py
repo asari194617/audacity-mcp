@@ -176,13 +176,25 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     add_realtime_effects(legacy, missing, master=(unavailable, True, True))
     missing_wav = folder / "unavailable.wav"
     missing_save = folder / "unavailable.aup4"
-    results = mcp_call(cli, environment, {"jobs": [
+    log_dir = folder / "debug-logs"
+    log_dir.mkdir(mode=0o700)
+    debug_environment = dict(environment, AUDACITY_PROJECT_DEBUG_DIR=str(log_dir))
+    results = mcp_call(cli, debug_environment, {"jobs": [
         {"input": str(missing), "output_wav": str(missing_wav)},
         {"input": jobs[-1]["input"], "output_project": str(missing_save)},
     ]})
-    assert "unavailable realtime effect on master" in results[0]["error"], results
-    assert "unavailable realtime effect on master" in results[1]["error"], results
+    assert len(results) == 2
+    assert all(job["error"] == "Audacity project worker failed" for job in results), results
+    logs = list(log_dir.glob("audacity-project-worker-*.log"))
+    assert len(logs) == 2
+    assert all(b"unavailable realtime effect on master" in path.read_bytes() for path in logs)
     assert not missing_wav.exists() and not missing_save.exists()
+
+    reduced = dict(environment, AUDACITY_MCP_REDUCED_DETAIL="1")
+    wav = folder / "reduced-export.wav"
+    (result,) = mcp_call(cli, reduced, {"jobs": [{"input": str(legacy), "output_wav": str(wav)}]})
+    assert result["wav_exported"] and wav.is_file()
+    assert not {"input", "exported_wav"} & result.keys(), result
 
 
 def check_live_wal(cli, environment, legacy, reference, folder):
