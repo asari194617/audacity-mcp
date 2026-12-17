@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if [ -f SOURCE_REVISION ]; then
+    revision="$(cat SOURCE_REVISION)"
+else
+    revision="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+fi
+
 mkdir -p dist
 temp_dir="$(mktemp -d)"
 trap 'rm -f "$temp_dir/arm64" "$temp_dir/amd64"; rmdir "$temp_dir"' EXIT
@@ -24,11 +30,21 @@ otool -L dist/audacity-desktop-mcp
 dist/audacity-desktop-mcp effects >/dev/null
 
 {
-    printf 'Audacity Desktop MCP source: https://github.com/asari194617/audacity-mcp/tree/%s\n\n' "$(git rev-parse HEAD)"
+    cat LICENSES/Distribution.txt
+    printf '\nCorresponding source archive: audacity-mcp-source.tar.gz\n'
+    if [ -n "$revision" ]; then
+        printf 'Project source: https://github.com/asari194617/audacity-mcp/tree/%s\n' "$revision"
+    fi
+    printf '\n'
     cat LICENSE LICENSES/Audacity.txt
+    printf '\n\nGo standard library and runtime\n\n'
+    cat "$(go env GOROOT)/LICENSE"
     go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
         ./cmd/audacity-desktop-mcp | LC_ALL=C sort -u | while IFS=' ' read -r dependency directory; do
         [ -n "$dependency" ] || continue
+        if [ -z "$directory" ]; then
+            directory="vendor/$dependency"
+        fi
         for notice in "$directory"/LICENSE* "$directory"/NOTICE* "$directory"/COPYING*; do
             [ -f "$notice" ] || continue
             printf '\n\n%s/%s\n\n' "$dependency" "$(basename "$notice")"
