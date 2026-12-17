@@ -38,7 +38,7 @@ dist/audacity-desktop-mcp effects >/dev/null
     printf '\n'
     cat LICENSE LICENSES/Audacity.txt
     printf '\n\nGo standard library and runtime\n\n'
-    cat "$(go env GOROOT)/LICENSE"
+    cat LICENSES/Go.txt
     go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
         ./cmd/audacity-desktop-mcp | LC_ALL=C sort -u | while IFS=' ' read -r dependency directory; do
         [ -n "$dependency" ] || continue
