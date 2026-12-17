@@ -305,10 +305,10 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     assert str(wav) not in json.dumps(result) and str(legacy) not in json.dumps(result), result
 
     muted = manifest(cli, [{
-        "input": str(missing_track), "output_wav": str(folder / "realtime-muted.wav"),
+        "input": str(missing_track), "output_wav": str(folder / "realtime-muted-unavailable-track.wav"),
         "edits": [{"track": 0, "mute": True}],
     }], environment)[0]
-    assert Path(muted["exported_wav"]).is_file(), muted
+    assert_silence(muted["exported_wav"], reference)
     assert muted["eligibility"]["export_wav"] == {"supported": True}, muted
     assert muted["eligibility"]["save_project"]["reason"] == "unavailable_track_realtime_effect", muted
 

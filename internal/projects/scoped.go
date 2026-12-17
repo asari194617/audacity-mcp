@@ -30,15 +30,11 @@ func copyScopedProject(ctx context.Context, policy *filescope.Policy, input, des
 	if err := checkSourceSidecars(parent, name); err != nil {
 		return err
 	}
-	source, err := parent.Open(name)
+	source, opened, err := filescope.OpenRegular(parent, name)
 	if err != nil {
 		return diagnostic.FileError("open scoped project input", err)
 	}
 	defer source.Close()
-	opened, err := source.Stat()
-	if err != nil {
-		return diagnostic.FileError("inspect opened scoped project input", err)
-	}
 	if !os.SameFile(info, opened) {
 		return errors.New("scoped project input changed before copying")
 	}

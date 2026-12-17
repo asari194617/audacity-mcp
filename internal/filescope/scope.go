@@ -160,7 +160,7 @@ func (p *Policy) PathForComparison(path string, output bool) (ComparisonRoot, st
 // OpenInput opens an existing regular file. The caller owns the returned file.
 func (p *Policy) OpenInput(path string) (*os.File, os.FileInfo, error) {
 	if p == nil {
-		file, info, err := openRegular(path, os.Stat, os.Open)
+		file, info, err := OpenRegular(nil, path)
 		if err != nil {
 			return nil, nil, pathError{"cannot open a regular input file", err}
 		}
@@ -170,14 +170,20 @@ func (p *Policy) OpenInput(path string) (*os.File, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	file, info, err := openRegular(name, root.Stat, root.Open)
+	file, info, err := OpenRegular(root, name)
 	if err != nil {
 		return nil, nil, pathError{"filesystem scope: cannot open a regular input file within the read root", err}
 	}
 	return file, info, nil
 }
 
-func openRegular(path string, stat func(string) (os.FileInfo, error), open func(string) (*os.File, error)) (*os.File, os.FileInfo, error) {
+// OpenRegular checks the opened descriptor as well as the initial metadata.
+// A nil root selects the unrestricted host filesystem.
+func OpenRegular(root *os.Root, path string) (*os.File, os.FileInfo, error) {
+	stat, open := os.Stat, os.OpenFile
+	if root != nil {
+		stat, open = root.Stat, root.OpenFile
+	}
 	info, err := stat(path)
 	if err != nil {
 		return nil, nil, err
@@ -185,7 +191,7 @@ func openRegular(path string, stat func(string) (os.FileInfo, error), open func(
 	if !info.Mode().IsRegular() {
 		return nil, nil, errors.New("input must be a regular file")
 	}
-	file, err := open(path)
+	file, err := open(path, regularReadFlags, 0)
 	if err != nil {
 		return nil, nil, err
 	}
