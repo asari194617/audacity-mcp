@@ -3,10 +3,18 @@ package command
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-mcp/internal/headless"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
 func TestHeadlessCLI(t *testing.T) {
@@ -21,9 +29,9 @@ func TestHeadlessCLI(t *testing.T) {
 		{[]string{"--help"}, "", 0, "batch"},
 		{[]string{"effects"}, "", 0, "low_pass"},
 		{[]string{"effects", "extra"}, "", 2, "takes no arguments"},
-		{[]string{"batch"}, "{bad}", 1, "invalid manifest"},
-		{[]string{"batch"}, "{\"jobs\":[],\"typo\":0}", 1, "unknown field"},
-		{[]string{"batch"}, "{} {}", 1, "one JSON object"},
+		{[]string{"batch"}, "{bad}", 2, "invalid manifest"},
+		{[]string{"batch"}, "{\"jobs\":[],\"typo\":0}", 2, "unknown field"},
+		{[]string{"batch"}, "{} {}", 2, "one JSON object"},
 		{[]string{"batch"}, "{\"jobs\":[{\"input\":\"missing.wav\",\"output\":\"never-created.wav\"}]}", 1, "missing.wav"},
 		{[]string{"batch", "-", "-"}, "", 2, "one manifest"},
 		{[]string{"batch", "missing-manifest.json"}, "", 1, "missing-manifest"},
@@ -40,13 +48,84 @@ func TestHeadlessCLI(t *testing.T) {
 	}
 }
 
-func TestServeAndInvokeArguments(t *testing.T) {
-	var called bool
-	app := App{Serve: func(_ context.Context, writes bool) error { called = writes; return nil }}
-	var out, diagnostics bytes.Buffer
-	if code := app.Run(t.Context(), []string{"serve", "--enable-writes"}, nil, &out, &diagnostics); code != 0 || !called {
-		t.Fatal(code)
+func TestServeWriteOptions(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want server.Options
+	}{
+		{name: "default"},
+		{name: "file output", args: []string{"--enable-file-output"}, want: server.Options{FileOutput: true}},
+		{name: "desktop writes", args: []string{"--enable-desktop-writes"}, want: server.Options{DesktopWrites: true}},
+		{name: "both", args: []string{"--enable-file-output", "--enable-desktop-writes"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
+		{name: "compatibility", args: []string{"--enable-writes"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
+		{name: "compatibility plus explicit false", args: []string{"--enable-writes", "--enable-desktop-writes=false"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
+		{name: "compatibility disabled", args: []string{"--enable-writes=false", "--enable-desktop-writes"}, want: server.Options{DesktopWrites: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var called bool
+			app := App{Serve: func(_ context.Context, got server.Options, policy *filescope.Policy) error {
+				called = true
+				if got.FileOutput != test.want.FileOutput || got.DesktopWrites != test.want.DesktopWrites {
+					t.Errorf("serve options = %+v, want %+v", got, test.want)
+				}
+				if policy != nil {
+					t.Errorf("default filesystem scope = %+v, want unrestricted", policy.Describe())
+				}
+				return nil
+			}}
+			var out, diagnostics bytes.Buffer
+			if code := app.Run(t.Context(), append([]string{"serve"}, test.args...), nil, &out, &diagnostics); code != 0 || !called || out.Len() != 0 {
+				t.Fatalf("serve exit = %d, called = %t, stdout = %q, stderr = %q", code, called, &out, &diagnostics)
+			}
+		})
 	}
+}
+
+func TestServeDiagnostics(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--help"}, 0, "-enable-file-output"},
+		{[]string{"--unknown"}, 2, "flag provided but not defined"},
+		{[]string{"extra"}, 2, "unexpected command arguments"},
+		{[]string{"--output-root", "relative"}, 2, "must be absolute"},
+		{nil, 1, "server failed"},
+	} {
+		var called bool
+		app := App{Serve: func(context.Context, server.Options, *filescope.Policy) error {
+			called = true
+			return errors.New("server failed")
+		}}
+		var out, diagnostics bytes.Buffer
+		code := app.Run(t.Context(), append([]string{"serve"}, test.args...), nil, &out, &diagnostics)
+		if code != test.code || called != (test.code == 1) || out.Len() != 0 || !strings.Contains(diagnostics.String(), test.want) {
+			t.Errorf("serve %v: exit = %d, called = %t, stdout = %q, stderr = %q", test.args, code, called, &out, &diagnostics)
+		}
+	}
+}
+
+func TestServeFilesystemScope(t *testing.T) {
+	first, second, output := t.TempDir(), t.TempDir(), t.TempDir()
+	var scope filescope.Description
+	app := App{Serve: func(_ context.Context, options server.Options, policy *filescope.Policy) error {
+		if !options.FileOutput || options.DesktopWrites {
+			t.Errorf("serve options = %+v, want only file output", options)
+		}
+		scope = policy.Describe()
+		return nil
+	}}
+	var out, diagnostics bytes.Buffer
+	args := []string{"serve", "--enable-file-output", "--read-root", first, "--read-root=" + second, "--output-root", output}
+	if code := app.Run(t.Context(), args, nil, &out, &diagnostics); code != 0 || scope.Mode != "restricted" ||
+		!slices.Equal(scope.ReadRoots, []string{first, second}) || !slices.Equal(scope.OutputRoots, []string{output}) {
+		t.Fatal(code, scope, diagnostics.String())
+	}
+}
+
+func TestInvokeArguments(t *testing.T) {
 	path, title, err := invokeFlags([]string{"Edit", "--expect-window", "Demo", "--", "Clip", "Split"})
 	if err != nil || *title != "Demo" || strings.Join(path, " ") != "Edit Clip Split" {
 		t.Fatal(path, title, err)
@@ -60,5 +139,62 @@ func TestInvokeOptionEqualsSyntax(t *testing.T) {
 	}
 	if _, _, err := invokeFlags([]string{"--expect-window=One", "--expect-window=Two"}); err == nil {
 		t.Fatal("accepted a duplicate window guard")
+	}
+}
+
+func TestInvokeRejectionJSON(t *testing.T) {
+	controller := desktop.New(nil)
+	t.Cleanup(controller.Close)
+	app := App{Desktop: controller}
+	var out, diagnostics bytes.Buffer
+	code := app.Run(t.Context(), []string{"invoke", "Edit"}, nil, &out, &diagnostics)
+	var result desktop.ActionResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 1 || result.Outcome != desktop.Rejected ||
+		result.Dispatched || !strings.Contains(diagnostics.String(), "specify a command path") {
+		t.Fatalf("exit %d, result %s, diagnostics %s, error %v", code, &out, &diagnostics, err)
+	}
+}
+
+func TestManifestSizeLimit(t *testing.T) {
+	manifest := "{}" + strings.Repeat(" ", headless.RequestBytes-2)
+	if _, err := readManifest[audio.Batch](strings.NewReader(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readManifest[audio.Batch](strings.NewReader(manifest + " ")); err == nil || !strings.Contains(err.Error(), "manifest exceeds 1 MiB") {
+		t.Fatalf("oversized manifest returned %v", err)
+	}
+}
+func TestBatchCLIOutcomes(t *testing.T) {
+	app := App{Audio: audio.NewEngine()}
+	for _, test := range []struct {
+		manifest string
+		cancel   bool
+		exit     int
+		status   jobs.Status
+		code     jobs.Code
+	}{
+		{"{bad}", false, 2, jobs.Invalid, jobs.InvalidBatch},
+		{`{"jobs":[]}`, false, 2, jobs.Invalid, jobs.InvalidBatch},
+		{`{"jobs":[{"input":"missing.wav","output":"out.wav"}]}`, false, 1, jobs.Failed, jobs.InputNotFound},
+		{`{"jobs":[{"input":"missing.wav","output":"out.wav"}]}`, true, 1, jobs.Canceled, jobs.RequestCanceled},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		if test.cancel {
+			cancel()
+		}
+		var out, diagnostics bytes.Buffer
+		code := app.Run(ctx, []string{"batch"}, strings.NewReader(test.manifest), &out, &diagnostics)
+		cancel()
+		var result audio.BatchResult
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != test.exit || result.Status != test.status || diagnostics.Len() != 0 {
+			t.Fatalf("code=%d, JSON=%s, diagnostics=%s, error=%v", code, &out, &diagnostics, err)
+		}
+		errorCode := result.ErrorCode
+		if len(result.Jobs) == 1 {
+			errorCode = result.Jobs[0].ErrorCode
+		}
+		if errorCode != test.code {
+			t.Fatalf("got %q, want %q", errorCode, test.code)
+		}
 	}
 }

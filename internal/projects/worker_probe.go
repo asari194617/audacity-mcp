@@ -1,0 +1,112 @@
+package projects
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/batchrun"
+	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+)
+
+const (
+	capabilityProbeTimeout = time.Second
+	capabilityProbeWait    = 100 * time.Millisecond
+)
+
+var errWorkerProtocol = errors.New("Audacity project worker protocol mismatch; expected version " + workerProtocolVersion)
+
+type WorkerProbe struct {
+	ProtocolVersion         string `json:"protocol_version,omitempty"`
+	ExpectedProtocolVersion string `json:"expected_protocol_version"`
+	TimeoutMS               int64  `json:"timeout_ms"`
+	Reason                  string `json:"reason,omitempty"`
+	SetupHint               string `json:"setup_hint,omitempty"`
+}
+
+// ProbeWorker checks the configured executable without passing it project paths.
+// Report only fixed diagnostic strings, since process errors and output may
+// contain private paths or other worker-controlled data.
+func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
+	result := WorkerProbe{
+		ExpectedProtocolVersion: workerProtocolVersion,
+		TimeoutMS:               capabilityProbeTimeout.Milliseconds(),
+	}
+	const configure = "Set AUDACITY_PROJECT_WORKER in the MCP server environment to the executable built from Audacity 4.0.2."
+	if e.worker == "" {
+		result.Reason = "worker_missing"
+		result.SetupHint = configure
+		return result
+	}
+	path, err := filepath.Abs(e.worker)
+	if err == nil {
+		err = e.probeWorkerWithLimits(ctx, path, capabilityProbeTimeout, capabilityProbeWait)
+	}
+	switch {
+	case err == nil:
+		result.ProtocolVersion = workerProtocolVersion
+	case errors.Is(err, os.ErrNotExist):
+		result.Reason = "worker_missing"
+		result.SetupHint = configure
+	case errors.Is(err, errWorkerProtocol):
+		result.Reason = "worker_protocol_mismatch"
+		result.SetupHint = "Rebuild or replace the worker with the compatible Audacity 4.0.2 console worker."
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, exec.ErrWaitDelay):
+		result.Reason = "worker_probe_timeout"
+		result.SetupHint = "Check that the configured executable responds promptly to --protocol-version."
+	case errors.Is(err, context.Canceled):
+		result.Reason = "worker_probe_cancelled"
+		result.SetupHint = "Call audacity_capabilities again to retry the check."
+	default:
+		result.Reason = "worker_launch_failed"
+		result.SetupHint = "Check that AUDACITY_PROJECT_WORKER points to an executable and that its Audacity and Qt libraries are available."
+	}
+	return result
+}
+
+func (e *Engine) probeWorker(ctx context.Context, path string) error {
+	return e.probeWorkerWithLimits(ctx, path, e.probeTimeout, workerPipeWait)
+}
+
+func (e *Engine) probeWorkerWithLimits(ctx context.Context, path string, timeout, pipeWait time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	started := false
+	_, err := batchrun.WithSlot(ctx, e.slots, func(ctx context.Context) (struct{}, error) {
+		started = true
+		return struct{}{}, e.verifyWorker(ctx, path, pipeWait)
+	})
+	if !started && err != nil {
+		return diagnostic.Wrap("waiting for an Audacity project worker slot: "+err.Error(), err)
+	}
+	return err
+}
+
+func (e *Engine) verifyWorker(ctx context.Context, path string, pipeWait time.Duration) error {
+	var stdout, stderr cappedBuffer
+	command := newWorkerCommand(ctx, path, "--protocol-version")
+	command.WaitDelay = pipeWait
+	command.Stdout = &stdout
+	if e.debugDir != "" {
+		command.Stderr = &stderr
+	}
+	if err := command.Run(); err != nil {
+		writeWorkerLog(e.debugDir, "worker protocol check", err, &stdout, &stderr)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return diagnostic.Wrap("Cannot start the Audacity project worker. Check AUDACITY_PROJECT_WORKER.", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if stdout.truncated || strings.TrimSpace(stdout.buffer.String()) != workerProtocolVersion {
+		writeWorkerLog(e.debugDir, "worker protocol check", errWorkerProtocol, &stdout, &stderr)
+		return errWorkerProtocol
+	}
+	return nil
+}

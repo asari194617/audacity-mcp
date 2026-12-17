@@ -9,8 +9,15 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"unsafe"
+)
+
+const (
+	MinOrder     = 1
+	MaxOrder     = 10
+	DefaultOrder = 2
 )
 
 type Bank struct {
@@ -19,8 +26,8 @@ type Bank struct {
 }
 
 func New(channels, order, rate int, cutoff float64, highpass bool) (*Bank, error) {
-	if channels < 1 || channels > 8 || order < 1 || order > 10 || rate < 1 || cutoff <= 0 || cutoff >= float64(rate)/2 || math.IsNaN(cutoff) {
-		return nil, errors.New("filter requires 1–8 channels, order 1–10, and a cutoff strictly between zero and Nyquist")
+	if channels < 1 || channels > 8 || order < MinOrder || order > MaxOrder || rate < 1 || cutoff <= 0 || cutoff >= float64(rate)/2 || math.IsNaN(cutoff) {
+		return nil, fmt.Errorf("filter requires 1–8 channels, order %d–%d, and a cutoff strictly between zero and Nyquist", MinOrder, MaxOrder)
 	}
 	mode := C.int(0)
 	if highpass {

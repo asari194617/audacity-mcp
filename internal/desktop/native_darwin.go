@@ -82,17 +82,28 @@ func (s *nativeSession) attribute(node Element, name string) (C.uintptr_t, error
 
 func (s *nativeSession) Child(node Element, name string) (Element, error) {
 	value, err := s.attribute(node, name)
-	return Element(value), err
+	if err != nil || C.audacity_is_element(value) == 0 {
+		return 0, err
+	}
+	return Element(value), nil
 }
 
 func (s *nativeSession) Children(node Element) ([]Element, error) {
-	value, err := s.attribute(node, "AXChildren")
+	return s.Elements(node, "AXChildren")
+}
+
+func (s *nativeSession) Elements(node Element, name string) ([]Element, error) {
+	value, err := s.attribute(node, name)
 	if err != nil || value == 0 {
 		return nil, err
 	}
-	children := make([]Element, int(C.audacity_count(value)))
-	for index := range children {
-		children[index] = Element(C.audacity_item(value, C.size_t(index)))
+	count := int(C.audacity_count(value))
+	children := make([]Element, 0, count)
+	for index := range count {
+		child := C.audacity_item(value, C.size_t(index))
+		if C.audacity_is_element(child) != 0 {
+			children = append(children, Element(child))
+		}
 	}
 	return children, nil
 }
@@ -112,7 +123,11 @@ func (s *nativeSession) Text(node Element, name string) (*string, error) {
 }
 
 func (s *nativeSession) Enabled(node Element) (*bool, error) {
-	value, err := s.attribute(node, "AXEnabled")
+	return s.Bool(node, "AXEnabled")
+}
+
+func (s *nativeSession) Bool(node Element, name string) (*bool, error) {
+	value, err := s.attribute(node, name)
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +139,27 @@ func (s *nativeSession) Enabled(node Element) (*bool, error) {
 	return &enabled, nil
 }
 
-func (s *nativeSession) Press(node Element) error {
-	status := C.audacity_press(C.uintptr_t(node), C.int(s.pid))
-	switch status {
-	case 0:
-		return nil
-	case 1:
-		return errors.New("the menu item is outside the selected Audacity process")
+func (s *nativeSession) Equal(lhs, rhs Element) bool {
+	return lhs != 0 && rhs != 0 && C.audacity_equal(C.uintptr_t(lhs), C.uintptr_t(rhs)) != 0
+}
+
+func (s *nativeSession) Retain(node Element) func() {
+	C.audacity_retain(C.uintptr_t(node))
+	return func() { C.audacity_release(C.uintptr_t(node)) }
+}
+
+func (s *nativeSession) Press(node Element) (Outcome, error) {
+	var unknown C.int
+	status := C.audacity_press(C.uintptr_t(node), C.int(s.pid), &unknown)
+	switch {
+	case status == 0:
+		return Dispatched, nil
+	case status == 1:
+		return Rejected, errors.New("the menu item is outside the selected Audacity process")
+	case unknown != 0:
+		return Unknown, axError("press menu item", int(status))
 	default:
-		return axError("press menu item", int(status))
+		return Rejected, axError("press menu item", int(status))
 	}
 }
 
