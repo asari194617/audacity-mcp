@@ -61,6 +61,11 @@ jobs:
         run: awk '/^total:/ { value = $NF + 0; found = 1 } END { exit !(found && value >= 75) }' coverage.txt
       - name: Build macOS universal binary
         run: scripts/build-macos.sh
+      - name: Exercise the agent workflow over MCP stdio
+        run: |
+          python3 scripts/test-mcp-workflows.py \
+            --cli dist/audacity-desktop-mcp \
+            --project testdata/projects/tone.aup3
       - name: Archive the executable with license notices
         run: tar -czf dist/audacity-mcp-macos-universal.tar.gz -C dist audacity-desktop-mcp LICENSES.txt
       - name: Archive corresponding source and dependencies

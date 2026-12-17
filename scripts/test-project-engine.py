@@ -7,13 +7,14 @@ import json
 import math
 import os
 from pathlib import Path
-import select
 import shutil
 import sqlite3
 import struct
 import subprocess
 import tempfile
 import wave
+
+from mcp_test_client import mcp_client
 
 
 def manifest(cli, jobs, environment):
@@ -32,42 +33,10 @@ def manifest(cli, jobs, environment):
 
 
 def mcp_call(cli, environment, arguments):
-    with subprocess.Popen(
-        [cli, "serve", "--enable-writes"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        env=environment,
-    ) as process:
-        def send(method, params=None, request_id=None):
-            data = {"jsonrpc": "2.0", "method": method}
-            if params is not None:
-                data["params"] = params
-            if request_id is not None:
-                data["id"] = request_id
-            process.stdin.write(json.dumps(data).encode() + b"\n")
-            process.stdin.flush()
-            if request_id is None:
-                return None
-            assert select.select([process.stdout], [], [], 90)[0], method
-            response = json.loads(process.stdout.readline())
-            assert response["id"] == request_id, response
-            assert "result" in response, response
-            return response["result"]
-
-        try:
-            send("initialize", {
-                "protocolVersion": "2025-11-25", "capabilities": {},
-                "clientInfo": {"name": "project-engine-ci", "version": "1"},
-            }, 1)
-            send("notifications/initialized")
-            result = send("tools/call", {
-                "name": "audacity_process_projects", "arguments": arguments,
-            }, 2)
-            assert not result.get("isError"), result
-            return result["structuredContent"]["jobs"]
-        finally:
-            process.stdin.close()
-            process.wait(timeout=10)
+    with mcp_client(cli, environment, "--enable-writes", name="project-engine-ci", timeout=90) as client:
+        result = client.call("audacity_process_projects", arguments)
+        assert not result.get("isError"), result
+        return result["structuredContent"]["jobs"]
 
 
 def peak(path):
