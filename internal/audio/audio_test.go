@@ -1,0 +1,260 @@
+package audio
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+func makeWave(t *testing.T, path string, rate, channels int, samples []float32) {
+	t.Helper()
+	var file bytes.Buffer
+	if err := writeWaveHeader(&file, channels, rate, int64(len(samples)/channels)); err != nil {
+		t.Fatal(err)
+	}
+	if err := binary.Write(&file, le, samples); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, file.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readSamples(t *testing.T, path string) (wave, []float32) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := readWave(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples := make([]float32, int(w.frames())*w.channels)
+	if err := decodeSamples(data[w.dataOffset:w.dataOffset+w.dataSize], samples, w); err != nil {
+		t.Fatal(err)
+	}
+	return w, samples
+}
+
+func TestBatchProcessesIndependentFilesAndKeepsOrder(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "source.wav")
+	makeWave(t, input, 8000, 2, []float32{.25, -.25, .25, -.25, .5, -.5, .25, -.25})
+	a, b := filepath.Join(dir, "a.wav"), filepath.Join(dir, "b.wav")
+	result, err := NewEngine().Run(t.Context(), Batch{Workers: 2, Jobs: []Job{
+		{Input: input, Output: a, StartSeconds: ptr(1. / 8000), EndSeconds: ptr(3. / 8000), Effects: []Effect{{Type: "amplify", DB: ptr(6.020599913)}}},
+		{Input: input, Output: b, Effects: []Effect{{Type: "invert"}, {Type: "fade_out"}}},
+		{Input: filepath.Join(dir, "missing.wav"), Output: filepath.Join(dir, "missing-out.wav")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Failed() || result.Jobs[0].Frames != 2 || result.Jobs[1].Frames != 4 || result.Jobs[2].Error == "" {
+		t.Fatalf("%+v", result)
+	}
+	w, one := readSamples(t, a)
+	_, two := readSamples(t, b)
+	if w.channels != 2 || w.rate != 8000 || len(one) != 4 || math.Abs(float64(one[2]-1)) > 1e-5 || two[0] != -.25 || two[7] != 0 {
+		t.Fatalf("wrong samples: %v %v", one, two)
+	}
+}
+
+func TestAudacityFilterUsesIndependentChannelStateAndPassbands(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "sines.wav")
+	const rate = 16000
+	samples := make([]float32, rate*2)
+	for i := range rate {
+		samples[2*i] = float32(.2*math.Sin(2*math.Pi*200*float64(i)/rate) + .2*math.Sin(2*math.Pi*4000*float64(i)/rate))
+	}
+	makeWave(t, input, rate, 2, samples)
+	names := []string{"low_pass", "high_pass"}
+	jobs := make([]Job, len(names))
+	for i, name := range names {
+		jobs[i] = Job{Input: input, Output: filepath.Join(dir, name+".wav"),
+			Effects: []Effect{{Type: name, CutoffHz: ptr(1000.), Order: ptr(4)}}}
+	}
+	result, err := NewEngine().Run(t.Context(), Batch{Jobs: jobs, Workers: 2})
+	if err != nil || result.Failed() {
+		t.Fatalf("%v %+v", err, result)
+	}
+	for i, job := range jobs {
+		_, output := readSamples(t, job.Output)
+		low, high := tone(output, rate, 200), tone(output, rate, 4000)
+		if (i == 0 && !(low > .18 && high < .01)) || (i == 1 && !(high > .18 && low < .01)) {
+			t.Fatalf("%s low=%f high=%f", names[i], low, high)
+		}
+		for n := 1; n < len(output); n += 2 {
+			if output[n] != 0 {
+				t.Fatal("silent channel was affected")
+			}
+		}
+	}
+}
+
+func tone(samples []float32, rate, freq int) float64 {
+	var re, im float64
+	for i := rate / 2; i < rate; i++ {
+		angle := 2 * math.Pi * float64(freq*i) / float64(rate)
+		re += float64(samples[2*i]) * math.Cos(angle)
+		im += float64(samples[2*i]) * math.Sin(angle)
+	}
+	return 4 * math.Hypot(re, im) / float64(rate)
+}
+
+func TestWorkersOverlap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	engine := &Engine{slots: make(chan struct{}, 2), run: func(ctx context.Context, job Job) (JobResult, error) {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return JobResult{Output: job.Output}, nil
+		case <-ctx.Done():
+			return JobResult{}, ctx.Err()
+		}
+	}}
+	done := make(chan BatchResult, 1)
+	go func() {
+		result, _ := engine.Run(ctx, Batch{Jobs: []Job{{Output: "a.wav"}, {Output: "b.wav"}}, Workers: 2})
+		done <- result
+	}()
+	for range 2 {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("jobs did not overlap")
+		}
+	}
+	close(release)
+	if result := <-done; result.Failed() || result.Jobs[1].Output != "b.wav" {
+		t.Fatalf("%+v", result)
+	}
+}
+
+func TestConcurrentOutputCollisionNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "input.wav"), filepath.Join(dir, "output.wav")
+	makeWave(t, input, 8000, 1, []float32{.125, .125})
+	batch := Batch{Jobs: []Job{{Input: input, Output: output}}}
+	engine := NewEngine()
+	var success atomic.Int32
+	done := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			result, err := engine.Run(t.Context(), batch)
+			if err == nil && !result.Failed() {
+				success.Add(1)
+			}
+			done <- struct{}{}
+		}()
+	}
+	for range 2 {
+		<-done
+	}
+	if success.Load() != 1 {
+		t.Fatalf("expected one writer, got %d", success.Load())
+	}
+	_, samples := readSamples(t, output)
+	if samples[0] != .125 {
+		t.Fatal(samples)
+	}
+	if names, err := filepath.Glob(filepath.Join(dir, ".audacity-mcp-*")); err != nil || len(names) != 0 {
+		t.Fatal(err, names)
+	}
+}
+
+func TestInvalidJobsAndCancellation(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "sample.wav")
+	makeWave(t, input, 8000, 1, []float32{1, 2})
+	out := filepath.Join(dir, "out.wav")
+	engine := NewEngine()
+	for _, job := range []Job{
+		{Input: input, Output: out, StartSeconds: ptr(1.)},
+		{Input: input, Output: out, Effects: []Effect{{Type: "unknown"}}},
+		{Input: input, Output: out, Effects: []Effect{{Type: "low_pass", CutoffHz: ptr(5000.)}}},
+		{Input: input, Output: out, Effects: []Effect{{Type: "amplify"}}},
+		{Input: input, Output: out, Effects: []Effect{{Type: "invert", DB: ptr(1.)}}},
+		{Input: input, Output: out, Effects: []Effect{{Type: "fade_in", Seconds: ptr(-1.)}}},
+		{Input: dir, Output: out},
+		{Input: input, Output: "other.ext"},
+	} {
+		result, err := engine.Run(t.Context(), Batch{Jobs: []Job{job}})
+		if err != nil || !result.Failed() {
+			t.Fatal(job, result, err)
+		}
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, batch := range []Batch{
+		{}, {Jobs: []Job{{Output: out}}, Workers: 17}, {Jobs: []Job{{Output: out}, {Output: out}}},
+	} {
+		if _, err := engine.Run(t.Context(), batch); err == nil {
+			t.Fatal(batch)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result, err := engine.Run(ctx, Batch{Jobs: []Job{{Input: input, Output: out}}})
+	if err != nil || result.Jobs[0].Error != context.Canceled.Error() {
+		t.Fatal(result, err)
+	}
+}
+
+func TestWaveInputFormatsAndMalformedData(t *testing.T) {
+	for _, tc := range []struct {
+		format, bits int
+		raw          []byte
+		want         float32
+	}{
+		{1, 16, []byte{0, 0x80}, -1},
+		{1, 24, []byte{0, 0, 0x80}, -1},
+		{1, 32, []byte{0, 0, 0, 0x80}, -1},
+		{3, 32, []byte{0, 0, 0, 0x3f}, .5},
+	} {
+		data := make([]byte, 44+len(tc.raw)+(len(tc.raw)&1))
+		copy(data, "RIFF")
+		le.PutUint32(data[4:], uint32(len(data)-8))
+		copy(data[8:], "WAVEfmt ")
+		le.PutUint32(data[16:], 16)
+		le.PutUint16(data[20:], uint16(tc.format))
+		le.PutUint16(data[22:], 1)
+		le.PutUint32(data[24:], 8000)
+		le.PutUint32(data[28:], uint32(8000*len(tc.raw)))
+		le.PutUint16(data[32:], uint16(len(tc.raw)))
+		le.PutUint16(data[34:], uint16(tc.bits))
+		copy(data[36:], "data")
+		le.PutUint32(data[40:], uint32(len(tc.raw)))
+		copy(data[44:], tc.raw)
+		w, err := readWave(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := make([]float32, 1)
+		if err := decodeSamples(tc.raw, dst, w); err != nil || dst[0] != tc.want {
+			t.Fatal(dst, err)
+		}
+		for _, damaged := range [][]byte{data[:7], data[:len(data)-1], append([]byte("NOPE"), data[4:]...)} {
+			if _, err := readWave(bytes.NewReader(damaged), int64(len(damaged))); err == nil {
+				t.Fatal("damaged wave was accepted")
+			}
+		}
+	}
+	if err := decodeSamples([]byte{0, 0, 0x80, 0x7f}, make([]float32, 1), wave{format: 3, bits: 32}); err == nil {
+		t.Fatal("infinity was accepted")
+	}
+}

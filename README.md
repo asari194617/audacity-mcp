@@ -1,104 +1,131 @@
 # Audacity Desktop MCP
 
-A local MCP server and command-line tool for the standard Audacity 4 desktop
-application on macOS. It uses the macOS Accessibility API to read the app's
-menu bar and dispatch enabled commands while you watch Audacity.
+A single macOS executable that runs independent WAV jobs in parallel and
+optionally controls the standard Audacity 4 desktop app. It includes the
+Butterworth DSP used by Audacity Classic Filters. The same binary provides
+the CLI and the local MCP server.
 
 This project is independent of Audacity, Muse Group, and OpenAI.
 
-## What it can do
+## Install
 
-- Discover the installed version, running instances, Accessibility access, and
-  focused window title.
-- Inspect menu items, submenus, and enabled states using the titles Audacity
-  exposes in its current language.
-- Dispatch menu commands such as splitting an existing selection, undoing an
-  edit, or opening the export dialog. Configure MCP write tools explicitly.
+The [GitHub Actions builds](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml)
+publish an `audacity-mcp-macos-universal` artifact. Extract the contained
+`.tar.gz` to get the executable. It contains
+Apple Silicon and Intel slices and needs no separate language runtime. The
+artifact includes the license notices and an exact source link. It is ad-hoc
+signed for macOS and has no Developer ID notarization.
 
-Audacity must be running in your desktop session. The bridge works at the menu
-level. Timeline selection, dialog interaction, sample editing APIs, and
-headless project processing are outside the current scope. A successful
-dispatch can still open a dialog or start work that Audacity completes later.
+To build from source on macOS 13 or later, install Go 1.25 or newer and the
+Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
+written to `dist/audacity-desktop-mcp`.
 
-## Setup
-
-You need macOS 13 or later, Audacity 4 (including the Homebrew cask), and
-[uv](https://docs.astral.sh/uv/). Python 3.11 or later is supported. The
-development workflow uses Python 3.13. Install from this checkout during early
-development.
+## Process WAV files without the GUI
 
 ```sh
-git clone https://github.com/asari194617/audacity-mcp.git
-cd audacity-mcp
-uv sync --locked --python 3.13
-uv run --locked audacity-desktop-mcp status
+./audacity-desktop-mcp effects
+./audacity-desktop-mcp batch manifest.json
+# With an existing source.wav, a two-file parallel example:
+./audacity-desktop-mcp batch - <<'JSON'
+{
+  "workers": 2,
+  "jobs": [
+    {
+      "input": "source.wav",
+      "output": "voice.wav",
+      "effects": [
+        {"type": "high_pass", "cutoff_hz": 80, "order": 4},
+        {"type": "amplify", "db": -3}
+      ]
+    },
+    {
+      "input": "source.wav",
+      "output": "low-band.wav",
+      "start_seconds": 0,
+      "effects": [
+        {"type": "low_pass", "cutoff_hz": 1800},
+        {"type": "fade_out", "seconds": 0.15}
+      ]
+    }
+  ]
+}
+JSON
 ```
 
-If `accessibility_granted` is false, run
-`uv run --locked audacity-desktop-mcp status --request-access` in the same
-terminal. Open **System Settings → Privacy & Security → Accessibility** and
-grant access to the terminal or executable that macOS identifies. Restart the
-host if macOS requires it. For a separate host such as Codex Desktop, check
-`audacity_status` from that host and grant access there as needed. The grant is
-managed by macOS and may apply to the host, so use a host you trust.
+Each job trims the requested time range and applies its effects in order.
+Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
+with one to eight channels. Outputs are float 32-bit WAV at the source sample
+rate. Effects include Butterworth low-pass and high-pass, amplify, invert,
+and linear fades. Consult `effects` for parameters.
 
-### Codex
+The default is up to four workers per batch. The server shares a
+process-wide limit across requests, capped at 16 or the available Go CPU
+parallelism, whichever is lower. Jobs return one result each in input order.
+Failures are reported per job. The CLI exits with status 1 if any job fails.
+Each output is published only when complete and must use a new path. Outputs
+require a filesystem that supports hard links. A job never rewrites the source.
+Start and end times are in seconds and are rounded to sample frames.
 
-From the repository checkout, register the local MCP server. The command uses
-absolute paths so it can work outside the checkout.
+The headless engine works on audio files. Audacity project timelines
+(.aup3/.aup4), plugin hosting, and interactive dialogs use the desktop workflow.
+
+## Codex and other MCP clients
+
+Register the executable as a local stdio server. Use an absolute path.
 
 ```sh
-codex mcp add audacity -- "$(command -v uv)" --directory "$PWD" run --locked audacity-desktop-mcp serve
+codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-writes
 ```
 
-Restart Codex or start a fresh session. Run `/mcp` and ask it to call
-`audacity_status` and list the current menu. For Codex Desktop, the same
-command and arguments can be entered in **Settings → MCP servers** using STDIO.
-Other MCP clients can launch the server with the same command and arguments.
+Start a fresh Codex session and use `/mcp` to see the configured server.
+Omit `--enable-writes` for read-only access. Use absolute input and output paths
+when calling the batch tool. The transport is local stdio.
 
-Include `--enable-writes` after `serve` when registering the server if you
-want it to dispatch commands. The local server publishes read-only tools by
-default. Use client-side approval for editing commands.
-
-| MCP tool | What it does |
+| Tool | What it does |
 | --- | --- |
-| `audacity_status` | Reports the version, running process IDs, Accessibility access, and focused window title |
-| `audacity_list_menu` | Lists top-level menus or one exact path of menu titles |
-| `audacity_invoke_menu` | With writes enabled, dispatches a menu command and can check the expected window title first |
+| `audacity_list_effects` | Lists available headless effects |
+| `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
+| `audacity_status` | Reports desktop status and Accessibility access |
+| `audacity_list_menu` | Lists exact menu titles and enabled states |
+| `audacity_invoke_menu` | Dispatches a desktop menu command with writes enabled |
 
-### Terminal
+## Audacity desktop compatibility
+
+The desktop tools require a running Audacity 4 app and macOS Accessibility
+permission for the host. Headless batch processing does not require these.
+Open **System Settings → Privacy & Security → Accessibility** if the status
+shows that access is missing. The request command can show the system prompt.
 
 ```sh
-uv run --locked audacity-desktop-mcp menu
-uv run --locked audacity-desktop-mcp menu Edit
-uv run --locked audacity-desktop-mcp menu Edit 'Clip'
-uv run --locked audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit 'Clip' Split
+./audacity-desktop-mcp status --request-access
+./audacity-desktop-mcp menu Edit Clip
+./audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-Use the exact menu path and window title reported on your Mac. The last example
-assumes you have focused a disposable project named `Sample Project` and
-selected a clip or cursor position. Commands write JSON to stdout. Input or
-execution failures exit with a diagnostic on stderr.
+Use the exact menu path and focused window title reported on your Mac.
+Desktop dispatch is serialized because commands act on the current GUI state.
+A dispatch can open a dialog. Confirm the result in Audacity.
 
 ## Development
 
 ```sh
-uv sync --locked --python 3.13
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv build
-uv run --locked pytest --cov --cov-report=term-missing --cov-report=xml --cov-report=html
+gofmt -l cmd internal
+go vet ./...
+go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+scripts/build-macos.sh
 ```
 
-The `Quality` check runs on each PR and covers linting, formatting, package
-builds, unit tests, and a real MCP stdio handshake on macOS. Tests require no
-interactive Accessibility permission. The branch coverage gate is 90%.
-GitHub Actions writes a coverage table to the run summary and publishes HTML
-and XML in the `coverage` artifact.
-
-See [architecture and trade-offs](docs/architecture.md) and the
-[manual macOS smoke test](docs/manual-smoke-test.md).
+The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
+and the universal build on pull requests. Its run summary reports Go statement
+coverage. The gate is 75% of Go statements, and the workflow uploads the HTML
+report and raw profile. See
+[architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
+and [runtime benchmark](docs/benchmark.md).
 
 ## License
 
-[MIT](LICENSE).
+Original project code is under [MIT](LICENSE). The executable includes
+Audacity code, and the combined build is distributed under GPL-3.0 with
+the [upstream license](LICENSES/Audacity.txt) and this repository's corresponding
+source. See the [vendored filter provenance](internal/filters/UPSTREAM.md).

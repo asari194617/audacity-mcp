@@ -1,21 +1,24 @@
 # Manual macOS smoke test
 
-Run this in a logged-in macOS desktop session with the stock Audacity 4 app.
-The CI runner exercises the native imports, the MCP transport, and a simulated
-menu tree. A desktop run exercises the actual app and Accessibility grant.
+## Headless
 
-1. Open Audacity 4. Run `uv run --locked audacity-desktop-mcp status` and
-   check the version, process ID, and Accessibility state. If access is
-   missing, follow the setup instructions in the README.
-2. Create a disposable project with an audio clip. Place the cursor inside the
-   track and run `uv run --locked audacity-desktop-mcp menu`. Confirm that
-   the desired menu is listed.
-3. List the editing menu and its clip submenu using their exact localized
-   titles. Have the CLI dispatch the enabled split command, with the focused
-   title from `status` supplied through `--expect-window`. Check that the clip
-   splits in Audacity. Undo the split in the disposable project.
-4. Repeat with an incorrect expected title. Check that the command fails with
-   a focused-window diagnostic and the clip is unchanged.
-5. Connect the default MCP server. Confirm that it lists status and menu tools.
-   Start a separate server with `--enable-writes`, request the same split in
-   the disposable project, and verify the result in Audacity.
+1. Build the universal binary and verify its slices with
+   `xcrun lipo -archs dist/audacity-desktop-mcp`.
+2. Run `effects` and use the README manifest with a disposable WAV. Compare
+   output file lengths and listen to the filtered outputs.
+3. Run the same manifest again. Check that existing output files remain intact
+   and that the second command reports a failure in each job.
+4. Start the configured MCP server with `--enable-writes` and use
+   `audacity_process_batch` with two fresh output paths. Compare its results to
+   the CLI results.
+
+## Desktop
+
+1. Open Audacity 4 and create a disposable empty project. Run `status` and grant
+   macOS Accessibility access as needed. The focused title can change after editing.
+2. Run `menu Tracks` and dispatch the enabled mono track creation command using
+   its exact title and the current window title.
+3. Query the Edit menu again and dispatch the now enabled Undo item by its
+   updated title. Check that the project is empty.
+4. Repeat the track creation with an incorrect expected window title. Check
+   that it reports the mismatch and the project stays empty.
