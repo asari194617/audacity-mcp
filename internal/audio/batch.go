@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
-	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/batchrun"
 )
 
 type Job struct {
@@ -41,12 +43,7 @@ type BatchResult struct {
 }
 
 func (result BatchResult) Failed() bool {
-	for _, job := range result.Jobs {
-		if job.Error != "" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(result.Jobs, func(job JobResult) bool { return job.Error != "" })
 }
 
 type Engine struct {
@@ -72,41 +69,13 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if workers == 0 {
 		workers = 4
 	}
-	workers = min(workers, cap(e.slots), len(batch.Jobs))
-	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
-	queue := make(chan int, len(batch.Jobs))
-	for index := range batch.Jobs {
-		queue <- index
-	}
-	close(queue)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			for index := range queue {
-				job := batch.Jobs[index]
-				out, err := e.runWithSlot(ctx, job)
-				if err != nil {
-					out = JobResult{Input: job.Input, Output: job.Output, Error: err.Error()}
-				}
-				result.Jobs[index] = out
-			}
-		})
-	}
-	wg.Wait()
-	return result, nil
-}
-
-func (e *Engine) runWithSlot(ctx context.Context, job Job) (JobResult, error) {
-	select {
-	case <-ctx.Done():
-		return JobResult{}, ctx.Err()
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-		if err := ctx.Err(); err != nil {
-			return JobResult{}, err
+	jobs := batchrun.Run(ctx, e.slots, workers, batch.Jobs, e.run, func(_ int, job Job, out JobResult, err error) JobResult {
+		if err != nil {
+			return JobResult{Input: job.Input, Output: job.Output, Error: err.Error()}
 		}
-		return e.run(ctx, job)
-	}
+		return out
+	})
+	return BatchResult{Jobs: jobs}, nil
 }
 
 func checkOutputs(jobs []Job) error {
@@ -219,18 +188,11 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	err = batchrun.PublishNewFile(ctx, file.Name(), path)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("output already exists: %s", path)
 	}
-	// The rename equivalent below atomically publishes a new path only.
-	// The temporary file shares the output directory and filesystem.
-	if err := os.Link(file.Name(), path); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("output already exists: %s", path)
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 func render(ctx context.Context, in io.Reader, out io.Writer, w wave, frames int64, chain []stage) error {

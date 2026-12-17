@@ -13,8 +13,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
-	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/batchrun"
 )
 
 type Edit struct {
@@ -66,12 +68,7 @@ type BatchResult struct {
 }
 
 func (result BatchResult) Failed() bool {
-	for _, job := range result.Jobs {
-		if job.Error != "" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(result.Jobs, func(job JobResult) bool { return job.Error != "" })
 }
 
 type Engine struct {
@@ -110,33 +107,20 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if err := verifyWorker(ctx, worker); err != nil {
 		return BatchResult{}, err
 	}
-	count := batch.Workers
-	if count == 0 {
-		count = 2
+	workers := batch.Workers
+	if workers == 0 {
+		workers = 2
 	}
-	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
-	queue := make(chan int, len(batch.Jobs))
-	for index := range batch.Jobs {
-		queue <- index
-	}
-	close(queue)
-
-	var pending sync.WaitGroup
-	for range min(count, len(batch.Jobs), cap(e.slots)) {
-		pending.Go(func() {
-			for index := range queue {
-				job := batch.Jobs[index]
-				out, err := e.runJob(ctx, worker, job)
-				if err != nil {
-					out.Error = err.Error()
-				}
-				out.Input = job.Input
-				result.Jobs[index] = out
-			}
-		})
-	}
-	pending.Wait()
-	return result, nil
+	jobs := batchrun.Run(ctx, e.slots, workers, batch.Jobs, func(ctx context.Context, job Job) (JobResult, error) {
+		return runJob(ctx, worker, job)
+	}, func(_ int, job Job, out JobResult, err error) JobResult {
+		if err != nil {
+			out.Error = err.Error()
+		}
+		out.Input = job.Input
+		return out
+	})
+	return BatchResult{Jobs: jobs}, nil
 }
 
 func verifyWorker(ctx context.Context, path string) error {
@@ -189,16 +173,7 @@ func checkDestinations(jobs []Job) error {
 	return nil
 }
 
-func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result JobResult, err error) {
-	select {
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
+func runJob(ctx context.Context, worker string, job Job) (result JobResult, err error) {
 	if err := validateJob(job); err != nil {
 		return result, err
 	}
@@ -273,13 +248,14 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		if err := closedProject(project); err != nil {
 			return result, err
 		}
-		if err := publish(project, job.OutputProject); err != nil {
+		if err := publishWorkerOutput(ctx, project, job.OutputProject); err != nil {
 			return result, err
 		}
+		// Record the visible project even if the later WAV publication fails.
 		result.SavedProject = job.OutputProject
 	}
 	if job.OutputWAV != "" {
-		if err := publish(wav, job.OutputWAV); err != nil {
+		if err := publishWorkerOutput(ctx, wav, job.OutputWAV); err != nil {
 			return result, err
 		}
 		result.ExportedWAV = job.OutputWAV
@@ -352,7 +328,7 @@ func closedProject(path string) error {
 	return nil
 }
 
-func publish(staged, destination string) error {
+func publishWorkerOutput(ctx context.Context, staged, destination string) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
@@ -360,7 +336,7 @@ func publish(staged, destination string) error {
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("Audacity did not finish writing its output")
 	}
-	if err := os.Link(staged, destination); err != nil {
+	if err := batchrun.PublishNewFile(ctx, staged, destination); err != nil {
 		return fmt.Errorf("publish %q without overwriting: %w", destination, err)
 	}
 	return nil
