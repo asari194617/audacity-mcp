@@ -67,6 +67,8 @@ Failures are reported per job. The CLI exits with status 1 if any job fails.
 Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
+See [headless limits and timeouts](docs/headless-projects.md#headless-limits-and-timeouts)
+for request sizes and job deadlines.
 
 Use the project worker below for saved Audacity projects. Third-party plugin
 hosting and interactive dialogs use the desktop workflow.

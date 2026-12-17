@@ -117,7 +117,7 @@ func TestWorkersOverlap(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	engine := &Engine{slots: make(chan struct{}, 2), run: func(ctx context.Context, job Job) (JobResult, error) {
+	engine := &Engine{slots: make(chan struct{}, 2), jobTimeout: time.Minute, run: func(ctx context.Context, job Job) (JobResult, error) {
 		started <- struct{}{}
 		select {
 		case <-release:

@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -23,6 +24,13 @@ func (w wave) frames() int64   { return w.dataSize / int64(w.frameBytes()) }
 var le = binary.LittleEndian
 
 func readWave(file io.ReadSeeker, fileSize int64) (wave, error) {
+	return readWaveContext(context.Background(), file, fileSize)
+}
+
+func readWaveContext(ctx context.Context, file io.ReadSeeker, fileSize int64) (wave, error) {
+	if err := ctx.Err(); err != nil {
+		return wave{}, err
+	}
 	var root [12]byte
 	if _, err := io.ReadFull(file, root[:]); err != nil {
 		return wave{}, err
@@ -38,6 +46,9 @@ func readWave(file io.ReadSeeker, fileSize int64) (wave, error) {
 	haveFormat := false
 	var chunk [8]byte
 	for offset := int64(12); offset < end; {
+		if err := ctx.Err(); err != nil {
+			return wave{}, err
+		}
 		if end-offset < 8 {
 			return wave{}, errors.New("truncated WAVE chunk header")
 		}
@@ -69,6 +80,9 @@ func readWave(file io.ReadSeeker, fileSize int64) (wave, error) {
 			w.dataOffset, w.dataSize = start, size
 		}
 		offset = next
+	}
+	if err := ctx.Err(); err != nil {
+		return wave{}, err
 	}
 	if !haveFormat || w.dataOffset == 0 || w.dataSize == 0 {
 		return wave{}, errors.New("WAVE file has no usable audio data")

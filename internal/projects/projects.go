@@ -2,19 +2,19 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/headless"
 )
 
 type Edit struct {
@@ -75,12 +75,21 @@ func (result BatchResult) Failed() bool {
 }
 
 type Engine struct {
-	worker string
-	slots  chan struct{}
+	worker       string
+	slots        chan struct{}
+	jobTimeout   time.Duration
+	probeTimeout time.Duration
 }
 
 func NewEngine(worker string) *Engine {
-	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
+	return NewEngineWithJobTimeout(worker, headless.DefaultJobTimeout)
+}
+
+func NewEngineWithJobTimeout(worker string, timeout time.Duration) *Engine {
+	return &Engine{
+		worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0))),
+		jobTimeout: timeout, probeTimeout: workerProbeTimeout,
+	}
 }
 
 func DefaultWorker() string {
@@ -107,13 +116,14 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if err != nil {
 		return BatchResult{}, err
 	}
-	if err := verifyWorker(ctx, worker); err != nil {
+	if err := e.probeWorker(ctx, worker); err != nil {
 		return BatchResult{}, err
 	}
 	count := batch.Workers
 	if count == 0 {
 		count = 2
 	}
+	responseBytes := min(maxWorkerResponseBytes, batchResponseBytes/len(batch.Jobs))
 	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
 	queue := make(chan int, len(batch.Jobs))
 	for index := range batch.Jobs {
@@ -126,7 +136,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 		pending.Go(func() {
 			for index := range queue {
 				job := batch.Jobs[index]
-				out, err := e.runJob(ctx, worker, job)
+				out, err := e.runJob(ctx, worker, job, responseBytes)
 				if err != nil {
 					out.Error = err.Error()
 				}
@@ -137,22 +147,6 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	}
 	pending.Wait()
 	return result, nil
-}
-
-func verifyWorker(ctx context.Context, path string) error {
-	if path == "" {
-		return errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker")
-	}
-	var stdout, stderr cappedBuffer
-	command := exec.CommandContext(ctx, path, "--protocol-version")
-	command.Stdout, command.Stderr = &stdout, &stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr))
-	}
-	if strings.TrimSpace(stdout.String()) != "1" {
-		return errors.New("Audacity project worker protocol mismatch; expected version 1")
-	}
-	return nil
 }
 
 func checkDestinations(jobs []Job) error {
@@ -189,13 +183,14 @@ func checkDestinations(jobs []Job) error {
 	return nil
 }
 
-func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result JobResult, err error) {
-	select {
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
+func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseBytes int) (result JobResult, err error) {
+	release, err := e.acquire(ctx)
+	if err != nil {
+		return result, err
 	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, e.jobTimeout)
+	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -245,19 +240,25 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 	if err != nil {
 		return result, err
 	}
+	if len(data) > headless.RequestBytes {
+		return result, errors.New("Audacity worker request exceeds 1 MiB")
+	}
 	if err := os.WriteFile(requestPath, data, 0600); err != nil {
 		return result, err
 	}
 	var logs cappedBuffer
-	cmd := exec.CommandContext(ctx, worker, requestPath, responsePath)
+	cmd := newWorkerCommand(ctx, worker, requestPath, responsePath)
 	cmd.Dir = scratch
-	cmd.Stdout, cmd.Stderr = io.Discard, &logs
+	cmd.Stderr = &logs
 	if err := cmd.Run(); err != nil {
 		return result, workerFailure(ctx, err, &logs)
 	}
-	response, err := os.ReadFile(responsePath)
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	response, err := readWorkerResponse(responsePath, responseBytes)
 	if err != nil {
-		return result, fmt.Errorf("read Audacity worker response: %w", err)
+		return result, err
 	}
 	if err := json.Unmarshal(response, &result); err != nil {
 		return result, fmt.Errorf("decode Audacity worker response: %w", err)
@@ -273,13 +274,13 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		if err := closedProject(project); err != nil {
 			return result, err
 		}
-		if err := publish(project, job.OutputProject); err != nil {
+		if err := publish(ctx, project, job.OutputProject); err != nil {
 			return result, err
 		}
 		result.SavedProject = job.OutputProject
 	}
 	if job.OutputWAV != "" {
-		if err := publish(wav, job.OutputWAV); err != nil {
+		if err := publish(ctx, wav, job.OutputWAV); err != nil {
 			return result, err
 		}
 		result.ExportedWAV = job.OutputWAV
@@ -352,7 +353,7 @@ func closedProject(path string) error {
 	return nil
 }
 
-func publish(staged, destination string) error {
+func publish(ctx context.Context, staged, destination string) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
@@ -360,28 +361,11 @@ func publish(staged, destination string) error {
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("Audacity did not finish writing its output")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := os.Link(staged, destination); err != nil {
 		return fmt.Errorf("publish %q without overwriting: %w", destination, err)
 	}
 	return nil
-}
-
-type cappedBuffer struct{ bytes.Buffer }
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	remaining := 8192 - b.Len()
-	if remaining > 0 {
-		_, _ = b.Buffer.Write(p[:min(len(p), remaining)])
-	}
-	return len(p), nil
-}
-
-func workerFailure(ctx context.Context, err error, stderr *cappedBuffer) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if message := strings.TrimSpace(stderr.String()); message != "" {
-		return fmt.Errorf("%w: %s", err, message)
-	}
-	return err
 }

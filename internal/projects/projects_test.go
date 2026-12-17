@@ -85,12 +85,34 @@ func TestWorkerProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	switch base {
+	case "timeout.aup4":
+		if err := os.WriteFile(request.Input+".started", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Second)
+	case "oversized.aup4":
+		if err := os.WriteFile(args[1], nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(args[1], maxWorkerResponseBytes+1); err != nil {
+			t.Fatal(err)
+		}
+		os.Exit(0)
+	case "noisy.aup4":
+		fmt.Fprintln(os.Stderr, strings.Repeat("x", maxWorkerLogBytes*4))
+		os.Exit(1)
+	}
 	if strings.HasPrefix(base, "race") {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(request.Input), "raced.wav"), []byte("other writer"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(args[1], []byte("{\"sample_rate\":48000,\"tracks\":[]}"), 0600); err != nil {
+	response := `{"sample_rate":48000,"tracks":[]}`
+	if base == "bounded.aup4" {
+		response += strings.Repeat(" ", (128<<10)+1-len(response))
+	}
+	if err := os.WriteFile(args[1], []byte(response), 0600); err != nil {
 		t.Fatal(err)
 	}
 	os.Exit(0)

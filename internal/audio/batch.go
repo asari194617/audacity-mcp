@@ -12,6 +12,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/asari194617/audacity-mcp/internal/headless"
 )
 
 type Job struct {
@@ -50,12 +53,17 @@ func (result BatchResult) Failed() bool {
 }
 
 type Engine struct {
-	slots chan struct{}
-	run   func(context.Context, Job) (JobResult, error)
+	slots      chan struct{}
+	jobTimeout time.Duration
+	run        func(context.Context, Job) (JobResult, error)
 }
 
 func NewEngine() *Engine {
-	return &Engine{slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0))), run: processFile}
+	return NewEngineWithJobTimeout(headless.DefaultJobTimeout)
+}
+
+func NewEngineWithJobTimeout(timeout time.Duration) *Engine {
+	return &Engine{slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0))), jobTimeout: timeout, run: processFile}
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
@@ -105,7 +113,9 @@ func (e *Engine) runWithSlot(ctx context.Context, job Job) (JobResult, error) {
 		if err := ctx.Err(); err != nil {
 			return JobResult{}, err
 		}
-		return e.run(ctx, job)
+		jobCtx, cancel := context.WithTimeout(ctx, e.jobTimeout)
+		defer cancel()
+		return e.run(jobCtx, job)
 	}
 }
 
@@ -149,7 +159,7 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 		return JobResult{}, err
 	}
 	defer in.Close()
-	w, err := readWave(in, info.Size())
+	w, err := readWaveContext(ctx, in, info.Size())
 	if err != nil {
 		return JobResult{}, err
 	}
@@ -167,6 +177,9 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 		}
 	}()
 	for _, effect := range job.Effects {
+		if err := ctx.Err(); err != nil {
+			return JobResult{}, err
+		}
 		step, err := makeStage(effect, w, frames)
 		if err != nil {
 			return JobResult{}, fmt.Errorf("%s: %w", effect.Type, err)
@@ -207,6 +220,9 @@ func frameRange(w wave, job Job) (int64, int64, error) {
 }
 
 func publishWAV(ctx context.Context, path string, build func(io.Writer) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".audacity-mcp-*.wav")
 	if err != nil {
 		return err

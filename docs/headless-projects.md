@@ -61,6 +61,39 @@ Audacity PCM exporter produces a 16-bit WAV at the project rate. The default
 is two processes per batch, with a shared process-wide limit of eight or the
 available Go CPU parallelism, whichever is smaller.
 
+## Headless limits and timeouts
+
+CLI manifests and MCP headless tool arguments are limited to 1 MiB. The MCP
+stdio transport also limits each incoming JSON-RPC message to 1 MiB plus
+64 KiB for its envelope. Split larger manifests into smaller requests.
+
+Project worker protocol probes share the same worker slots as project jobs.
+A probe has five seconds to acquire a slot and get a version response. If
+all slots stay busy, the new batch returns a timeout before it starts any
+jobs. Retry once a slot is available. The worker request is limited to
+1 MiB, and retained diagnostics are capped at 8 KiB per captured stream.
+
+Each active WAV or project job has a 30-minute deadline starting when its
+processing slot is acquired. The deadline covers WAV scanning and rendering
+or project snapshot, editing, saving and export. The service stops a timed-out
+project worker, then cleans up its staged files before releasing its slot.
+WAV cancellation is checked between chunks and rendering blocks, and cleanup
+runs after any in-progress file operation returns. Both engines check for
+cancellation before publishing. A project job reports any file it published
+before a later output failed or was cancelled.
+
+For longer jobs, set `AUDACITY_HEADLESS_JOB_TIMEOUT` in the environment of
+the CLI or MCP server before starting it. For example,
+`AUDACITY_HEADLESS_JOB_TIMEOUT=2h` allows two hours per active job. Positive
+Go durations up to `24h` are accepted. Clients can set a shorter deadline
+or cancel the request.
+
+Each project job's worker response is limited to the smaller of 256 KiB
+and its equal share of 4 MiB across the batch. An oversized description
+appears as a job error, and that job publishes no outputs. Retrying in a
+smaller batch can give the project a larger share, up to 256 KiB. A description
+that exceeds the single-job limit requires a less complex project.
+
 ## File handling and scope
 
 SQLite reads the source into a private snapshot, including committed WAL pages.

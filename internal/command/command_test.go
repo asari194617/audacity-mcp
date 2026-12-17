@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-mcp/internal/headless"
 )
 
 func TestHeadlessCLI(t *testing.T) {
@@ -60,5 +61,15 @@ func TestInvokeOptionEqualsSyntax(t *testing.T) {
 	}
 	if _, _, err := invokeFlags([]string{"--expect-window=One", "--expect-window=Two"}); err == nil {
 		t.Fatal("accepted a duplicate window guard")
+	}
+}
+
+func TestManifestSizeLimit(t *testing.T) {
+	manifest := "{}" + strings.Repeat(" ", headless.RequestBytes-2)
+	if _, err := readManifest[audio.Batch](strings.NewReader(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readManifest[audio.Batch](strings.NewReader(manifest + " ")); err == nil || !strings.Contains(err.Error(), "manifest exceeds 1 MiB") {
+		t.Fatalf("oversized manifest returned %v", err)
 	}
 }

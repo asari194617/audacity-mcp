@@ -375,7 +375,12 @@ int main(int argc, char** argv)
         if (!input.open(QIODevice::ReadOnly)) {
             throw std::runtime_error("cannot read worker request");
         }
-        const auto data = QJsonDocument::fromJson(input.read(1024 * 1024 + 1));
+        constexpr auto maxRequestBytes = 1024 * 1024;
+        const auto request = input.read(maxRequestBytes + 1);
+        if (request.size() > maxRequestBytes) {
+            throw std::runtime_error("Audacity worker request exceeds 1 MiB");
+        }
+        const auto data = QJsonDocument::fromJson(request);
         if (!data.isObject() || input.bytesAvailable() != 0) {
             throw std::runtime_error("invalid worker request");
         }
@@ -391,6 +396,9 @@ int main(int argc, char** argv)
         }
         const RealtimeEffectState::EffectFactory::Scope effectFactory{builtinEffectFactory};
         const auto result = QJsonDocument(run(data.object())).toJson(QJsonDocument::Compact);
+        if (result.size() > 256 * 1024) {
+            throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
+        }
         QSaveFile output(QString::fromUtf8(argv[2]));
         if (!output.open(QIODevice::WriteOnly) || output.write(result) != result.size() || !output.commit()) {
             throw std::runtime_error("cannot write worker response");

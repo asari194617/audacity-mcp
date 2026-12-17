@@ -14,6 +14,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
+	"github.com/asari194617/audacity-mcp/internal/headless"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 )
 
@@ -165,12 +166,11 @@ func invokeFlags(args []string) ([]string, *string, error) {
 
 func readManifest[T any](reader io.Reader) (T, error) {
 	var batch T
-	const limit = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	data, err := io.ReadAll(io.LimitReader(reader, headless.RequestBytes+1))
 	if err != nil {
 		return batch, err
 	}
-	if len(data) > limit {
+	if len(data) > headless.RequestBytes {
 		return batch, errors.New("manifest exceeds 1 MiB")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
