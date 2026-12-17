@@ -76,10 +76,15 @@ claims one destination after another output has already been published, the
 result reports the path that was published and the later error. Each job
 reports its own result in manifest order.
 
-Saving and export currently require projects without track or master realtime
-effects. The worker uses Audacity 4's supported audio and project format.
-Interactive dialogs and third-party plugin hosting remain part of the desktop
-workflow. The worktree build is a development distribution of the worker.
+WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
+and Reverb using the project's saved track and master effect chains. Export
+honors bypass and fails if an active effect on an exported track or the master
+cannot be loaded. Saving a new `.aup4` requires every effect to be available so
+the copy retains its settings, including bypassed effects. Third-party plugins
+such as VST3 and Audio Units require the desktop workflow.
+
+The worker uses Audacity 4's supported audio and project format. The worktree
+build is a development distribution of the worker.
 Redistribution of Audacity and Qt libraries uses their respective licenses.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)
