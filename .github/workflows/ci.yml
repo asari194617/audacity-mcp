@@ -50,11 +50,134 @@ jobs:
           done
           exit "$status"
 
+  portable:
+    name: Portable macOS runtime (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+            build_jobs: 3
+          - arch: x86_64
+            runner: macos-26-intel
+            build_jobs: 4
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CMAKE_VERSION: '4.3.4'
+      NINJA_VERSION: '1.13.2'
+      AQT_VERSION: '3.3.0'
+      QT_VERSION: '6.10.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Check out the pinned Audacity project engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: audacity/audacity
+          ref: '7472497768314bcd4c641ef6dc91e366d92b2fcc'
+          submodules: recursive
+          path: .audacity-source
+          persist-credentials: false
+      - name: Identify native runtime inputs
+        id: runtime-inputs
+        run: |
+          set -eo pipefail
+          fingerprint="$(
+            { xcodebuild -version; sw_vers -buildVersion; git -C .audacity-source rev-parse HEAD; } |
+              shasum -a 256 | awk '{ print $1 }'
+          )"
+          printf 'toolchain=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Cache the signed native payload and Qt source
+        id: runtime-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/audacity-runtime
+          key: >-
+            ${{ format('portable-runtime-v1-{0}-{1}-{2}-{3}-{4}-{5}-{6}',
+              matrix.arch, steps.runtime-inputs.outputs.toolchain, env.QT_VERSION,
+              env.CMAKE_VERSION, env.NINJA_VERSION, env.AQT_VERSION,
+              hashFiles('native/project-worker/**', 'scripts/build-project-worker.sh',
+              'scripts/package-macos-runtime.sh', 'scripts/package-project-runtime.py', 'scripts/native-worker-inventory.py',
+              'scripts/fetch-qt-source.sh', 'LICENSES/NativeRuntime.txt', 'LICENSES/Audacity.txt')) }}
+      - name: Install Audacity build tools and Qt
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audacity-tools"
+          "$RUNNER_TEMP/audacity-tools/bin/pip" install "cmake==$CMAKE_VERSION" "ninja==$NINJA_VERSION" "aqtinstall==$AQT_VERSION"
+          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 \
+            --outputdir "$RUNNER_TEMP/audacity-qt" \
+            -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
+          printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
+      - name: Build and package the headless Audacity project engine
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        env:
+          AUDACITY_BUILD_JOBS: ${{ matrix.build_jobs }}
+        run: |
+          qt="$RUNNER_TEMP/audacity-qt/$QT_VERSION/macos"
+          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" "$qt"
+          scripts/package-macos-runtime.sh "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
+            "$qt" "$RUNNER_TEMP/audacity-runtime/qt-source" "$RUNNER_TEMP/audacity-runtime"
+          evidence="$RUNNER_TEMP/audacity-runtime/dependencies"
+          python3 scripts/native-worker-inventory.py .audacity-source "$RUNNER_TEMP/audacity-build" \
+            "$qt" "$evidence/native-worker-inventory.json"
+          cp "$qt"/sbom/*.spdx.json "$evidence/"
+          mv "$RUNNER_TEMP/audacity-build" "$RUNNER_TEMP/audacity-build-hidden"
+          mv "$RUNNER_TEMP/audacity-qt" "$RUNNER_TEMP/audacity-qt-hidden"
+      - name: Embed and sign the native runtime
+        run: scripts/build-macos-portable.sh --runtime "$RUNNER_TEMP/audacity-runtime" dist/audacity-desktop-mcp
+      - name: Test the executable alone through CLI and MCP
+        run: |
+          contract_runtime="$RUNNER_TEMP/project-worker-contract"
+          mkdir "$contract_runtime"
+          tar -xzf "$RUNNER_TEMP/audacity-runtime/runtime.tar.gz" -C "$contract_runtime"
+          python3 scripts/test-project-engine.py \
+            --contract-worker "$contract_runtime/audacity-project-worker" \
+            --cli dist/audacity-desktop-mcp \
+            --legacy testdata/projects/tone.aup3 \
+            --modern .audacity-source/src/trackedit/tests/data/testClipboard.aup4
+      - name: Upload the tested launcher slice
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-slice-${{ matrix.arch }}
+          path: dist/audacity-desktop-mcp
+          if-no-files-found: error
+      - name: Upload native worker dependency evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-worker-dependencies-${{ matrix.arch }}
+          path: ${{ runner.temp }}/audacity-runtime/dependencies/
+          if-no-files-found: error
+      - name: Archive the exact Audacity and Qt sources
+        if: matrix.arch == 'arm64'
+        run: scripts/package-native-source.sh .audacity-source "$RUNNER_TEMP/audacity-runtime/qt-source" dist/native-source
+      - name: Upload native corresponding source
+        if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audacity-mcp-native-source
+          path: dist/native-source/
+          if-no-files-found: error
+          compression-level: 0
+
   quality:
     name: Quality
+    needs: portable
+    if: ${{ always() }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
+      - name: Require both portable runtime tests
+        if: needs.portable.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -117,8 +240,17 @@ jobs:
               }
             }
           ' coverage.out
-      - name: Build macOS universal binary
-        run: scripts/build-macos.sh
+      - name: Download the tested macOS slices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: macos-slice-*
+          path: dist/slices
+      - name: Assemble and sign the universal macOS binary
+        run: |
+          scripts/build-macos.sh --assemble dist/slices/macos-slice-arm64/audacity-desktop-mcp \
+            dist/slices/macos-slice-x86_64/audacity-desktop-mcp
+          printf '{"jobs":[{"input":"testdata/projects/tone.aup3"}]}' |
+            dist/audacity-desktop-mcp projects -
       - name: Compare CLI and MCP WAV processing and failures
         run: python3 scripts/test-cli-mcp.py --cli dist/audacity-desktop-mcp
       - name: Exercise the agent workflow over MCP stdio
@@ -213,39 +345,6 @@ jobs:
           if [[ -f "$out" ]]; then cat "$out"; fi
           echo "::error::Audacity desktop E2E did not finish in the Terminal session."
           exit 1
-
-      - name: Install Audacity build tools and Qt
-        run: |
-          python3 -m venv "$RUNNER_TEMP/audacity-tools"
-          "$RUNNER_TEMP/audacity-tools/bin/pip" install cmake==4.3.4 ninja==1.13.2 aqtinstall==3.3.0
-          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop 6.10.1 clang_64 \
-            --outputdir "$RUNNER_TEMP/audacity-qt" \
-            -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
-          printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
-      - name: Build the headless Audacity project engine
-        env:
-          AUDACITY_BUILD_JOBS: '3'
-        run: |
-          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" \
-            "$RUNNER_TEMP/audacity-qt/6.10.1/macos"
-      - name: Inventory the native worker dependencies
-        run: |
-          python3 scripts/native-worker-inventory.py .audacity-source "$RUNNER_TEMP/audacity-build" \
-            "$RUNNER_TEMP/audacity-qt/6.10.1/macos" dist/native-worker-dependencies/native-worker-inventory.json
-          cp "$RUNNER_TEMP"/audacity-qt/6.10.1/macos/sbom/*.spdx.json dist/native-worker-dependencies/
-      - name: Upload native worker dependency evidence
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-worker-dependencies
-          path: dist/native-worker-dependencies/
-          if-no-files-found: error
-      - name: Exercise the real Audacity engine through CLI and MCP
-        run: |
-          python3 scripts/test-project-engine.py \
-            --worker "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
-            --cli "$PWD/dist/audacity-desktop-mcp" \
-            --legacy testdata/projects/tone.aup3 \
-            --modern .audacity-source/src/trackedit/tests/data/testClipboard.aup4
 
   attest:
     name: Attest macOS release files

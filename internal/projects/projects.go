@@ -135,10 +135,12 @@ type Options struct {
 	Scope      *filescope.Policy
 	DebugDir   string
 	JobTimeout time.Duration
+	Runtime    *WorkerRuntime
 }
 
 type Engine struct {
 	worker       string
+	runtime      *WorkerRuntime
 	slots        chan struct{}
 	policy       *filescope.Policy
 	debugDir     string
@@ -169,7 +171,7 @@ func NewEngineWithOptions(worker string, options Options) *Engine {
 	}
 	return &Engine{
 		worker: worker, slots: make(chan struct{}, min(MaxWorkers, runtime.GOMAXPROCS(0))),
-		policy: options.Scope, debugDir: options.DebugDir, jobTimeout: timeout, probeTimeout: workerProbeTimeout,
+		runtime: options.Runtime, policy: options.Scope, debugDir: options.DebugDir, jobTimeout: timeout, probeTimeout: workerProbeTimeout,
 	}
 }
 
@@ -228,10 +230,14 @@ func (e *Engine) readyWorker(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if e.worker == "" {
+	worker, err := e.workerPath()
+	if err != nil {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, diagnostic.Wrap("Cannot prepare the bundled Audacity project worker.", err))
+	}
+	if worker == "" {
 		return "", jobs.WithCode(jobs.WorkerUnavailable, errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker"))
 	}
-	path, err := filepath.Abs(e.worker)
+	path, err := filepath.Abs(worker)
 	if err != nil {
 		return "", jobs.WithCode(jobs.WorkerUnavailable, diagnostic.FileError("resolve project worker path", err))
 	}

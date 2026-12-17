@@ -30,6 +30,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
+  project-licenses                    Print embedded project runtime notices
   serve [OPTIONS]                      Run a local MCP server over stdio
     --enable-file-output               Expose headless WAV and project processing
     --enable-desktop-writes            Expose desktop menu dispatch
@@ -103,6 +104,14 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return inputError(diagnostics, "effects takes no arguments")
 		}
 		value = audio.Effects()
+	case "project-licenses":
+		if len(args) != 1 {
+			return inputError(diagnostics, "project-licenses takes no arguments")
+		}
+		if err := projects.WriteRuntimeNotices(out); err != nil {
+			return executionError(diagnostics, err)
+		}
+		return 0
 	case "batch", "projects":
 		if len(args) > 2 {
 			return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")

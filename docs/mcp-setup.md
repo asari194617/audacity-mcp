@@ -1,11 +1,9 @@
 # Configure the local MCP server
 
 Use the absolute path to `audacity-desktop-mcp` as the stdio command. For
-project inspection or processing, build the
-[Audacity 4.0.2 worker](headless-projects.md) and keep its build directory
-and libraries in place. The server uses `AUDACITY_PROJECT_WORKER` from the
-environment of the process launched by the MCP client. With that variable
-unset, the server looks for `audacity-project-worker` beside its own executable.
+project inspection or processing, use the portable executable with its bundled
+[Audacity 4.0.2 worker](headless-projects.md). Set `AUDACITY_PROJECT_WORKER` in
+the MCP environment when using a separate development worker.
 
 ## Codex configuration
 
@@ -20,9 +18,7 @@ set the worker environment and omit `--enable-file-output`. A WAV-only
 registration can omit the worker environment.
 
 ```sh
-codex mcp add audacity-files \
-  --env AUDACITY_PROJECT_WORKER=/absolute/path/audacity-build/project-worker/audacity-project-worker \
-  -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
+codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
 ```
 
 For a desktop session that dispatches menu commands, enable desktop writes.
@@ -55,10 +51,7 @@ which directories and kinds of access to allow.
         "--enable-desktop-writes",
         "--read-root", "/absolute/path/audio",
         "--output-root", "/absolute/path/audio/output"
-      ],
-      "env": {
-        "AUDACITY_PROJECT_WORKER": "/absolute/path/audacity-build/project-worker/audacity-project-worker"
-      }
+      ]
     }
   }
 }

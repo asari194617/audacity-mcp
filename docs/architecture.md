@@ -34,7 +34,10 @@ Unicode equivalents. [Apple File System FAQ](https://developer.apple.com/library
 WAV batches use this in-process path. Project jobs use the separate
 [console worker](headless-projects.md). Audacity's project, wave-track and PCM
 export classes run in that worker under QCoreApplication. The Go coordinator
-only schedules I/O, validates requests, and publishes completed files.
+schedules I/O, validates requests, and publishes completed files. Portable
+macOS builds embed an archive of the signed worker, its relocated dylibs and
+Qt frameworks. The launcher extracts it to a private directory on the first
+project request, shares it across workers, and removes it at shutdown.
 
 ## MCP batch progress and cancellation
 

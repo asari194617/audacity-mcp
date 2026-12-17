@@ -1,33 +1,42 @@
 # Headless Audacity projects
 
-Build the worker from Audacity 4.0.2 at commit
-`7472497768314bcd4c641ef6dc91e366d92b2fcc`. The worker is a separate executable
-because its Audacity and Qt libraries carry process-wide state. This also keeps
-the WAV-only path independent of the project engine.
+The portable macOS executable includes the Audacity 4.0.2 worker and Qt 6.10.1.
+Run `audacity-desktop-mcp projects manifest.json` or register the executable for
+local MCP. Project jobs run in separate processes and share a private,
+per-launcher copy of the native runtime. The launcher extracts it on the first
+project request or capability probe and removes it when the CLI command or MCP server exits.
+
+```sh
+codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
+```
 
 ## Build on macOS
 
-Use Git, CMake, Ninja, Xcode command line tools, and the official Qt 6.10.1
-development distribution with Qt5Compat, NetworkAuth, ShaderTools, WebSockets,
-Graphs and Quick3D. Audacity's build resolves its remaining dependencies.
+Use Go, Git, CMake, Ninja, Python 3.9 or newer, and Xcode command line tools.
+Install the official Qt 6.10.1 development distribution with Qt5Compat,
+NetworkAuth, ShaderTools, WebSockets, Graphs and Quick3D. The Audacity build
+resolves its remaining dependencies.
 
 ```sh
 git clone --branch Audacity-4.0.2 --depth 1 https://github.com/audacity/audacity.git audacity-upstream
-git -C audacity-upstream submodule update --init --depth 1
-scripts/build-project-worker.sh audacity-upstream audacity-build /absolute/path/to/Qt/6.10.1/macos
-export AUDACITY_PROJECT_WORKER="$PWD/audacity-build/project-worker/audacity-project-worker"
-go build -o dist/audacity-desktop-mcp ./cmd/audacity-desktop-mcp
+git -C audacity-upstream submodule update --init --recursive --depth 1
+qt=/absolute/path/to/Qt/6.10.1/macos
+scripts/build-project-worker.sh audacity-upstream audacity-build "$qt"
+scripts/build-macos-portable.sh audacity-build/project-worker/audacity-project-worker \
+  "$qt" dist/qt-source dist/audacity-desktop-mcp
 ```
 
-Keep the build directory and Qt libraries in place. The Go launcher looks next
-to its executable for `audacity-project-worker` when the environment variable
-is unset. For Codex, attach the environment variable to its local MCP entry.
+This builds one executable for the host's architecture. GitHub Actions builds
+and tests both architectures on native runners, then combines the tested
+launchers into one universal binary. It also publishes the corresponding Go,
+Audacity and Qt source archives. Use `project-licenses` to display the embedded
+notices.
 
-```sh
-codex mcp add audacity-projects \
-  --env AUDACITY_PROJECT_WORKER="$AUDACITY_PROJECT_WORKER" \
-  -- "$PWD/dist/audacity-desktop-mcp" serve --enable-file-output
-```
+A plain `go build ./cmd/audacity-desktop-mcp` makes a development launcher.
+Set `AUDACITY_PROJECT_WORKER` to the worker path to use a separately built
+worker and its libraries with either launcher. The plain build also looks
+for `audacity-project-worker` beside the launcher when the variable is unset.
+Keep the build directory and Qt libraries in place when using this override.
 
 ## Manifest
 
@@ -150,8 +159,7 @@ describes the inspected project or the project after edits and precedes checks o
 user-supplied output paths. Older protocol-1 workers can omit eligibility and
 clip interval fields. See the [worker protocol](project-worker-protocol.md).
 
-The worker uses Audacity 4's supported audio and project format. The worktree
-build is a development distribution of the worker.
+The worker uses Audacity 4's supported audio and project format. The portable build includes the worker and its shared libraries.
 Redistribution of Audacity and Qt libraries uses their respective licenses.
 
 ## Local worker diagnostics

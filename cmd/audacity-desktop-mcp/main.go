@@ -38,18 +38,19 @@ func run() int {
 			}
 		}
 	}
-	worker := projects.DefaultWorker()
+	projectRuntime := projects.NewWorkerRuntime()
+	defer projectRuntime.Close()
 	debugDir := os.Getenv("AUDACITY_PROJECT_DEBUG_DIR")
-	projectOptions := projects.Options{JobTimeout: timeout, DebugDir: debugDir}
+	projectOptions := projects.Options{JobTimeout: timeout, DebugDir: debugDir, Runtime: projectRuntime}
 	app := command.App{
 		Desktop:  controller,
 		Audio:    audio.NewEngineWithOptions(audio.Options{JobTimeout: timeout}),
-		Projects: projects.NewEngineWithOptions(worker, projectOptions),
+		Projects: projects.NewEngineWithOptions("", projectOptions),
 		Serve: func(ctx context.Context, options server.Options, policy *filescope.Policy) error {
 			scopedAudio := audio.NewEngineWithOptions(audio.Options{Scope: policy, JobTimeout: timeout})
 			scopedProjectOptions := projectOptions
 			scopedProjectOptions.Scope = policy
-			scopedProjects := projects.NewEngineWithOptions(worker, scopedProjectOptions)
+			scopedProjects := projects.NewEngineWithOptions("", scopedProjectOptions)
 			return server.RunStdio(ctx, server.NewWithOptions(controller, scopedAudio, scopedProjects, options))
 		},
 	}

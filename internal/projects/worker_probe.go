@@ -37,12 +37,18 @@ func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
 		TimeoutMS:               capabilityProbeTimeout.Milliseconds(),
 	}
 	const configure = "Set AUDACITY_PROJECT_WORKER in the MCP server environment to the executable built from Audacity 4.0.2."
-	if e.worker == "" {
+	worker, err := e.workerPath()
+	if err != nil {
+		result.Reason = "worker_launch_failed"
+		result.SetupHint = "Check for a writable temporary directory for the bundled Audacity worker."
+		return result
+	}
+	if worker == "" {
 		result.Reason = "worker_missing"
 		result.SetupHint = configure
 		return result
 	}
-	path, err := filepath.Abs(e.worker)
+	path, err := filepath.Abs(worker)
 	if err == nil {
 		err = e.probeWorkerWithLimits(ctx, path, capabilityProbeTimeout, capabilityProbeWait)
 	}

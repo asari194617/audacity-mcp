@@ -60,8 +60,10 @@ scheduled triage. Update the affected Go module or the CI toolchain and rerun th
 scan. Treat scanner or database failures as incomplete checks.
 [Go vulnerability management](https://go.dev/doc/security/vuln/)
 
-CI also runs each Monday and publishes a separate `native-worker-dependencies`
-artifact from the optional worker build. The inventory identifies the local
+CI also runs each Monday and publishes `native-worker-dependencies-arm64` and
+`native-worker-dependencies-x86_64` artifacts for the bundled worker builds.
+A cached payload retains its original native build inventory. The inventory
+identifies the local
 project commit, the upstream Audacity and submodule commits, and the exact
 worker architecture and SHA-256 digest. It records Muse dependency recipes and
 locked prebuilt archives or source build receipts for packages found in the

@@ -509,23 +509,49 @@ def check_worker_contract(worker, legacy, folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--worker", type=Path, required=True)
+    parser.add_argument("--worker", type=Path, help="Use a separate development worker")
+    parser.add_argument("--contract-worker", type=Path, help="Run the direct protocol checks on an extracted worker")
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--legacy", type=Path, required=True)
     parser.add_argument("--modern", type=Path, required=True)
     args = parser.parse_args()
-    cli = str(args.cli.resolve())
-    environment = dict(
-        os.environ, AUDACITY_PROJECT_WORKER=str(args.worker.resolve()), AUDACITY_MCP_REDUCED_DETAIL="0",
-    )
     legacy, upstream_modern = args.legacy.resolve(), args.modern.resolve()
+    contract_worker = args.contract_worker or args.worker
+    with tempfile.TemporaryDirectory(prefix="audacity-distribution-test-") as distribution:
+        environment = {
+            key: value for key, value in os.environ.items()
+            if key != "AUDACITY_PROJECT_WORKER" and not key.startswith(("DYLD_", "QT_", "QML"))
+        }
+        environment["AUDACITY_MCP_REDUCED_DETAIL"] = "0"
+        cli = args.cli.resolve()
+        if args.worker:
+            environment["AUDACITY_PROJECT_WORKER"] = str(args.worker.resolve())
+        else:
+            root = Path(distribution).resolve()
+            isolated = root / "bin"
+            isolated.mkdir()
+            cli = isolated / cli.name
+            shutil.copy2(args.cli, cli)
+            temporary = root / "tmp"
+            temporary.mkdir()
+            environment.update(PATH="/usr/bin:/bin", TMPDIR=str(temporary))
+            notices = subprocess.check_output([cli, "project-licenses"], env=environment, text=True, timeout=30)
+            assert "Qt 6.10.1" in notices and "GNU GENERAL PUBLIC LICENSE" in notices
+            assert list(isolated.iterdir()) == [cli]
+        exercise(str(cli), environment, legacy, upstream_modern, contract_worker)
+        if not args.worker:
+            assert not list(temporary.glob("audacity-runtime-*")), "embedded runtime was not cleaned up"
+
+
+def exercise(cli, environment, legacy, upstream_modern, contract_worker):
     original = [digest(path) for path in (legacy, upstream_modern)]
     upstream = manifest(cli, [{"input": str(upstream_modern)}], environment)
     assert len(upstream[0]["tracks"]) >= 2, upstream
 
     with tempfile.TemporaryDirectory(prefix="audacity-engine-test-") as directory:
         folder = Path(directory).resolve()
-        check_worker_contract(str(args.worker.resolve()), legacy, folder)
+        if contract_worker:
+            check_worker_contract(str(contract_worker.resolve()), legacy, folder)
         # Audacity's upstream fixture has silent clips. Generate an audible
         # modern project with the real writer for comparisons of the mix.
         modern = folder / "audacity-4-tone.aup4"

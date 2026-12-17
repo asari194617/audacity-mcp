@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/asari194617/audacity-mcp/internal/projects"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -217,5 +220,54 @@ func TestReadManifestByteLimit(t *testing.T) {
 				t.Fatalf("readManifest returned %+v", batch)
 			}
 		})
+	}
+}
+
+func TestProjectsCLIUsesTheConfiguredWorker(t *testing.T) {
+	dir := t.TempDir()
+	worker := filepath.Join(dir, "worker")
+	const script = `#!/bin/sh
+if [ "$1" = "--protocol-version" ]; then
+	printf '1\n'
+else
+	printf '{"sample_rate":44100,"tracks":[]}\n' > "$2"
+fi
+`
+	if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, "legacy.aup3")
+	modern := filepath.Join(dir, "modern.aup4")
+	for _, input := range []string{legacy, modern} {
+		if err := os.WriteFile(input, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest, err := json.Marshal(projects.Batch{
+		Workers: 2, Jobs: []projects.Job{{Input: legacy}, {Input: modern}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := projects.NewEngine(worker)
+	app := App{Projects: engine}
+	var out, diagnostics bytes.Buffer
+	if code := app.Run(t.Context(), []string{"projects", "-"}, bytes.NewReader(manifest), &out, &diagnostics); code != 0 {
+		t.Fatalf("projects returned %d: %s", code, diagnostics.String())
+	}
+	var result projects.BatchResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Jobs) != 2 || result.Status != jobs.Succeeded {
+		t.Fatalf("unexpected project results: %+v", result)
+	}
+	for i, input := range []string{legacy, modern} {
+		if result.Jobs[i].Input != input || result.Jobs[i].SampleRate != 44100 {
+			t.Errorf("projects result %d = %+v", i, result.Jobs[i])
+		}
+	}
+	if code := app.Run(t.Context(), []string{"projects", "-"}, strings.NewReader("{} {}"), &out, &diagnostics); code != 2 {
+		t.Fatalf("projects accepted multiple JSON objects, exit %d", code)
 	}
 }
