@@ -14,20 +14,13 @@ import subprocess
 import tempfile
 import wave
 
+from e2e_support import cli_call
 from mcp_test_client import mcp_client
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
-    run = subprocess.run(
-        [cli, "projects", "-"],
-        input=json.dumps({"workers": 2, "jobs": jobs}),
-        capture_output=True,
-        text=True,
-        timeout=90,
-        env=environment,
-    )
-    reply = json.loads(run.stdout)
-    assert run.returncode == expected_exit, (run.returncode, run.stderr, reply)
+    reply = cli_call(cli, "projects", "-", stdin=json.dumps({"workers": 2, "jobs": jobs}),
+                     environment=environment, status=expected_exit)
     if expected_exit == 0:
         assert not any("error" in job for job in reply["jobs"]), reply
     return reply["jobs"]
@@ -312,6 +305,42 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     assert_silence(muted["exported_wav"], reference)
     assert muted["eligibility"]["export_wav"] == {"supported": True}, muted
     assert muted["eligibility"]["save_project"]["reason"] == "unavailable_track_realtime_effect", muted
+
+
+def check_project_failures(cli, environment, legacy, modern, reference, folder):
+    corrupt = folder / "corrupt.aup3"
+    corrupt.write_bytes(b"not a project database")
+    original = digest(legacy), digest(modern), digest(reference)
+    for entry_point in ("cli", "mcp"):
+        output = folder / f"{entry_point}-valid.wav"
+        broken_output = folder / f"{entry_point}-corrupt.wav"
+        jobs = [
+            {"input": str(corrupt), "output_wav": str(broken_output)},
+            {"input": str(legacy), "output_wav": str(output)},
+            {"input": str(modern), "output_wav": str(reference)},
+            {"input": str(legacy), "edits": [{"track": 0, "mute": True}]},
+        ]
+        if entry_point == "cli":
+            results = manifest(cli, jobs, environment, expected_exit=1)
+        else:
+            results = mcp_call(cli, environment, {"workers": 2, "jobs": jobs})
+        corrupt_job, good, overwrite, no_output = results
+        assert corrupt_job["error_code"] == "worker_failed" and not broken_output.exists(), corrupt_job
+        assert good["status"] == "succeeded" and good["published"]["wav"] == str(output) and peak(output) > 0, good
+        assert overwrite["error_code"] == "output_exists" and not overwrite["published"], overwrite
+        assert no_output["error_code"] == "invalid_job" and not no_output["published"], no_output
+
+    with mcp_client(cli, environment, "--enable-file-output", name="project-engine-invalid") as client:
+        for jobs in [
+            [{"input": str(legacy), "output_project": str(modern)}, {"input": str(modern)}],
+            [{"input": str(legacy), "output_wav": str(reference)}] * 2,
+        ]:
+            batch = {"jobs": jobs}
+            result = cli_call(cli, "projects", "-", stdin=json.dumps(batch), environment=environment, status=2)
+            assert result["error_code"] == "invalid_batch" and result["jobs"] == [], result
+            reply = client.call("audacity_process_projects", batch)
+            assert reply.get("isError") and reply["structuredContent"]["error_code"] == "invalid_batch", reply
+    assert (digest(legacy), digest(modern), digest(reference)) == original
 
 
 def check_edit_boundaries(cli, environment, source, tracks, folder):
@@ -602,6 +631,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         # input project bytes must stay identical after the workers shut down.
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
+        check_project_failures(cli, environment, legacy, modern, Path(originals[0]["exported_wav"]), folder)
         check_scoped_projects(cli, environment, legacy, folder)
         check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
@@ -609,6 +639,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_clip_intervals(cli, environment, legacy, folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
+        print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")
         print("Parallel snapshots included committed WAL changes and preserved the source database.")
         print("Realtime track and master effects rendered to WAV and survived project save and reopen.")
         print("Inspection returned bounded clip intervals and eligibility consistent with save and export.")
