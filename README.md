@@ -140,9 +140,9 @@ scripts/build-macos.sh
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
 the universal build, and real Audacity project integration tests on pull
-requests. Its run summary reports Go statement coverage. The gate is 75% of Go
-statements, and the workflow uploads the HTML
-report and raw profile. See
+requests. Merging to `main` requires at least 80% overall Go statement coverage.
+The run summary reports coverage, and the workflow uploads the HTML report and
+raw profile. See
 [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
 
