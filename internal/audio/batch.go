@@ -196,7 +196,7 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 }
 
 func render(ctx context.Context, in io.Reader, out io.Writer, w wave, frames int64, chain []stage) error {
-	if err := writeWaveHeader(out, w.channels, w.rate, frames); err != nil {
+	if err := writeWaveHeader(out, w, frames); err != nil {
 		return err
 	}
 	const blockFrames = 4096
