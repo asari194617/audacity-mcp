@@ -69,15 +69,16 @@ Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
 
-Plugin hosting and interactive dialogs use the desktop workflow.
+Third-party plugin hosting and interactive dialogs use the desktop workflow.
 
 ## Open, edit, and export Audacity projects without the GUI
 
 The `projects` command and its MCP tools use the bundled
 [Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
-a mixed PCM WAV file. Each job can rename audio tracks, set gain, pan or mute,
-and split clips. A read-only job returns the audio tracks and label count.
+a mixed PCM WAV file with supported built-in realtime effects. Each job can
+rename audio tracks, set gain, pan or mute, and split clips. A read-only job
+returns the audio tracks and label count.
 
 ```sh
 ./audacity-desktop-mcp projects manifest.json

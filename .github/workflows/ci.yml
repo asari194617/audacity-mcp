@@ -23,8 +23,10 @@ jobs:
         include:
           - arch: arm64
             runner: macos-26
+            build_jobs: 3
           - arch: x86_64
             runner: macos-26-intel
+            build_jobs: 4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -53,7 +55,7 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
       - name: Build the headless Audacity project engine
         env:
-          AUDACITY_BUILD_JOBS: '3'
+          AUDACITY_BUILD_JOBS: ${{ matrix.build_jobs }}
         run: |
           scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" \
             "$RUNNER_TEMP/audacity-qt/6.10.1/macos"

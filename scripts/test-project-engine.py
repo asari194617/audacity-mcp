@@ -81,6 +81,110 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def add_realtime_effects(source, destination, track=None, master=None):
+    """Insert effect stacks into the synthetic single-track AUP3 fixture."""
+    shutil.copyfile(source, destination)
+    with closing(sqlite3.connect(destination)) as database:
+        dictionary, doc = database.execute("SELECT dict, doc FROM project").fetchone()
+        # ProjectSerializer's legacy binary XML stores its name dictionary
+        # ahead of the document. The tone fixture uses UTF-32LE strings.
+        assert dictionary.startswith(b"\x00\x04")
+        names = {}
+        offset = 2
+        while offset < len(dictionary):
+            kind, index, length = struct.unpack_from("<BHH", dictionary, offset)
+            assert kind == 15 and index == len(names)
+            offset += 5
+            names[dictionary[offset:offset + length].decode("utf-32le")] = index
+            offset += length
+
+        def field(kind, name):
+            nonlocal dictionary
+            if name not in names:
+                encoded = name.encode("utf-32le")
+                names[name] = len(names)
+                dictionary += struct.pack("<BHH", 15, names[name], len(encoded)) + encoded
+            return struct.pack("<BH", kind, names[name])
+
+        def element(name, content):
+            return field(1, name) + content + field(2, name)
+
+        def attribute(name, value):
+            if isinstance(value, bool):
+                return field(5, name) + bytes([value])
+            encoded = value.encode("utf-32le")
+            return field(3, name) + struct.pack("<I", len(encoded)) + encoded
+
+        def effect_stack(effect_id, active, enabled, settings=()):
+            parameters = b"".join(
+                element("parameter", attribute("name", name) + attribute("value", value))
+                for name, value in settings
+            )
+            attributes = attribute("active", enabled) + attribute("id", effect_id)
+            effect = element("effect", attributes + element("parameters", parameters))
+            return element("effects", attribute("active", active) + effect)
+
+        for tag, stack in [("wavetrack", track), ("project", master)]:
+            if stack is not None:
+                closing_tag = field(2, tag)
+                assert doc.count(closing_tag) == 1, tag
+                doc = doc.replace(closing_tag, effect_stack(*stack) + closing_tag, 1)
+        database.execute("UPDATE project SET dict = ?, doc = ?", (dictionary, doc))
+        database.commit()
+
+
+def check_realtime_effects(cli, environment, legacy, reference, folder):
+    def builtin(name):
+        return f"Effect_Audacity_Audacity_{name}_Built-in Effect: {name}"
+
+    unavailable = "Effect_VST3_Synthetic_Missing_/missing.vst3"
+    gain_settings = [("Bass", "0"), ("Treble", "0"), ("Gain", "-6"), ("Link Sliders", "0")]
+    active = builtin("Bass and Treble"), True, True, gain_settings
+    saved = folder / "realtime-saved.aup4"
+    variants = [
+        ("track", active, None, 10 ** (-6 / 20)),
+        ("master", None, active, 10 ** (-6 / 20)),
+        ("both", active, active, 10 ** (-12 / 20)),
+        ("bypassed", (unavailable, False, True), (unavailable, True, False), 1),
+    ]
+    jobs = []
+    for name, track, master, _ in variants:
+        source = folder / f"realtime-{name}.aup3"
+        add_realtime_effects(legacy, source, track, master)
+        jobs.append({"input": str(source), "output_wav": str(folder / f"realtime-{name}.wav")})
+        if name == "both":
+            jobs[-1]["output_project"] = str(saved)
+
+    original = [digest(Path(job["input"])) for job in jobs]
+    reference_peak = peak(reference)
+    for result, (_, _, _, expected) in zip(manifest(cli, jobs, environment), variants):
+        assert math.isclose(peak(result["exported_wav"]) / reference_peak, expected, abs_tol=0.002), result
+    reopened = manifest(cli, [{"input": str(saved), "output_wav": str(folder / "reopened.wav")}], environment)[0]
+    assert math.isclose(peak(reopened["exported_wav"]) / reference_peak, 10 ** (-12 / 20), abs_tol=0.002), reopened
+    assert [digest(Path(job["input"])) for job in jobs] == original
+
+    default_jobs = []
+    for name in ("Compressor", "Limiter", "Reverb"):
+        source = folder / f"{name}.aup3"
+        add_realtime_effects(legacy, source, master=(builtin(name), True, True))
+        default_jobs.append({"input": str(source), "output_wav": str(folder / f"{name}.wav")})
+    for result in manifest(cli, default_jobs, environment):
+        ratio = peak(result["exported_wav"]) / reference_peak
+        assert ratio > 0 and abs(ratio - 1) > 0.01, (ratio, result)
+
+    missing = folder / "realtime-unavailable.aup3"
+    add_realtime_effects(legacy, missing, master=(unavailable, True, True))
+    missing_wav = folder / "unavailable.wav"
+    missing_save = folder / "unavailable.aup4"
+    results = mcp_call(cli, environment, {"jobs": [
+        {"input": str(missing), "output_wav": str(missing_wav)},
+        {"input": jobs[-1]["input"], "output_project": str(missing_save)},
+    ]})
+    assert "unavailable realtime effect on master" in results[0]["error"], results
+    assert "unavailable realtime effect on master" in results[1]["error"], results
+    assert not missing_wav.exists() and not missing_save.exists()
+
+
 def check_live_wal(cli, environment, legacy, reference, folder):
     source = folder / "live.aup3"
     shutil.copyfile(legacy, source)
@@ -202,8 +306,10 @@ def exercise(cli, environment, legacy, upstream_modern):
         assert [digest(path) for path in (legacy, upstream_modern)] == original
         assert digest(modern) == modern_digest
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Parallel snapshots included committed WAL changes and preserved the source database.")
+        print("Realtime track and master effects rendered to WAV and survived project save and reopen.")
 
 
 if __name__ == "__main__":
