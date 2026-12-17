@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -256,5 +257,70 @@ func TestWaveInputFormatsAndMalformedData(t *testing.T) {
 	}
 	if err := decodeSamples([]byte{0, 0, 0x80, 0x7f}, make([]float32, 1), wave{format: 3, bits: 32}); err == nil {
 		t.Fatal("infinity was accepted")
+	}
+}
+
+func TestWaveExtensiblePCM(t *testing.T) {
+	formatChunk := make([]byte, 8+40)
+	copy(formatChunk, "fmt ")
+	le.PutUint32(formatChunk[4:], 40)
+	format := formatChunk[8:]
+	le.PutUint16(format[0:], 0xfffe) // WAVE_FORMAT_EXTENSIBLE
+	le.PutUint16(format[2:], 2)      // stereo
+	le.PutUint32(format[4:], 48000)
+	le.PutUint32(format[8:], 48000*4)
+	le.PutUint16(format[12:], 4) // bytes per frame
+	le.PutUint16(format[14:], 16)
+	le.PutUint16(format[16:], 22)                                                         // extension size
+	le.PutUint16(format[18:], 16)                                                         // valid bits per sample
+	le.PutUint32(format[20:], 3)                                                          // front left and front right speakers
+	copy(format[24:], "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71") // PCM subformat GUID
+	dataChunk := []byte("data\x04\x00\x00\x00\x00\x80\x00\x40")
+
+	read := func(chunks ...[]byte) (wave, error) {
+		data := []byte("RIFF\x00\x00\x00\x00WAVE")
+		for _, chunk := range chunks {
+			data = append(data, chunk...)
+		}
+		le.PutUint32(data[4:], uint32(len(data)-8))
+		return readWave(bytes.NewReader(data), int64(len(data)))
+	}
+	w, err := read(formatChunk, dataChunk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.format != 1 || w.channels != 2 || w.rate != 48000 || w.bits != 16 || w.frames() != 1 {
+		t.Fatalf("unexpected WAVE format: %+v", w)
+	}
+
+	shortFormat := bytes.Clone(formatChunk[:8+16])
+	le.PutUint32(shortFormat[4:], 16)
+	badGUID := bytes.Clone(formatChunk)
+	badGUID[len(badGUID)-1] ^= 1
+	badAlignment := bytes.Clone(formatChunk)
+	le.PutUint16(badAlignment[8+12:], 2)
+	partialFrame := bytes.Clone(dataChunk[:8+2])
+	le.PutUint32(partialFrame[4:], 2)
+
+	for _, tc := range []struct {
+		name   string
+		chunks [][]byte
+		want   string
+	}{
+		{"short extensible format", [][]byte{shortFormat, dataChunk}, "truncated WAVE extensible format"},
+		{"invalid subformat GUID", [][]byte{badGUID, dataChunk}, "unsupported WAVE extensible format"},
+		{"invalid block alignment", [][]byte{badAlignment, dataChunk}, "invalid WAVE block alignment"},
+		{"duplicate format", [][]byte{formatChunk, formatChunk, dataChunk}, "multiple WAVE format chunks"},
+		{"duplicate data", [][]byte{formatChunk, dataChunk, dataChunk}, "multiple WAVE data chunks"},
+		{"missing data", [][]byte{formatChunk}, "no usable audio data"},
+		{"truncated chunk header", [][]byte{formatChunk, dataChunk[:4]}, "truncated WAVE chunk header"},
+		{"truncated data chunk", [][]byte{formatChunk, dataChunk[:8]}, "truncated WAVE chunk"},
+		{"incomplete frame", [][]byte{formatChunk, partialFrame}, "incomplete frame"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := read(tc.chunks...); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("readWave error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
