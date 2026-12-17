@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
@@ -47,7 +48,13 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 				t.Fatal(name, result, err)
 			}
 		}
+		checkProjectError(t, conn, "audacity_inspect_projects", ProjectInspection{
+			Inputs: []string{"example.aup3"}, Workers: 2, RecoverAutosave: true,
+		})
 		if writes {
+			checkProjectError(t, conn, "audacity_process_projects", projects.Batch{
+				Jobs: []projects.Job{{Input: "example.aup4", OutputWAV: "unused.wav"}},
+			})
 			result, err = conn.CallTool(t.Context(), &mcp.CallToolParams{Name: "audacity_process_batch", Arguments: audio.Batch{Jobs: []audio.Job{{Input: "missing.wav", Output: "never-created.wav"}}}})
 			if err != nil || result.IsError || result.StructuredContent == nil {
 				t.Fatal(result, err)
@@ -61,5 +68,17 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 			t.Fatal(err)
 		}
 		session.Close()
+	}
+}
+
+func checkProjectError(t *testing.T, conn *mcp.ClientSession, name string, args any) {
+	t.Helper()
+	result, err := conn.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil || result == nil || !result.IsError || len(result.Content) == 0 {
+		t.Fatalf("%s = %+v, %v", name, result, err)
+	}
+	message, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(message.Text, "cannot start the Audacity project worker") {
+		t.Fatalf("unexpected %s error: %+v", name, result.Content[0])
 	}
 }
