@@ -66,9 +66,11 @@ tool accepts an `inputs` array and optional `workers` and `recover_autosave`.
 Track indices are zero-based indices among audio tracks. Each edit can set a
 name, absolute gain from -60 to 36 dB, pan from -1 to 1, or mute. A split
 requires a point inside a clip. Operations execute in the listed order. The
-Audacity PCM exporter produces a 16-bit WAV at the project rate. The default
-is two processes per batch, with a shared process-wide limit of eight or the
-available Go CPU parallelism, whichever is smaller.
+Audacity PCM exporter produces a 16-bit WAV at the project rate. When no audio
+tracks are included in the mix, the exporter writes silence through the end
+of the project. The default is two processes per batch, with a shared
+process-wide limit of eight or the available Go CPU parallelism, whichever is
+smaller.
 
 ## File handling and scope
 
@@ -87,7 +89,8 @@ reports its own result in manifest order.
 
 WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
 and Reverb using the project's saved track and master effect chains. Export
-honors bypass and fails if an active effect on an exported track or the master
+honors bypass, including bypassing master effects during silence-only exports.
+Export fails if an active effect on an exported track or the master
 cannot be loaded. Saving a new `.aup4` requires every effect to be available so
 the copy retains its settings, including bypassed effects. Third-party plugins
 such as VST3 and Audio Units and interactive dialogs use the desktop workflow.
