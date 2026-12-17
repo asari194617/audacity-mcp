@@ -9,6 +9,29 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ## Install
 
+### Homebrew on macOS
+
+Add this repository as a tap and install the shared CLI and MCP executable:
+
+```sh
+brew tap asari194617/audacity-mcp https://github.com/asari194617/audacity-mcp.git
+brew install --cask asari194617/audacity-mcp/audacity-mcp
+audacity-desktop-mcp effects
+```
+
+To update both the CLI and MCP server, run:
+
+```sh
+brew update
+brew upgrade --cask asari194617/audacity-mcp/audacity-mcp
+```
+
+Restart your MCP client after upgrading so it starts the new executable.
+The Homebrew cask currently installs the
+[`v0.2.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.2.0).
+
+### Download or build from source
+
 Download `audacity-mcp-macos-universal.tar.gz` from
 [GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) and use
 the README for that release. The `v0.2.0` prerelease supports headless WAV jobs
@@ -29,16 +52,17 @@ attestations and the dependency inventory.
 
 To build from source on macOS 13 or later, install Go 1.25 or newer and the
 Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
-written to `dist/audacity-desktop-mcp`.
+written to `dist/audacity-desktop-mcp`. For a manual download or a source
+build, use the path to your executable in the examples below.
 
 ## Process WAV files without the GUI
 
 ```sh
-./audacity-desktop-mcp effects
-./audacity-desktop-mcp probe source.wav
-./audacity-desktop-mcp batch manifest.json
+audacity-desktop-mcp effects
+audacity-desktop-mcp probe source.wav
+audacity-desktop-mcp batch manifest.json
 # With an existing source.wav, a two-file parallel example:
-./audacity-desktop-mcp batch - <<'JSON'
+audacity-desktop-mcp batch - <<'JSON'
 {
   "workers": 2,
   "jobs": [
@@ -117,7 +141,7 @@ when the worker supports those details.
 
 ```sh
 export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
-./audacity-desktop-mcp projects manifest.json
+audacity-desktop-mcp projects manifest.json
 ```
 
 The worker links Audacity's own project and export code. It runs once per job
@@ -127,8 +151,9 @@ and desktop commands directly.
 
 ## Codex and other MCP clients
 
-Register the executable as a local stdio server using an absolute path.
-For WAV or project workflows that create files, enable file output.
+For the current `main` build, register the executable as a local stdio server
+using its absolute path. For WAV or project workflows that create files,
+enable file output.
 
 ```sh
 codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
@@ -139,9 +164,18 @@ to enable menu dispatch. The two flags can be combined. The compatibility
 flag `--enable-writes` enables both. These flags apply to MCP tool exposure.
 Standalone CLI commands run when invoked directly.
 
-Start a fresh Codex session and use `/mcp` to see the registration. Call
-`audacity_capabilities` before selecting a workflow. Check `tools/list` for
-batch schemas, WAV effect parameters, and project edit constraints. Use
+If a registration points to a different installation, remove that registration
+with `codex mcp remove <name>` and carry over any custom arguments or environment
+variables when adding the new path. For the Homebrew v0.2.0 prerelease, use the
+release configuration with the stable Homebrew path.
+
+```sh
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-writes
+```
+
+Start a fresh Codex session and use `/mcp` to see the registration. On `main`,
+call `audacity_capabilities` before selecting a workflow. Check `tools/list`
+for batch schemas, WAV effect parameters, and project edit constraints. Use
 absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
 full configurations, worker environment setup, and requests for each workflow.
 
@@ -191,9 +225,9 @@ permission for the host. Open **System Settings → Privacy & Security →
 Accessibility** if access is missing. The CLI can request the prompt.
 
 ```sh
-./audacity-desktop-mcp status --request-access
-./audacity-desktop-mcp menu Edit Clip
-./audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
+audacity-desktop-mcp status --request-access
+audacity-desktop-mcp menu Edit Clip
+audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
 For MCP dispatch, keep Audacity in the foreground. Use the exact path from
