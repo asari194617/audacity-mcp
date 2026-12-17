@@ -16,8 +16,12 @@ trap 'rm -rf "$staging"' EXIT
         printf '\nmacOS %s executable build metadata\n' "$arch"
         xcrun lipo "$binary" -thin "$arch" -output "$staging/$arch"
         go version -m "$staging/$arch" > "$staging/build-info"
-        grep -Fqx "$(printf '\tbuild\tvcs.revision=%s' "$revision")" "$staging/build-info"
-        grep -Fqx "$(printf '\tbuild\tvcs.modified=false')" "$staging/build-info"
+        if ! grep -Fqx "$(printf '\tbuild\tvcs.revision=%s' "$revision")" "$staging/build-info" ||
+            ! grep -Fqx "$(printf '\tbuild\tvcs.modified=false')" "$staging/build-info"; then
+            printf '%s launcher must be built from clean source at %s.\n' "$arch" "$revision" >&2
+            cat "$staging/build-info" >&2
+            exit 1
+        fi
         # Replace the temporary slice path on the first line with the release executable name.
         sed "1s|^[^:]*:|audacity-desktop-mcp:|" "$staging/build-info"
     done

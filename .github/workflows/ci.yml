@@ -109,6 +109,7 @@ jobs:
       - name: Install Audacity build tools and Qt
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
+        working-directory: ${{ runner.temp }}
         run: |
           python3 -m venv "$RUNNER_TEMP/audacity-tools"
           "$RUNNER_TEMP/audacity-tools/bin/pip" install "cmake==$CMAKE_VERSION" "ninja==$NINJA_VERSION" "aqtinstall==$AQT_VERSION"
