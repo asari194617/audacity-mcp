@@ -9,12 +9,14 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ## Install
 
-The [GitHub Actions builds](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml)
-publish an `audacity-mcp-macos-universal` artifact. Extract the contained
-`.tar.gz` to get the executable. It contains
-Apple Silicon and Intel slices and needs no separate language runtime. The
-artifact includes the license notices and an exact source link. It is ad-hoc
-signed for macOS and has no Developer ID notarization.
+Download `audacity-mcp-macos-universal.tar.gz` from the
+[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) or the
+`audacity-mcp-macos-universal` artifact in
+[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml).
+The archive includes license notices and an ad-hoc signed executable for
+Apple Silicon and Intel. The executable needs no separate language runtime.
+The corresponding source archive is available alongside the binary archive
+and includes the Go dependencies and build scripts.
 
 To build from source on macOS 13 or later, install Go 1.25 or newer and the
 Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
@@ -137,15 +139,18 @@ scripts/build-macos.sh
 ```
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
-the universal build, and real Audacity project integration tests on pull requests. Its run summary reports Go statement
-coverage. The gate is 75% of Go statements, and the workflow uploads the HTML
+the universal build, and real Audacity project integration tests on pull
+requests. Its run summary reports Go statement coverage. The gate is 75% of Go
+statements, and the workflow uploads the HTML
 report and raw profile. See
 [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
 
 ## License
 
-Original project code is under [MIT](LICENSE). The executable includes
-Audacity code, and the combined build is distributed under GPL-3.0 with
-the [upstream license](LICENSES/Audacity.txt) and this repository's corresponding
-source. See the [vendored filter provenance](internal/filters/UPSTREAM.md).
+The complete executable and its combined source are distributed under GPLv3.
+See the [distribution notice](LICENSES/Distribution.txt),
+[upstream license](LICENSES/Audacity.txt), and
+[vendored filter provenance](internal/filters/UPSTREAM.md).
+The original Go code is also available under [MIT](LICENSE). The native
+project worker is available under GPLv3, as documented in its source.

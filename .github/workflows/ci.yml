@@ -63,11 +63,15 @@ jobs:
         run: scripts/build-macos.sh
       - name: Archive the executable with license notices
         run: tar -czf dist/audacity-mcp-macos-universal.tar.gz -C dist audacity-desktop-mcp LICENSES.txt
-      - name: Upload macOS binary
+      - name: Archive corresponding source and dependencies
+        run: scripts/package-source.sh
+      - name: Upload macOS binary and corresponding source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audacity-mcp-macos-universal
-          path: dist/audacity-mcp-macos-universal.tar.gz
+          path: |
+            dist/audacity-mcp-macos-universal.tar.gz
+            dist/audacity-mcp-source.tar.gz
           if-no-files-found: error
 
       - name: Check out the pinned Audacity project engine
