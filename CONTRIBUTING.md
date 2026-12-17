@@ -32,3 +32,11 @@ current `main` branch and keep the change focused.
 Open a pull request against `main` and describe the change, its motivation,
 and the checks you ran. Link related issues and call out any validation
 that still needs to be done. The `Quality` CI check must pass before merge.
+
+## Update the Homebrew cask for a release
+
+Publish the macOS universal archive and its corresponding source archive on
+GitHub Releases. Open a pull request to update the version and SHA-256 in
+[`Casks/audacity-mcp.rb`](Casks/audacity-mcp.rb).
+Use the SHA-256 for `audacity-mcp-macos-universal.tar.gz` and verify that
+`brew upgrade` links the new executable at the same Homebrew path.
