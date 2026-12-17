@@ -159,7 +159,7 @@ def stop_audacity(launcher, executable, project):
     launcher.wait()
 
 
-def check_desktop(cli, app, fixture, allow_access_denied):
+def check_desktop(cli, app, fixture, allow_access_denied, microphone_helper):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         bundle = plistlib.load(stream)
@@ -178,7 +178,10 @@ def check_desktop(cli, app, fixture, allow_access_denied):
             "--stdout", str(stdout), "--stderr", str(stderr), "--args", str(copied),
         ]
         with subprocess.Popen(command, cwd=folder) as launcher:
+            helper = None
             try:
+                if microphone_helper is not None:
+                    helper = subprocess.Popen([str(microphone_helper.resolve())])
                 pid = wait_for("Launched Audacity PID", lambda: find_audacity(executable, copied), bool, launcher)
                 status = wait_for("Audacity process", lambda: cli_call(cli, "status"),
                                   lambda status: status["running_processes"] == [pid], launcher)
@@ -203,6 +206,10 @@ def check_desktop(cli, app, fixture, allow_access_denied):
                 report_startup(launcher, executable, copied, folder)
                 raise
             finally:
+                if helper is not None:
+                    if helper.poll() is None:
+                        helper.terminate()
+                    helper.wait(timeout=5)
                 stop_audacity(launcher, executable, copied)
     print("Desktop E2E: CLI and MCP passed menu guards, track creation, Undo, and Redo state checks.")
 
@@ -213,8 +220,12 @@ def main():
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--allow-access-denied", action="store_true")
+    parser.add_argument("--microphone-dialog-helper", type=Path)
     args = parser.parse_args()
-    check_desktop(str(args.cli.resolve()), args.app.resolve(), args.project.resolve(), args.allow_access_denied)
+    check_desktop(
+        str(args.cli.resolve()), args.app.resolve(), args.project.resolve(), args.allow_access_denied,
+        args.microphone_dialog_helper,
+    )
 
 
 if __name__ == "__main__":
