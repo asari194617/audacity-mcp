@@ -26,6 +26,7 @@ written to `dist/audacity-desktop-mcp`.
 
 ```sh
 ./audacity-desktop-mcp effects
+./audacity-desktop-mcp probe source.wav
 ./audacity-desktop-mcp batch manifest.json
 # With an existing source.wav, a two-file parallel example:
 ./audacity-desktop-mcp batch - <<'JSON'
@@ -78,6 +79,22 @@ Failures are reported per job. The CLI exits with status 1 if any job fails.
 Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
+
+The `probe` command and `audacity_probe_wav` MCP tool report `frames`,
+`duration_seconds`, `sample_rate`, `channels`, `encoding` (`pcm` or `ieee_float`),
+and `bit_depth` using the same supported WAV formats as batch processing.
+The probe reports a nonzero WAVE_FORMAT_EXTENSIBLE speaker mask as
+`channel_mask`. If the mask identifies every speaker, it also reports
+`channel_layout` in interleaved channel order. The probe skips sample data
+and can inspect source files and finished WAVs with writes disabled.
+See Microsoft's [WAVEFORMATEXTENSIBLE reference](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible)
+for the speaker mask values.
+
+Set `start_seconds` and `end_seconds` between zero and `duration_seconds`,
+inclusive, with the rounded end at least one sample frame after the rounded
+start. To get a bound from a frame index, divide the index by `sample_rate`.
+For either filter, choose `cutoff_hz` strictly between zero and half of
+`sample_rate`.
 
 Use the project worker below for saved Audacity projects. Third-party plugin
 hosting and interactive dialogs use the desktop workflow.
@@ -136,6 +153,7 @@ source project database bytes are preserved. See the [project worker file handli
 
 | Tool | What it does |
 | --- | --- |
+| `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with file output enabled |
 | `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |

@@ -25,6 +25,10 @@ type EffectList struct {
 	Effects []audio.EffectInfo `json:"effects"`
 }
 
+type WAVProbeInput struct {
+	Path string `json:"path" jsonschema:"Absolute path to an existing WAV file."`
+}
+
 type ProjectInspection struct {
 	Inputs          []string `json:"inputs" jsonschema:"Paths to existing .aup3 or .aup4 projects."`
 	Workers         int      `json:"workers,omitempty" jsonschema:"Maximum parallel workers. Defaults to two."`
@@ -65,6 +69,13 @@ func NewWithOptions(controller *desktop.Controller, engine *audio.Engine, projec
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, EffectList, error) {
 			return nil, EffectList{Effects: audio.Effects()}, nil
 		})
+	mcp.AddTool(service, &mcp.Tool{
+		Name: "audacity_probe_wav", Description: "Read a WAV header to report duration, sample rate, encoding, and channel layout when available.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input WAVProbeInput) (*mcp.CallToolResult, audio.WAVInfo, error) {
+		info, err := engine.ProbeWAV(ctx, input.Path)
+		return nil, info, err
+	})
 	mcp.AddTool(service, &mcp.Tool{
 		Name: "audacity_inspect_projects", Description: "Open saved .aup3 or .aup4 project snapshots without the GUI and list their audio tracks.",
 		Annotations: readonly,
