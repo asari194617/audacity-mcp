@@ -7,11 +7,13 @@
 #include <QJsonObject>
 #include <QSaveFile>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -36,6 +38,7 @@
 #include "au3-realtime-effects/RealtimeEffectState.h"
 #include "au3-exceptions/AudacityException.h"
 #include "au3-strings/wxArrayStringEx.h"
+#include "au3-wave-track/WaveClip.h"
 #include "au3-wave-track/WaveTrack.h"
 #include "au3-wx-init/SettingsWX.h"
 #include "au3wrap/internal/au3project.h"
@@ -75,14 +78,68 @@ const EffectInstanceFactory* builtinEffectFactory(const PluginID& id)
     return nullptr;
 }
 
-void requireEffects(const RealtimeEffectList& effects, const std::string& location, bool saving)
+struct OutputBlocker {
+    const char* reason;
+    std::string message;
+};
+
+std::optional<OutputBlocker> effectBlocker(
+    const RealtimeEffectList& effects, bool saving, const WaveTrack* track = nullptr)
 {
-    effects.Visit([&](const RealtimeEffectState& state, bool listActive) {
+    if (!saving && !effects.IsActive()) {
+        return std::nullopt;
+    }
+    for (size_t index = 0; index < effects.GetStatesCount(); ++index) {
+        const auto state = effects.GetStateAt(index);
         // An unresolved state cannot serialize its original parameters on save.
-        if ((saving || (listActive && state.IsEnabled())) && !state.GetEffect()) {
-            throw std::runtime_error("unavailable realtime effect on " + location + ": " + state.GetID().ToStdString());
+        if ((saving || state->IsEnabled()) && !state->GetEffect()) {
+            const auto location = track ? "track " + track->GetName().ToStdString() : "master";
+            return OutputBlocker{
+                track ? "unavailable_track_realtime_effect" : "unavailable_master_realtime_effect",
+                "unavailable realtime effect on " + location + ": " + state->GetID().ToStdString(),
+            };
         }
-    });
+    }
+    return std::nullopt;
+}
+
+std::optional<OutputBlocker> saveBlocker(const AudacityProject& project, const std::vector<WaveTrack*>& tracks)
+{
+    if (auto blocker = effectBlocker(RealtimeEffectList::Get(project), true)) {
+        return blocker;
+    }
+    for (const auto* track : tracks) {
+        if (auto blocker = effectBlocker(RealtimeEffectList::Get(*track), true, track)) {
+            return blocker;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, bool noTracks, double endTime)
+{
+    if (noTracks || endTime <= 0) {
+        return OutputBlocker{"no_audio", "the project has no audio to export"};
+    }
+    if (auto blocker = effectBlocker(RealtimeEffectList::Get(project), false)) {
+        return blocker;
+    }
+    for (const auto* track : ExportUtils::FindExportWaveTracks(TrackList::Get(project), false)) {
+        if (auto blocker = effectBlocker(RealtimeEffectList::Get(*track), false, track)) {
+            return blocker;
+        }
+    }
+    return std::nullopt;
+}
+
+QJsonObject describeEligibility(const std::optional<OutputBlocker>& blocker)
+{
+    QJsonObject result{{"supported", !blocker}};
+    if (blocker) {
+        result.insert("reason", QString::fromLatin1(blocker->reason));
+        result.insert("message", QString::fromStdString(blocker->message));
+    }
+    return result;
 }
 
 class Progress final : public BasicUI::ProgressDialog
@@ -258,17 +315,8 @@ public:
     void OnProgress(double) override {}
 };
 
-void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path)
+void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path, double endTime)
 {
-    const auto& trackList = TrackList::Get(project);
-    const auto endTime = trackList.GetEndTime();
-    if (tracks.empty() || endTime <= 0) {
-        throw std::runtime_error("the project has no audio to export");
-    }
-    requireEffects(RealtimeEffectList::Get(project), "master", false);
-    for (const auto* track : ExportUtils::FindExportWaveTracks(trackList, false)) {
-        requireEffects(RealtimeEffectList::Get(*track), "track " + track->GetName().ToStdString(), false);
-    }
     bool stereo = false;
     for (const auto* track : tracks) {
         stereo = stereo || track->NChannels() > 1 || track->GetPan() != 0;
@@ -295,17 +343,57 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
     throw std::runtime_error("Audacity has no WAV exporter");
 }
 
-QJsonArray describe(const std::vector<WaveTrack*>& tracks)
+QJsonArray describeClipIntervals(const WaveTrack& track, size_t limit)
 {
     QJsonArray result;
+    if (limit == 0) {
+        return result;
+    }
+
+    // A max heap retains only the earliest intervals that fit in the response.
+    std::vector<std::array<double, 2>> earliest;
+    earliest.reserve(limit);
+    for (const auto& clip : track.Intervals()) {
+        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime()};
+        if (earliest.size() < limit) {
+            earliest.push_back(bounds);
+        } else if (bounds < earliest.front()) {
+            std::pop_heap(earliest.begin(), earliest.end());
+            earliest.back() = bounds;
+        } else {
+            continue;
+        }
+        std::push_heap(earliest.begin(), earliest.end());
+    }
+    std::sort_heap(earliest.begin(), earliest.end());
+    for (const auto& [start, end] : earliest) {
+        result.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+    }
+    return result;
+}
+
+QJsonArray describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals)
+{
+    size_t remaining = 256;
+    QJsonArray result;
     for (const auto* track : tracks) {
-        result.append(QJsonObject{
+        const auto clipCount = track->GetNumClips();
+        QJsonObject description{
             {"index", static_cast<int>(result.size())}, {"name", QString::fromUtf8(track->GetName().utf8_str().data())},
             {"channels", static_cast<int>(track->NChannels())},
-            {"clip_count", static_cast<int>(track->SortedIntervalArray().size())},
+            {"clip_count", clipCount},
             {"gain_linear", track->GetVolume()}, {"pan", track->GetPan()}, {"mute", track->GetMute()},
             {"start_seconds", track->GetStartTime()}, {"end_seconds", track->GetEndTime()},
-        });
+        };
+        if (includeClipIntervals) {
+            const auto clips = describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount)));
+            remaining -= clips.size();
+            description.insert("clip_intervals", clips);
+            if (clips.size() < clipCount) {
+                description.insert("clip_intervals_truncated", true);
+            }
+        }
+        result.append(description);
     }
     return result;
 }
@@ -330,15 +418,23 @@ QJsonObject run(const QJsonObject& request)
     const auto tracks = waveTracks(project);
     const auto wav = request.value("staged_wave").toString();
     const bool save = request.value("save_project").toBool();
+    std::optional<OutputBlocker> saving;
     if (save) {
-        requireEffects(RealtimeEffectList::Get(project), "master", true);
-        for (const auto* track : tracks) {
-            requireEffects(RealtimeEffectList::Get(*track), "track " + track->GetName().ToStdString(), true);
+        if (auto blocker = saveBlocker(project, tracks)) {
+            throw std::runtime_error(blocker->message);
         }
     }
     applyEdits(tracks, request.value("edits").toArray());
+    if (!save) {
+        saving = saveBlocker(project, tracks);
+    }
+    const auto endTime = TrackList::Get(project).GetEndTime();
+    const auto exporting = exportBlocker(project, tracks.empty(), endTime);
     if (!wav.isEmpty()) {
-        exportWave(project, tracks, wav);
+        if (exporting) {
+            throw std::runtime_error(exporting->message);
+        }
+        exportWave(project, tracks, wav, endTime);
     }
     if (save && !accessor.save(copy.toStdString())) {
         throw std::runtime_error("Audacity could not save the edited project");
@@ -347,7 +443,15 @@ QJsonObject run(const QJsonObject& request)
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
         labels += track->GetNumLabels();
     }
-    return {{"sample_rate", ProjectRate::Get(project).GetRate()}, {"tracks", describe(tracks)}, {"label_count", labels}};
+    const QJsonObject eligibility{
+        {"save_project", describeEligibility(saving)}, {"export_wav", describeEligibility(exporting)},
+    };
+    return {
+        {"sample_rate", ProjectRate::Get(project).GetRate()},
+        {"tracks", describe(tracks, request.value("include_clip_intervals").toBool())},
+        {"label_count", labels},
+        {"eligibility", eligibility},
+    };
 }
 } // namespace
 

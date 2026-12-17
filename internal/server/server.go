@@ -26,9 +26,10 @@ type EffectList struct {
 }
 
 type ProjectInspection struct {
-	Inputs          []string `json:"inputs" jsonschema:"Paths to existing .aup3 or .aup4 projects."`
-	Workers         int      `json:"workers,omitempty" jsonschema:"Maximum parallel workers. Defaults to two."`
-	RecoverAutosave bool     `json:"recover_autosave,omitempty" jsonschema:"Use autosave content when present in the snapshot."`
+	Inputs               []string `json:"inputs" jsonschema:"Paths to existing .aup3 or .aup4 projects."`
+	Workers              int      `json:"workers,omitempty" jsonschema:"Maximum parallel workers. Defaults to two."`
+	RecoverAutosave      bool     `json:"recover_autosave,omitempty" jsonschema:"Use autosave content when present in the snapshot."`
+	IncludeClipIntervals bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
 }
 
 func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, enableWrites bool) *mcp.Server {
@@ -53,12 +54,14 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 			return nil, EffectList{Effects: audio.Effects()}, nil
 		})
 	mcp.AddTool(service, &mcp.Tool{
-		Name: "audacity_inspect_projects", Description: "Open saved .aup3 or .aup4 project snapshots without the GUI and list their audio tracks.",
+		Name: "audacity_inspect_projects", Description: "Inspect saved .aup3 or .aup4 audio tracks, optional clip intervals, and headless save and WAV export eligibility.",
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ProjectInspection) (*mcp.CallToolResult, projects.BatchResult, error) {
 		batch := projects.Batch{Workers: input.Workers, Jobs: make([]projects.Job, 0, len(input.Inputs))}
 		for _, path := range input.Inputs {
-			batch.Jobs = append(batch.Jobs, projects.Job{Input: path, RecoverAutosave: input.RecoverAutosave})
+			batch.Jobs = append(batch.Jobs, projects.Job{
+				Input: path, RecoverAutosave: input.RecoverAutosave, IncludeClipIntervals: input.IncludeClipIntervals,
+			})
 		}
 		result, err := projectEngine.Run(ctx, batch)
 		return nil, result, err

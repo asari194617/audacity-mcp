@@ -27,11 +27,12 @@ type Edit struct {
 }
 
 type Job struct {
-	Input           string `json:"input"`
-	OutputProject   string `json:"output_project,omitempty"`
-	OutputWAV       string `json:"output_wav,omitempty"`
-	RecoverAutosave bool   `json:"recover_autosave,omitempty"`
-	Edits           []Edit `json:"edits,omitempty"`
+	Input                string `json:"input"`
+	OutputProject        string `json:"output_project,omitempty"`
+	OutputWAV            string `json:"output_wav,omitempty"`
+	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
+	Edits                []Edit `json:"edits,omitempty"`
+	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
 }
 
 type Batch struct {
@@ -40,25 +41,44 @@ type Batch struct {
 }
 
 type Track struct {
-	Index        int     `json:"index"`
-	Name         string  `json:"name"`
-	Channels     int     `json:"channels"`
-	ClipCount    int     `json:"clip_count"`
-	GainLinear   float64 `json:"gain_linear"`
-	Pan          float64 `json:"pan"`
-	Mute         bool    `json:"mute"`
+	Index                  int             `json:"index"`
+	Name                   string          `json:"name"`
+	Channels               int             `json:"channels"`
+	ClipCount              int             `json:"clip_count"`
+	GainLinear             float64         `json:"gain_linear"`
+	Pan                    float64         `json:"pan"`
+	Mute                   bool            `json:"mute"`
+	StartSeconds           float64         `json:"start_seconds"`
+	EndSeconds             float64         `json:"end_seconds"`
+	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
+	ClipIntervalsTruncated bool            `json:"clip_intervals_truncated,omitempty"`
+}
+
+type ClipInterval struct {
 	StartSeconds float64 `json:"start_seconds"`
 	EndSeconds   float64 `json:"end_seconds"`
 }
 
+type OutputEligibility struct {
+	Supported bool   `json:"supported"`
+	Reason    string `json:"reason,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+type Eligibility struct {
+	SaveProject OutputEligibility `json:"save_project"`
+	ExportWAV   OutputEligibility `json:"export_wav"`
+}
+
 type JobResult struct {
-	Input        string  `json:"input"`
-	SavedProject string  `json:"saved_project,omitempty"`
-	ExportedWAV  string  `json:"exported_wav,omitempty"`
-	SampleRate   float64 `json:"sample_rate,omitempty"`
-	LabelCount   int     `json:"label_count"`
-	Tracks       []Track `json:"tracks"`
-	Error        string  `json:"error,omitempty"`
+	Input        string       `json:"input"`
+	SavedProject string       `json:"saved_project,omitempty"`
+	ExportedWAV  string       `json:"exported_wav,omitempty"`
+	SampleRate   float64      `json:"sample_rate,omitempty"`
+	LabelCount   int          `json:"label_count"`
+	Tracks       []Track      `json:"tracks"`
+	Eligibility  *Eligibility `json:"eligibility,omitempty"`
+	Error        string       `json:"error,omitempty"`
 }
 
 type BatchResult struct {
@@ -233,13 +253,18 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result Job
 		defer cleanup()
 	}
 	request := struct {
-		Input         string `json:"input"`
-		StagedProject string `json:"staged_project"`
-		StagedWAV     string `json:"staged_wave,omitempty"`
-		SaveProject   bool   `json:"save_project"`
-		Recover       bool   `json:"recover_autosave"`
-		Edits         []Edit `json:"edits"`
-	}{source, project, wav, job.OutputProject != "", job.RecoverAutosave, job.Edits}
+		Input                string `json:"input"`
+		StagedProject        string `json:"staged_project"`
+		StagedWAV            string `json:"staged_wave,omitempty"`
+		SaveProject          bool   `json:"save_project"`
+		Recover              bool   `json:"recover_autosave"`
+		Edits                []Edit `json:"edits"`
+		IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty"`
+	}{
+		Input: source, StagedProject: project, StagedWAV: wav,
+		SaveProject: job.OutputProject != "", Recover: job.RecoverAutosave,
+		Edits: job.Edits, IncludeClipIntervals: job.IncludeClipIntervals,
+	}
 	requestPath, responsePath := filepath.Join(scratch, "request.json"), filepath.Join(scratch, "response.json")
 	data, err := json.Marshal(request)
 	if err != nil {

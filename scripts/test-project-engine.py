@@ -31,7 +31,7 @@ def manifest(cli, jobs, environment):
     return reply["jobs"]
 
 
-def mcp_call(cli, environment, arguments):
+def mcp_call(cli, environment, arguments, tool="audacity_process_projects"):
     with subprocess.Popen(
         [cli, "serve", "--enable-writes"],
         stdin=subprocess.PIPE,
@@ -61,7 +61,7 @@ def mcp_call(cli, environment, arguments):
             }, 1)
             send("notifications/initialized")
             result = send("tools/call", {
-                "name": "audacity_process_projects", "arguments": arguments,
+                "name": tool, "arguments": arguments,
             }, 2)
             assert not result.get("isError"), result
             return result["structuredContent"]["jobs"]
@@ -79,6 +79,74 @@ def peak(path):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def add_clip_tracks(source, destination, clip_starts_by_track):
+    """Build tracks by reusing the synthetic tone clip at different offsets."""
+    shutil.copyfile(source, destination)
+    with closing(sqlite3.connect(destination)) as database:
+        (doc,) = database.execute("SELECT doc FROM project").fetchone()
+        # Field IDs in tone.aup3: wavetrack=4, waveclip=9, offset=10.
+        track_open, track_close = struct.pack("<BH", 1, 4), struct.pack("<BH", 2, 4)
+        clip_open, clip_close = struct.pack("<BH", 1, 9), struct.pack("<BH", 2, 9)
+        track_begin = doc.index(track_open)
+        track_end = doc.index(track_close) + len(track_close)
+        clip_begin = doc.index(clip_open, track_begin, track_end)
+        clip_end = doc.index(clip_close, clip_begin, track_end) + len(clip_close)
+        clip = doc[clip_begin:clip_end]
+        offset_field = struct.pack("<BHdi", 10, 10, 0.0, -1)
+        assert clip.count(offset_field) == 1
+        tracks = []
+        for starts in clip_starts_by_track:
+            clips = b"".join(clip.replace(offset_field, struct.pack("<BHdi", 10, 10, start, -1)) for start in starts)
+            tracks.append(doc[track_begin:clip_begin] + clips + doc[clip_end:track_end])
+        database.execute("UPDATE project SET doc = ?", (doc[:track_begin] + b"".join(tracks) + doc[track_end:],))
+        database.commit()
+
+
+def check_clip_intervals(cli, environment, legacy, folder):
+    source = folder / "clip-gap.aup3"
+    large = folder / "clip-limit.aup3"
+    empty = folder / "no-clips.aup3"
+    add_clip_tracks(legacy, source, [(0.75, 0)])
+    add_clip_tracks(legacy, large, [range(256, -1, -1), (0,)])
+    add_clip_tracks(legacy, empty, [()])
+    basic = manifest(cli, [{"input": str(source)}], environment)[0]
+    assert "clip_intervals" not in basic["tracks"][0], basic
+
+    detailed, capped, no_clips = mcp_call(cli, environment, {
+        "inputs": [str(source), str(large), str(empty)], "include_clip_intervals": True,
+    }, tool="audacity_inspect_projects")
+    track = detailed["tracks"][0]
+    intervals = track["clip_intervals"]
+    assert track["clip_count"] == 2 and not track.get("clip_intervals_truncated"), track
+    assert intervals == [
+        {"start_seconds": 0, "end_seconds": 0.25},
+        {"start_seconds": 0.75, "end_seconds": 1},
+    ], intervals
+    first, second = capped["tracks"]
+    assert first["clip_count"] == 257 and first["clip_intervals_truncated"], first
+    assert len(first["clip_intervals"]) == 256 and first["clip_intervals"][-1]["start_seconds"] == 255, first
+    assert second["clip_count"] == 1 and second["clip_intervals_truncated"] and second["clip_intervals"] == [], second
+    assert no_clips["tracks"][0]["clip_intervals"] == [], no_clips
+    assert no_clips["eligibility"]["export_wav"]["reason"] == "no_audio", no_clips
+
+    interior = (intervals[1]["start_seconds"] + intervals[1]["end_seconds"]) / 2
+    gap = (intervals[0]["end_seconds"] + intervals[1]["start_seconds"]) / 2
+    positions = (interior, gap, intervals[1]["start_seconds"])
+    split, in_gap, on_edge = mcp_call(cli, environment, {"jobs": [
+        {
+            "input": str(source), "output_project": str(folder / f"clip-split-{index}.aup4"),
+            "edits": [{"track": track["index"], "split_at_seconds": time}], "include_clip_intervals": True,
+        }
+        for index, time in enumerate(positions)
+    ]})
+    assert split["tracks"][0]["clip_count"] == 3, split
+    _, left, right = split["tracks"][0]["clip_intervals"]
+    assert math.isclose(left["end_seconds"], interior, abs_tol=1 / split["sample_rate"]), split
+    assert left["end_seconds"] == right["start_seconds"], split
+    for job in (in_gap, on_edge):
+        assert "split position must be inside an audio clip" in job["error"], job
 
 
 def add_realtime_effects(source, destination, track=None, master=None):
@@ -157,8 +225,14 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
 
     original = [digest(Path(job["input"])) for job in jobs]
     reference_peak = peak(reference)
-    for result, (_, _, _, expected) in zip(manifest(cli, jobs, environment), variants):
+    for result, (name, _, _, expected) in zip(manifest(cli, jobs, environment), variants):
         assert math.isclose(peak(result["exported_wav"]) / reference_peak, expected, abs_tol=0.002), result
+        assert result["eligibility"]["export_wav"] == {"supported": True}, result
+        saving = result["eligibility"]["save_project"]
+        if name == "bypassed":
+            assert not saving["supported"] and saving["reason"] == "unavailable_master_realtime_effect", result
+        else:
+            assert saving == {"supported": True}, result
     reopened = manifest(cli, [{"input": str(saved), "output_wav": str(folder / "reopened.wav")}], environment)[0]
     assert math.isclose(peak(reopened["exported_wav"]) / reference_peak, 10 ** (-12 / 20), abs_tol=0.002), reopened
     assert [digest(Path(job["input"])) for job in jobs] == original
@@ -172,17 +246,43 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
         ratio = peak(result["exported_wav"]) / reference_peak
         assert ratio > 0 and abs(ratio - 1) > 0.01, (ratio, result)
 
-    missing = folder / "realtime-unavailable.aup3"
-    add_realtime_effects(legacy, missing, master=(unavailable, True, True))
+    missing_master = folder / "realtime-unavailable-master.aup3"
+    missing_track = folder / "realtime-unavailable-track.aup3"
+    add_realtime_effects(legacy, missing_master, master=(unavailable, True, True))
+    add_realtime_effects(legacy, missing_track, track=(unavailable, True, True))
+    inspections = mcp_call(cli, environment, {
+        "inputs": [str(missing_master), str(missing_track), jobs[0]["input"]],
+    }, tool="audacity_inspect_projects")
+    for inspection, scope in zip(inspections[:2], ("master", "track")):
+        for operation in ("save_project", "export_wav"):
+            eligibility = inspection["eligibility"][operation]
+            assert not eligibility["supported"], inspection
+            assert eligibility["reason"] == f"unavailable_{scope}_realtime_effect", inspection
+            assert unavailable in eligibility["message"], inspection
+    assert inspections[2]["eligibility"] == {
+        "save_project": {"supported": True}, "export_wav": {"supported": True},
+    }, inspections[2]
+
     missing_wav = folder / "unavailable.wav"
     missing_save = folder / "unavailable.aup4"
+    missing_track_wav = folder / "unavailable-track.wav"
     results = mcp_call(cli, environment, {"jobs": [
-        {"input": str(missing), "output_wav": str(missing_wav)},
+        {"input": str(missing_master), "output_wav": str(missing_wav)},
         {"input": jobs[-1]["input"], "output_project": str(missing_save)},
+        {"input": str(missing_track), "output_wav": str(missing_track_wav)},
     ]})
     assert "unavailable realtime effect on master" in results[0]["error"], results
     assert "unavailable realtime effect on master" in results[1]["error"], results
-    assert not missing_wav.exists() and not missing_save.exists()
+    assert "unavailable realtime effect on track" in results[2]["error"], results
+    assert not any(path.exists() for path in (missing_wav, missing_save, missing_track_wav))
+
+    muted = manifest(cli, [{
+        "input": str(missing_track), "output_wav": str(folder / "realtime-muted.wav"),
+        "edits": [{"track": 0, "mute": True}],
+    }], environment)[0]
+    assert Path(muted["exported_wav"]).is_file(), muted
+    assert muted["eligibility"]["export_wav"] == {"supported": True}, muted
+    assert muted["eligibility"]["save_project"]["reason"] == "unavailable_track_realtime_effect", muted
 
 
 def check_live_wal(cli, environment, legacy, reference, folder):
@@ -283,9 +383,11 @@ def main():
         assert digest(modern) == modern_digest
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_clip_intervals(cli, environment, legacy, folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Parallel snapshots included committed WAL changes and preserved the source database.")
         print("Realtime track and master effects rendered to WAV and survived project save and reopen.")
+        print("Inspection returned bounded clip intervals and eligibility consistent with save and export.")
 
 
 if __name__ == "__main__":

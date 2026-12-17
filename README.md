@@ -106,7 +106,7 @@ when calling the batch tool. The transport is local stdio.
 | --- | --- |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
-| `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |
+| `audacity_inspect_projects` | Reports audio tracks, label counts, optional clip intervals, and save and export eligibility |
 | `audacity_process_projects` | Edits and exports independent project snapshots with writes enabled |
 | `audacity_status` | Reports desktop status and Accessibility access |
 | `audacity_list_menu` | Lists exact menu titles and enabled states |
