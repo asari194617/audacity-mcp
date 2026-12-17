@@ -140,9 +140,9 @@ scripts/build-macos.sh
 ```
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
-the universal build, and the E2E suites on pull requests. Its run summary reports
-Go statement coverage. The gate is 75% of Go statements, and the workflow
-uploads the HTML report and raw profile.
+the universal build, and the E2E suites on pull requests. Merging to `main`
+requires at least 80% overall Go statement coverage. The run summary reports
+coverage, and the workflow uploads the HTML report and raw profile.
 
 | E2E suite | Checks through the built CLI and MCP stdio |
 | --- | --- |
@@ -151,7 +151,8 @@ uploads the HTML report and raw profile.
 | Audacity desktop | App unavailable, Accessibility denial when applicable, invalid paths and disabled commands, stale-window protection, and track creation and Undo confirmed through the app's live history. |
 
 The desktop step launches the pinned Audacity 4.0.2 GUI in the hosted macOS
-runner's Terminal session. If the executable reports that Accessibility is
+runner's Terminal session. If macOS prompts Audacity for microphone access, the
+suite chooses Don't Allow. If the executable reports that Accessibility is
 unavailable, CI verifies that both entry points reject GUI operations and
 records the restricted coverage in the run summary. Run the workflow with
 `require_desktop` enabled to require the GUI operations to succeed.
