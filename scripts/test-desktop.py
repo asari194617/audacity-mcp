@@ -123,7 +123,7 @@ def check_menu_actions(cli, client, process, title):
         title = client.call(STATUS)["focused_window"]
 
 
-def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices):
+def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices, startup_helper):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         bundle = plistlib.load(stream)
@@ -157,7 +157,19 @@ def check_desktop(cli, app, fixture, allow_access_denied, without_audio_devices)
                     print(message, flush=True)
                     assert allow_access_denied, message
                     return
-                status = wait_for("focused fixture window", lambda: client.call(STATUS),
+                skipped_validation = False
+
+                def opening_status():
+                    nonlocal skipped_validation
+                    current = client.call(STATUS)
+                    if (startup_helper is not None and not skipped_validation
+                            and current["running_processes"] == [process.pid]
+                            and current["focused_window"] == "Audio plugin validation"):
+                        result = subprocess.run([str(startup_helper), str(process.pid)], timeout=10)
+                        skipped_validation = result.returncode == 0
+                    return current
+
+                status = wait_for("focused fixture window", opening_status,
                                   lambda status: copied.stem in (status["focused_window"] or ""), process)
                 check_menu_actions(cli, client, process, status["focused_window"])
             except Exception:
@@ -189,10 +201,11 @@ def main():
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--allow-access-denied", action="store_true")
     parser.add_argument("--without-audio-devices", action="store_true")
+    parser.add_argument("--skip-plugin-validation-with", type=Path)
     args = parser.parse_args()
     check_desktop(
         str(args.cli.resolve()), args.app.resolve(), args.project.resolve(), args.allow_access_denied,
-        args.without_audio_devices,
+        args.without_audio_devices, args.skip_plugin_validation_with,
     )
 
 

@@ -138,9 +138,12 @@ jobs:
           out="$RUNNER_TEMP/audacity-gui.log"
           result="$RUNNER_TEMP/audacity-gui.exit"
           python="$(command -v python3)"
+          startup_helper="$RUNNER_TEMP/skip-plugin-validation"
+          xcrun swiftc scripts/skip-desktop-plugin-validation.swift -o "$startup_helper"
           args=(--cli "$PWD/dist/audacity-desktop-mcp"
                 --app "$RUNNER_TEMP/Audacity 4.app"
                 --without-audio-devices
+                --skip-plugin-validation-with "$startup_helper"
                 --project "$PWD/.audacity-source/src/trackedit/tests/data/testClipboard.aup4")
           if [[ "$REQUIRE_DESKTOP" != "true" ]]; then
             args+=(--allow-access-denied)
