@@ -88,8 +88,30 @@ jobs:
             coverage.out
             coverage.txt
             coverage.html
-      - name: Check statement coverage floor
-        run: awk '/^total:/ { value = $NF + 0; found = 1 } END { exit !(found && value >= 75) }' coverage.txt
+      - name: Require at least 80% Go statement coverage
+        run: |
+          awk -v minimum=80 '
+            NR > 1 {
+              # A block can appear once per test package with -coverpkg.
+              statements[$1] = $2
+              if ($3 > 0) hit[$1] = 1
+            }
+            END {
+              for (block in statements) {
+                total += statements[block]
+                if (hit[block]) covered += statements[block]
+              }
+              if (total == 0) {
+                print "No Go statements found in the coverage profile." > "/dev/stderr"
+                exit 1
+              }
+              printf "Go statement coverage: %d/%d (%.2f%%), required: %d%%\n", covered, total, 100 * covered / total, minimum
+              if (100 * covered < minimum * total) {
+                print "Go statement coverage is below the required floor." > "/dev/stderr"
+                exit 1
+              }
+            }
+          ' coverage.out
       - name: Build macOS universal binary
         run: scripts/build-macos.sh
       - name: Exercise the agent workflow over MCP stdio
