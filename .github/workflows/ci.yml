@@ -29,6 +29,11 @@ jobs:
             build_jobs: 4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      CMAKE_VERSION: '4.3.4'
+      NINJA_VERSION: '1.13.2'
+      AQT_VERSION: '3.3.0'
+      QT_VERSION: '6.10.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,28 +50,51 @@ jobs:
           submodules: recursive
           path: .audacity-source
           persist-credentials: false
+      - name: Identify native runtime inputs
+        id: runtime-inputs
+        run: |
+          set -eo pipefail
+          fingerprint="$(
+            { xcodebuild -version; sw_vers -buildVersion; git -C .audacity-source rev-parse HEAD; } |
+              shasum -a 256 | awk '{ print $1 }'
+          )"
+          printf 'toolchain=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Cache the signed native payload and Qt source
+        id: runtime-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/audacity-runtime
+          key: >-
+            ${{ format('portable-runtime-v1-{0}-{1}-{2}-{3}-{4}-{5}-{6}',
+              matrix.arch, steps.runtime-inputs.outputs.toolchain, env.QT_VERSION,
+              env.CMAKE_VERSION, env.NINJA_VERSION, env.AQT_VERSION,
+              hashFiles('native/project-worker/**', 'scripts/build-project-worker.sh',
+              'scripts/package-macos-runtime.sh', 'scripts/package-project-runtime.py',
+              'scripts/fetch-qt-source.sh', 'LICENSES/NativeRuntime.txt', 'LICENSES/Audacity.txt')) }}
       - name: Install Audacity build tools and Qt
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/audacity-tools"
-          "$RUNNER_TEMP/audacity-tools/bin/pip" install cmake==4.3.4 ninja==1.13.2 aqtinstall==3.3.0
-          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop 6.10.1 clang_64 \
+          "$RUNNER_TEMP/audacity-tools/bin/pip" install "cmake==$CMAKE_VERSION" "ninja==$NINJA_VERSION" "aqtinstall==$AQT_VERSION"
+          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 \
             --outputdir "$RUNNER_TEMP/audacity-qt" \
             -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
           printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
-      - name: Build the headless Audacity project engine
+      - name: Build and package the headless Audacity project engine
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
         env:
           AUDACITY_BUILD_JOBS: ${{ matrix.build_jobs }}
         run: |
-          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" \
-            "$RUNNER_TEMP/audacity-qt/6.10.1/macos"
-      - name: Embed and sign the native runtime
-        run: |
-          scripts/build-macos-portable.sh "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
-            "$RUNNER_TEMP/audacity-qt/6.10.1/macos" "$RUNNER_TEMP/qt-sources" dist/audacity-desktop-mcp
-      - name: Test the executable alone through CLI and MCP
-        run: |
+          qt="$RUNNER_TEMP/audacity-qt/$QT_VERSION/macos"
+          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" "$qt"
+          scripts/package-macos-runtime.sh "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
+            "$qt" "$RUNNER_TEMP/audacity-runtime/qt-source" "$RUNNER_TEMP/audacity-runtime"
           mv "$RUNNER_TEMP/audacity-build" "$RUNNER_TEMP/audacity-build-hidden"
           mv "$RUNNER_TEMP/audacity-qt" "$RUNNER_TEMP/audacity-qt-hidden"
+      - name: Embed and sign the native runtime
+        run: scripts/build-macos-portable.sh --runtime "$RUNNER_TEMP/audacity-runtime" dist/audacity-desktop-mcp
+      - name: Test the executable alone through CLI and MCP
+        run: |
           python3 scripts/test-project-engine.py \
             --cli dist/audacity-desktop-mcp \
             --legacy testdata/projects/tone.aup3 \
@@ -79,7 +107,7 @@ jobs:
           if-no-files-found: error
       - name: Archive the exact Audacity and Qt sources
         if: matrix.arch == 'arm64'
-        run: scripts/package-native-source.sh .audacity-source "$RUNNER_TEMP/qt-sources" dist/native-source
+        run: scripts/package-native-source.sh .audacity-source "$RUNNER_TEMP/audacity-runtime/qt-source" dist/native-source
       - name: Upload native corresponding source
         if: matrix.arch == 'arm64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

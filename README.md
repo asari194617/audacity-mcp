@@ -9,14 +9,16 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ## Install
 
-Download `audacity-mcp-macos-universal.tar.gz` from the
-[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) or the
-`audacity-mcp-macos-universal` artifact in
-[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml).
-The archive includes license notices and an ad-hoc signed executable for
-Apple Silicon and Intel running macOS 13 or later. Copy the executable to any
-location and use it for WAV and Audacity project jobs. It includes the console
-worker, Qt and the other native libraries needed by the project commands.
+The `v0.2.0` [prerelease](https://github.com/asari194617/audacity-mcp/releases)
+supports headless WAV jobs and desktop controls.
+
+For saved-project commands, download the `audacity-mcp-macos-universal`
+artifact from a successful `main` run in
+[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml)
+and extract `audacity-mcp-macos-universal.tar.gz`. The archive contains license
+notices and an ad-hoc signed executable for Apple Silicon and Intel running
+macOS 13 or later. The executable includes the Audacity worker, Qt and the
+native libraries needed by the project commands.
 
 The Actions run also provides corresponding Go, Audacity and Qt source.
 Use `audacity-desktop-mcp project-licenses` to read the embedded runtime notices.
