@@ -49,20 +49,45 @@ func (result BatchResult) Failed() bool {
 	return false
 }
 
+const (
+	maxBatchJobs     = 256
+	maxBatchWorkers  = 16
+	defaultWorkers   = 4
+	maxEffectsPerJob = 24
+)
+
+type Limits struct {
+	MaxJobsPerBatch    int `json:"max_jobs_per_batch"`
+	MaxWorkersPerBatch int `json:"max_workers_per_batch"`
+	DefaultWorkers     int `json:"default_workers"`
+	ConcurrentJobs     int `json:"concurrent_jobs"`
+	MaxEffectsPerJob   int `json:"max_effects_per_job"`
+	MaxChannels        int `json:"max_channels"`
+	MaxSampleRateHz    int `json:"max_sample_rate_hz"`
+}
+
 type Engine struct {
 	slots chan struct{}
 	run   func(context.Context, Job) (JobResult, error)
 }
 
 func NewEngine() *Engine {
-	return &Engine{slots: make(chan struct{}, min(16, runtime.GOMAXPROCS(0))), run: processFile}
+	return &Engine{slots: make(chan struct{}, min(maxBatchWorkers, runtime.GOMAXPROCS(0))), run: processFile}
+}
+
+func (e *Engine) Limits() Limits {
+	return Limits{
+		MaxJobsPerBatch: maxBatchJobs, MaxWorkersPerBatch: maxBatchWorkers, DefaultWorkers: defaultWorkers,
+		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: maxEffectsPerJob,
+		MaxChannels: maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate,
+	}
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
-	if len(batch.Jobs) < 1 || len(batch.Jobs) > 256 {
+	if len(batch.Jobs) < 1 || len(batch.Jobs) > maxBatchJobs {
 		return BatchResult{}, errors.New("provide 1–256 jobs")
 	}
-	if batch.Workers < 0 || batch.Workers > 16 {
+	if batch.Workers < 0 || batch.Workers > maxBatchWorkers {
 		return BatchResult{}, errors.New("workers must be between 1 and 16, or 0 for the default")
 	}
 	if err := checkOutputs(batch.Jobs); err != nil {
@@ -70,7 +95,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	}
 	workers := batch.Workers
 	if workers == 0 {
-		workers = 4
+		workers = defaultWorkers
 	}
 	workers = min(workers, cap(e.slots), len(batch.Jobs))
 	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
@@ -134,7 +159,7 @@ func processFile(ctx context.Context, job Job) (JobResult, error) {
 	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
 		return JobResult{}, errors.New("supply an input file and a new .wav output path")
 	}
-	if len(job.Effects) > 24 {
+	if len(job.Effects) > maxEffectsPerJob {
 		return JobResult{}, errors.New("at most 24 effects per job are supported")
 	}
 	info, err := os.Stat(job.Input)

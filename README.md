@@ -100,10 +100,13 @@ codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-wri
 
 Start a fresh Codex session and use `/mcp` to see the configured server.
 Omit `--enable-writes` for read-only access. Use absolute input and output paths
-when calling the batch tool. The transport is local stdio.
+when calling the batch tool. Call `audacity_capabilities` before your first job
+to see which workflows are available. See the [MCP setup guide](docs/mcp-setup.md)
+for complete client configuration and request examples.
 
 | Tool | What it does |
 | --- | --- |
+| `audacity_capabilities` | Reports workflow availability, formats, limits and setup diagnostics |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_process_batch` | Processes independent WAV jobs in parallel with writes enabled |
 | `audacity_inspect_projects` | Opens saved project snapshots and reports audio tracks and label counts |

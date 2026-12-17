@@ -74,13 +74,35 @@ func (result BatchResult) Failed() bool {
 	return false
 }
 
+const (
+	maxBatchJobs    = 128
+	maxBatchWorkers = 8
+	defaultWorkers  = 2
+	maxEditsPerJob  = 128
+)
+
+type Limits struct {
+	MaxJobsPerBatch    int `json:"max_jobs_per_batch"`
+	MaxWorkersPerBatch int `json:"max_workers_per_batch"`
+	DefaultWorkers     int `json:"default_workers"`
+	ConcurrentJobs     int `json:"concurrent_jobs"`
+	MaxEditsPerJob     int `json:"max_edits_per_job"`
+}
+
 type Engine struct {
 	worker string
 	slots  chan struct{}
 }
 
 func NewEngine(worker string) *Engine {
-	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
+	return &Engine{worker: worker, slots: make(chan struct{}, min(maxBatchWorkers, runtime.GOMAXPROCS(0)))}
+}
+
+func (e *Engine) Limits() Limits {
+	return Limits{
+		MaxJobsPerBatch: maxBatchJobs, MaxWorkersPerBatch: maxBatchWorkers, DefaultWorkers: defaultWorkers,
+		ConcurrentJobs: cap(e.slots), MaxEditsPerJob: maxEditsPerJob,
+	}
 }
 
 func DefaultWorker() string {
@@ -94,10 +116,10 @@ func DefaultWorker() string {
 }
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
-	if len(batch.Jobs) < 1 || len(batch.Jobs) > 128 {
+	if len(batch.Jobs) < 1 || len(batch.Jobs) > maxBatchJobs {
 		return BatchResult{}, errors.New("provide 1–128 project jobs")
 	}
-	if batch.Workers < 0 || batch.Workers > 8 {
+	if batch.Workers < 0 || batch.Workers > maxBatchWorkers {
 		return BatchResult{}, errors.New("workers must be 1–8, or zero for the default")
 	}
 	if err := checkDestinations(batch.Jobs); err != nil {
@@ -112,7 +134,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	}
 	count := batch.Workers
 	if count == 0 {
-		count = 2
+		count = defaultWorkers
 	}
 	result := BatchResult{Jobs: make([]JobResult, len(batch.Jobs))}
 	queue := make(chan int, len(batch.Jobs))
@@ -146,11 +168,13 @@ func verifyWorker(ctx context.Context, path string) error {
 	var stdout, stderr cappedBuffer
 	command := exec.CommandContext(ctx, path, "--protocol-version")
 	command.Stdout, command.Stderr = &stdout, &stderr
+	// Bound the time spent draining pipes left open by a worker subprocess.
+	command.WaitDelay = workerProbeWaitDelay
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("cannot start the Audacity project worker; set AUDACITY_PROJECT_WORKER to its executable: %w", workerFailure(ctx, err, &stderr))
 	}
-	if strings.TrimSpace(stdout.String()) != "1" {
-		return errors.New("Audacity project worker protocol mismatch; expected version 1")
+	if stdout.truncated || strings.TrimSpace(stdout.String()) != workerProtocolVersion {
+		return errWorkerProtocol
 	}
 	return nil
 }
@@ -298,7 +322,7 @@ func validateJob(job Job) error {
 	if job.OutputWAV != "" && !strings.EqualFold(filepath.Ext(job.OutputWAV), ".wav") {
 		return errors.New("audio output must have a .wav extension")
 	}
-	if len(job.Edits) > 128 || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
+	if len(job.Edits) > maxEditsPerJob || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
 		return errors.New("up to 128 edits are supported, and edits require an output path")
 	}
 	for _, edit := range job.Edits {
@@ -366,12 +390,18 @@ func publish(staged, destination string) error {
 	return nil
 }
 
-type cappedBuffer struct{ bytes.Buffer }
+type cappedBuffer struct {
+	buffer    bytes.Buffer
+	truncated bool
+}
+
+func (b *cappedBuffer) String() string { return b.buffer.String() }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	remaining := 8192 - b.Len()
+	remaining := 8192 - b.buffer.Len()
+	b.truncated = b.truncated || len(p) > remaining
 	if remaining > 0 {
-		_, _ = b.Buffer.Write(p[:min(len(p), remaining)])
+		_, _ = b.buffer.Write(p[:min(len(p), remaining)])
 	}
 	return len(p), nil
 }

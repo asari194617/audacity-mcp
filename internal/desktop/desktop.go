@@ -207,13 +207,18 @@ func (c *Controller) target() (Session, error) {
 	return c.backend.Open(apps[0].PID)
 }
 
+const (
+	MaxMenuPathDepth   = 8
+	MaxMenuTitleLength = 240
+)
+
 func validatePath(path []string) error {
 	msg := "use up to eight nonblank menu titles of at most 240 characters"
-	if len(path) > 8 {
+	if len(path) > MaxMenuPathDepth {
 		return errors.New(msg)
 	}
 	for _, title := range path {
-		if strings.TrimSpace(title) == "" || utf8.RuneCountInString(title) > 240 || strings.ContainsRune(title, 0) {
+		if strings.TrimSpace(title) == "" || utf8.RuneCountInString(title) > MaxMenuTitleLength || strings.ContainsRune(title, 0) {
 			return errors.New(msg)
 		}
 	}

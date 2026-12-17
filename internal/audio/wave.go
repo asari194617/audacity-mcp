@@ -8,6 +8,11 @@ import (
 	"math"
 )
 
+const (
+	maxWaveChannels   = 8
+	maxWaveSampleRate = 768000
+)
+
 type wave struct {
 	channels   int
 	rate       int
@@ -105,7 +110,7 @@ func readWaveFormat(r io.Reader, size int64, w *wave) error {
 		}
 		w.format = int(le.Uint32(fmtBytes[24:28]))
 	}
-	if w.channels < 1 || w.channels > 8 || w.rate < 1 || w.rate > 768000 {
+	if w.channels < 1 || w.channels > maxWaveChannels || w.rate < 1 || w.rate > maxWaveSampleRate {
 		return errors.New("WAVE requires 1–8 channels and a sample rate up to 768000 Hz")
 	}
 	if !(w.format == 1 && (w.bits == 16 || w.bits == 24 || w.bits == 32)) && !(w.format == 3 && w.bits == 32) {
