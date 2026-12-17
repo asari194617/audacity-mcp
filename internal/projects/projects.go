@@ -77,16 +77,16 @@ func (result BatchResult) Failed() bool {
 type Engine struct {
 	worker string
 	slots  chan struct{}
+
+	runtimeMu  sync.Mutex
+	runtimeDir string
 }
 
 func NewEngine(worker string) *Engine {
 	return &Engine{worker: worker, slots: make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))}
 }
 
-func DefaultWorker() string {
-	if worker := os.Getenv("AUDACITY_PROJECT_WORKER"); worker != "" {
-		return worker
-	}
+func adjacentWorker() string {
 	if executable, err := os.Executable(); err == nil {
 		return filepath.Join(filepath.Dir(executable), "audacity-project-worker")
 	}
@@ -103,7 +103,11 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if err := checkDestinations(batch.Jobs); err != nil {
 		return BatchResult{}, err
 	}
-	worker, err := filepath.Abs(e.worker)
+	path, err := e.workerPath()
+	if err != nil {
+		return BatchResult{}, err
+	}
+	worker, err := filepath.Abs(path)
 	if err != nil {
 		return BatchResult{}, err
 	}

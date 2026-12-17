@@ -66,7 +66,7 @@ func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *pr
 	if enableWrites {
 		mcp.AddTool(service, &mcp.Tool{
 			Name:        "audacity_process_projects",
-			Description: "Open independent .aup3 or .aup4 project snapshots with Audacity, edit audio tracks, optionally save a new .aup4 and export a new WAV. Requires a configured Audacity console worker.",
+			Description: "Open independent .aup3 or .aup4 project snapshots with Audacity, edit audio tracks, optionally save a new .aup4 and export a new WAV.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local},
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, input projects.Batch) (*mcp.CallToolResult, projects.BatchResult, error) {
 			result, err := projectEngine.Run(ctx, input)

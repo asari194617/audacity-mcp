@@ -17,3 +17,6 @@ target_link_libraries(audacity-project-worker PRIVATE
 )
 set_target_properties(audacity-project-worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/project-worker")
+if(APPLE)
+    target_link_options(audacity-project-worker PRIVATE -Wl,-dead_strip_dylibs -Wl,-headerpad_max_install_names)
+endif()

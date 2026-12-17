@@ -14,13 +14,14 @@ Download `audacity-mcp-macos-universal.tar.gz` from the
 `audacity-mcp-macos-universal` artifact in
 [GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml).
 The archive includes license notices and an ad-hoc signed executable for
-Apple Silicon and Intel. The executable needs no separate language runtime.
-The corresponding source archive is available alongside the binary archive
-and includes the Go dependencies and build scripts.
+Apple Silicon and Intel running macOS 13 or later. Copy the executable to any
+location and use it for WAV and Audacity project jobs. It includes the console
+worker, Qt and the other native libraries needed by the project commands.
 
-To build from source on macOS 13 or later, install Go 1.25 or newer and the
-Xcode command line tools, then run `scripts/build-macos.sh`. The binary is
-written to `dist/audacity-desktop-mcp`.
+The Actions run also provides corresponding Go, Audacity and Qt source.
+Use `audacity-desktop-mcp project-licenses` to read the embedded runtime notices.
+See [portable build instructions](docs/headless-projects.md#build-on-macos)
+to build the executable from source.
 
 ## Process WAV files without the GUI
 
@@ -68,26 +69,24 @@ Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
 
-Use the project worker below for saved Audacity projects. Plugin hosting and
-interactive dialogs use the desktop workflow.
+Plugin hosting and interactive dialogs use the desktop workflow.
 
 ## Open, edit, and export Audacity projects without the GUI
 
-The `projects` command and its MCP tools use an optional
+The `projects` command and its MCP tools use the bundled
 [Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
 a mixed PCM WAV file. Each job can rename audio tracks, set gain, pan or mute,
 and split clips. A read-only job returns the audio tracks and label count.
 
 ```sh
-export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
 ./audacity-desktop-mcp projects manifest.json
 ```
 
-The worker links Audacity's own project and export code. It runs once per job
-with a private SQLite snapshot, and its build directory supplies the Qt and
-Audacity libraries. The existing Go executable still handles WAV batches
-and desktop commands directly.
+The launcher unpacks the signed project worker and its libraries into a
+private temporary directory on the first project request. One worker process
+runs per job against a private SQLite snapshot. The launcher removes the
+runtime directory at shutdown.
 
 ## Codex and other MCP clients
 
