@@ -9,12 +9,19 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ## Install
 
-Download `audacity-mcp-macos-universal.tar.gz` from the
-[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) or the
-`audacity-mcp-macos-universal` artifact in
-[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml).
-The archive includes license notices and an ad-hoc signed executable for
-Apple Silicon and Intel. The executable needs no separate language runtime.
+Download `audacity-mcp-macos-universal.tar.gz` from
+[GitHub Releases](https://github.com/asari194617/audacity-mcp/releases) and use
+the README for that release. The `v0.2.0` prerelease supports headless WAV jobs
+and desktop controls.
+
+To follow this README with the current `main` build, download the
+`audacity-mcp-macos-universal` artifact from a successful `main` run in
+[GitHub Actions](https://github.com/asari194617/audacity-mcp/actions/workflows/ci.yml)
+and extract the binary archive it contains. For saved-project commands, also
+build the [optional project worker](docs/headless-projects.md).
+
+The binary archive includes license notices and an ad-hoc signed executable
+for Apple Silicon and Intel. The executable needs no separate language runtime.
 The corresponding source archive is available alongside the binary archive
 and includes the Go dependencies and build scripts.
 
@@ -68,16 +75,17 @@ Each output is published only when complete and must use a new path. Outputs
 require a filesystem that supports hard links. A job never rewrites the source.
 Start and end times are in seconds and are rounded to sample frames.
 
-Use the project worker below for saved Audacity projects. Plugin hosting and
-interactive dialogs use the desktop workflow.
+Use the project worker below for saved Audacity projects. Third-party plugin
+hosting and interactive dialogs use the desktop workflow.
 
 ## Open, edit, and export Audacity projects without the GUI
 
 The `projects` command and its MCP tools use an optional
 [Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
-a mixed PCM WAV file. Each job can rename audio tracks, set gain, pan or mute,
-and split clips. A read-only job returns the audio tracks and label count.
+a mixed PCM WAV file with supported built-in realtime effects. Each job can
+rename audio tracks, set gain, pan or mute, and split clips. A read-only job
+returns the audio tracks and label count.
 
 ```sh
 export AUDACITY_PROJECT_WORKER=/absolute/path/to/audacity-project-worker
@@ -140,9 +148,9 @@ scripts/build-macos.sh
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
 the universal build, and real Audacity project integration tests on pull
-requests. Its run summary reports Go statement coverage. The gate is 75% of Go
-statements, and the workflow uploads the HTML
-report and raw profile. See
+requests. Merging to `main` requires at least 80% overall Go statement coverage.
+The run summary reports coverage, and the workflow uploads the HTML report and
+raw profile. See
 [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),
 and [runtime benchmark](docs/benchmark.md).
 

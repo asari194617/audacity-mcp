@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -24,6 +25,7 @@
 #include "au3-files/FileNames.h"
 #include "au3-files/TempDirectory.h"
 #include "au3-import-export/ExportPlugin.h"
+#include "au3-import-export/ExportUtils.h"
 #include "au3-label-track/LabelTrack.h"
 #include "au3-preferences/Prefs.h"
 #include "au3-project/Project.h"
@@ -31,10 +33,17 @@
 #include "au3-project-rate/ProjectRate.h"
 #include "au3-project-rate/QualitySettings.h"
 #include "au3-realtime-effects/RealtimeEffectList.h"
+#include "au3-realtime-effects/RealtimeEffectState.h"
 #include "au3-exceptions/AudacityException.h"
+#include "au3-strings/wxArrayStringEx.h"
+#include "au3-utility/MemoryX.h"
 #include "au3-wave-track/WaveTrack.h"
 #include "au3-wx-init/SettingsWX.h"
 #include "au3wrap/internal/au3project.h"
+#include "effects/builtin_collection/basstreble/basstrebleeffect.h"
+#include "effects/builtin_collection/dynamics/compressor/compressoreffect.h"
+#include "effects/builtin_collection/dynamics/limiter/limitereffect.h"
+#include "effects/builtin_collection/reverb/reverbeffect.h"
 #include "framework/global/modularity/ioc.h"
 #include "mod-pcm/ExportPCM.h"
 
@@ -48,6 +57,33 @@ wxString wxPath(const QString& value)
 std::string message(const TranslatableString& text)
 {
     return text.Translation().ToStdString();
+}
+
+const EffectInstanceFactory* builtinEffectFactory(const PluginID& id)
+{
+    static au::effects::BassTrebleEffect bassTreble;
+    static au::effects::CompressorEffect compressor;
+    static au::effects::LimiterEffect limiter;
+    static au::effects::ReverbEffect reverb;
+    for (const auto* effect : std::array<const Effect*, 4>{&bassTreble, &compressor, &limiter, &reverb}) {
+        // Use the same ID fields as Audacity. Built-in effect paths are portable.
+        const wxArrayStringEx parts{wxString{"Effect"}, effect->GetFamily().Internal(), effect->GetVendor().Internal(),
+                                    effect->GetSymbol().Internal(), effect->GetPath()};
+        if (id == wxJoin(parts, '_')) {
+            return effect;
+        }
+    }
+    return nullptr;
+}
+
+void requireEffects(const RealtimeEffectList& effects, const std::string& location, bool saving)
+{
+    effects.Visit([&](const RealtimeEffectState& state, bool listActive) {
+        // An unresolved state cannot serialize its original parameters on save.
+        if ((saving || (listActive && state.IsEnabled())) && !state.GetEffect()) {
+            throw std::runtime_error("unavailable realtime effect on " + location + ": " + state.GetID().ToStdString());
+        }
+    });
 }
 
 class Progress final : public BasicUI::ProgressDialog
@@ -225,14 +261,39 @@ public:
 
 void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path)
 {
-    if (tracks.empty() || TrackList::Get(project).GetEndTime() <= 0) {
+    auto& trackList = TrackList::Get(project);
+    const auto endTime = trackList.GetEndTime();
+    if (tracks.empty() || endTime <= 0) {
         throw std::runtime_error("the project has no audio to export");
+    }
+    auto& masterEffects = RealtimeEffectList::Get(project);
+    requireEffects(masterEffects, "master", false);
+    const auto exportTracks = ExportUtils::FindExportWaveTracks(trackList, false);
+    for (const auto* track : exportTracks) {
+        requireEffects(RealtimeEffectList::Get(*track), "track " + track->GetName().ToStdString(), false);
     }
     bool stereo = false;
     for (const auto* track : tracks) {
         stereo = stereo || track->NChannels() > 1 || track->GetPan() != 0;
     }
     const auto rate = ProjectRate::Get(project).GetRate();
+    const auto channels = stereo ? 2 : 1;
+    WaveTrack* silence = nullptr;
+    const auto masterWasActive = masterEffects.IsActive();
+    const auto restoreProject = finally([&] {
+        if (silence) {
+            trackList.Remove(*silence);
+            masterEffects.SetActive(masterWasActive);
+        }
+    });
+    // Without any inputs, Audacity's mixer stops before writing a frame.
+    // Supply silence for this render and bypass effects to keep its samples exactly zero.
+    if (exportTracks.empty()) {
+        const auto track = WaveTrackFactory::Get(project).Create(channels, int16Sample, rate);
+        track->InsertSilence(0.0, endTime);
+        silence = trackList.Add(track);
+        masterEffects.SetActive(false);
+    }
     ExportPCM exporter;
     for (int format = 0; format < exporter.GetFormatCount(); ++format) {
         if (exporter.GetFormatInfo(format).format != "WAV") {
@@ -241,8 +302,7 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         auto processor = exporter.CreateProcessor(format);
         ExportProcessor::Parameters parameters;
         if (!exporter.ParseConfig(format, "{}", parameters)
-            || !processor->Initialize(project, parameters, wxPath(path), 0.0, TrackList::Get(project).GetEndTime(),
-                                      false, rate, stereo ? 2 : 1)) {
+            || !processor->Initialize(project, parameters, wxPath(path), 0.0, endTime, false, rate, channels)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
         ExportProgress progress;
@@ -289,14 +349,10 @@ QJsonObject run(const QJsonObject& request)
     const auto tracks = waveTracks(project);
     const auto wav = request.value("staged_wave").toString();
     const bool save = request.value("save_project").toBool();
-    if (save || !wav.isEmpty()) {
-        if (RealtimeEffectList::Get(project).GetStatesCount() != 0) {
-            throw std::runtime_error("headless saving and export do not currently support master realtime effects");
-        }
-        for (auto* track : tracks) {
-            if (RealtimeEffectList::Get(*track).GetStatesCount() != 0) {
-                throw std::runtime_error("headless saving and export do not currently support track realtime effects");
-            }
+    if (save) {
+        requireEffects(RealtimeEffectList::Get(project), "master", true);
+        for (const auto* track : tracks) {
+            requireEffects(RealtimeEffectList::Get(*track), "track " + track->GetName().ToStdString(), true);
         }
     }
     applyEdits(tracks, request.value("edits").toArray());
@@ -352,6 +408,7 @@ int main(int argc, char** argv)
         if (!ProjectFileIO::InitializeSQL()) {
             throw std::runtime_error("Audacity SQLite initialization failed");
         }
+        const RealtimeEffectState::EffectFactory::Scope effectFactory{builtinEffectFactory};
         const auto result = QJsonDocument(run(data.object())).toJson(QJsonDocument::Compact);
         QSaveFile output(QString::fromUtf8(argv[2]));
         if (!output.open(QIODevice::WriteOnly) || output.write(result) != result.size() || !output.commit()) {
