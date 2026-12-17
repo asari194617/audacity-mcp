@@ -8,9 +8,9 @@
    output file lengths and listen to the filtered outputs.
 3. Run the same manifest again. Check that existing output files remain intact
    and that the second command reports a failure in each job.
-4. Start the configured MCP server with `--enable-writes` and use
+4. Start the configured MCP server with `--enable-file-output` and use
    `audacity_process_batch` with two fresh output paths. Compare its results to
-   the CLI results.
+   the CLI results. Check that the server omits `audacity_invoke_menu`.
 
 ## Desktop
 
@@ -22,3 +22,6 @@
    updated title. Check that the project is empty.
 4. Repeat the track creation with an incorrect expected window title. Check
    that it reports the mismatch and the project stays empty.
+5. Start the configured MCP server with `--enable-desktop-writes` and repeat
+   the menu inspection and dispatch using MCP. Check that the server omits
+   `audacity_process_batch` and `audacity_process_projects`.

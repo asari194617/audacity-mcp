@@ -23,8 +23,8 @@ func run() int {
 	controller := desktop.New(desktop.Native{})
 	engine := audio.NewEngine()
 	projectEngine := projects.NewEngine(projects.DefaultWorker())
-	app := command.App{Desktop: controller, Audio: engine, Projects: projectEngine, Serve: func(ctx context.Context, writes bool) error {
-		return server.New(controller, engine, projectEngine, writes).Run(ctx, &mcp.StdioTransport{})
+	app := command.App{Desktop: controller, Audio: engine, Projects: projectEngine, Serve: func(ctx context.Context, options server.Options) error {
+		return server.NewWithOptions(controller, engine, projectEngine, options).Run(ctx, &mcp.StdioTransport{})
 	}}
 	return app.Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
