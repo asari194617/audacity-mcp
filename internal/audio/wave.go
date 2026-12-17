@@ -6,21 +6,31 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 )
 
 type wave struct {
-	channels   int
-	rate       int
-	bits       int
-	format     int
-	dataOffset int64
-	dataSize   int64
+	channels    int
+	rate        int
+	bits        int
+	format      int
+	channelMask uint32
+	extensible  bool
+	dataOffset  int64
+	dataSize    int64
 }
 
 func (w wave) frameBytes() int { return w.channels * (w.bits / 8) }
 func (w wave) frames() int64   { return w.dataSize / int64(w.frameBytes()) }
 
+const (
+	waveFormatFloat      = 3
+	waveFormatExtensible = 0xfffe
+)
+
 var le = binary.LittleEndian
+
+var waveSubformatGUIDTail = [12]byte{0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}
 
 func readWave(file io.ReadSeeker, fileSize int64) (wave, error) {
 	var root [12]byte
@@ -91,24 +101,25 @@ func readWaveFormat(r io.Reader, size int64, w *wave) error {
 	w.channels = int(le.Uint16(fmtBytes[2:4]))
 	w.rate = int(le.Uint32(fmtBytes[4:8]))
 	w.bits = int(le.Uint16(fmtBytes[14:16]))
-	if w.format == 0xfffe {
+	if w.format == waveFormatExtensible {
 		if size < 40 {
 			return errors.New("truncated WAVE extensible format")
 		}
 		if _, err := io.ReadFull(r, fmtBytes[16:]); err != nil {
 			return err
 		}
-		guidTail := [12]byte{0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}
 		if le.Uint16(fmtBytes[16:18]) < 22 || int64(le.Uint16(fmtBytes[16:18])) > size-18 ||
-			int(le.Uint16(fmtBytes[18:20])) != w.bits || string(fmtBytes[28:40]) != string(guidTail[:]) {
+			int(le.Uint16(fmtBytes[18:20])) != w.bits || string(fmtBytes[28:40]) != string(waveSubformatGUIDTail[:]) {
 			return errors.New("unsupported WAVE extensible format")
 		}
+		w.extensible = true
+		w.channelMask = le.Uint32(fmtBytes[20:24])
 		w.format = int(le.Uint32(fmtBytes[24:28]))
 	}
 	if w.channels < 1 || w.channels > 8 || w.rate < 1 || w.rate > 768000 {
 		return errors.New("WAVE requires 1–8 channels and a sample rate up to 768000 Hz")
 	}
-	if !(w.format == 1 && (w.bits == 16 || w.bits == 24 || w.bits == 32)) && !(w.format == 3 && w.bits == 32) {
+	if !(w.format == 1 && (w.bits == 16 || w.bits == 24 || w.bits == 32)) && !(w.format == waveFormatFloat && w.bits == 32) {
 		return fmt.Errorf("unsupported WAVE encoding (format %d, %d bits)", w.format, w.bits)
 	}
 	if int(le.Uint16(fmtBytes[12:14])) != w.frameBytes() ||
@@ -124,7 +135,7 @@ func decodeSamples(raw []byte, samples []float32, w wave) error {
 		data := raw[index*width:]
 		var value float32
 		switch {
-		case w.format == 3:
+		case w.format == waveFormatFloat:
 			value = math.Float32frombits(le.Uint32(data))
 		case w.bits == 16:
 			value = float32(int16(le.Uint16(data))) / 32768
@@ -143,28 +154,56 @@ func decodeSamples(raw []byte, samples []float32, w wave) error {
 	return nil
 }
 
-func writeWaveHeader(w io.Writer, channels, rate int, frames int64) error {
-	const headerBytes = 56
-	dataBytes := frames * int64(channels) * 4
-	if dataBytes > math.MaxUint32-(headerBytes-8) {
+func writeWaveHeader(out io.Writer, w wave, frames int64) error {
+	const (
+		floatBits            = 32
+		floatBytes           = floatBits / 8
+		formatStart          = 20
+		standardFormatSize   = 16
+		extensibleFormatSize = 40
+		trailerSize          = 20 // fact chunk and data chunk header
+	)
+	formatSize := standardFormatSize
+	if w.extensible || w.channels > 2 {
+		formatSize = extensibleFormatSize
+	}
+	headerSize := formatStart + formatSize + trailerSize
+	blockAlign := w.channels * floatBytes
+	dataBytes := frames * int64(blockAlign)
+	if dataBytes > math.MaxUint32-int64(headerSize-8) {
 		return errors.New("output is too large for a RIFF/WAVE file")
 	}
-	var header [headerBytes]byte
+
+	var header [formatStart + extensibleFormatSize + trailerSize]byte
 	copy(header[:], "RIFF")
-	le.PutUint32(header[4:8], uint32(dataBytes+headerBytes-8))
+	le.PutUint32(header[4:8], uint32(dataBytes+int64(headerSize-8)))
 	copy(header[8:], "WAVEfmt ")
-	le.PutUint32(header[16:20], 16)
-	le.PutUint16(header[20:22], 3)
-	le.PutUint16(header[22:24], uint16(channels))
-	le.PutUint32(header[24:28], uint32(rate))
-	le.PutUint32(header[28:32], uint32(rate*channels*4))
-	le.PutUint16(header[32:34], uint16(channels*4))
-	le.PutUint16(header[34:36], 32)
-	copy(header[36:], "fact")
-	le.PutUint32(header[40:44], 4)
-	le.PutUint32(header[44:48], uint32(frames))
-	copy(header[48:], "data")
-	le.PutUint32(header[52:56], uint32(dataBytes))
-	_, err := w.Write(header[:])
+	le.PutUint32(header[16:20], uint32(formatSize))
+	le.PutUint16(header[20:22], waveFormatFloat)
+	le.PutUint16(header[22:24], uint16(w.channels))
+	le.PutUint32(header[24:28], uint32(w.rate))
+	le.PutUint32(header[28:32], uint32(w.rate*blockAlign))
+	le.PutUint16(header[32:34], uint16(blockAlign))
+	le.PutUint16(header[34:36], floatBits)
+	if formatSize == extensibleFormatSize {
+		le.PutUint16(header[20:22], waveFormatExtensible)
+		le.PutUint16(header[36:38], 22)
+		le.PutUint16(header[38:40], floatBits)
+		// Leave the mask at zero unless it assigns every channel to a defined speaker.
+		const knownSpeakerBits = 0x3ffff
+		if w.channelMask&^knownSpeakerBits == 0 && bits.OnesCount32(w.channelMask) == w.channels {
+			le.PutUint32(header[40:44], w.channelMask)
+		}
+		le.PutUint32(header[44:48], waveFormatFloat)
+		copy(header[48:60], waveSubformatGUIDTail[:])
+	}
+
+	trailer := header[formatStart+formatSize : headerSize]
+	copy(trailer[:4], "fact")
+	le.PutUint32(trailer[4:8], 4)
+	le.PutUint32(trailer[8:12], uint32(frames))
+	copy(trailer[12:16], "data")
+	le.PutUint32(trailer[16:20], uint32(dataBytes))
+	_, err := out.Write(header[:headerSize])
 	return err
 }

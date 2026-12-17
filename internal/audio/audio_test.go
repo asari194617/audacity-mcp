@@ -18,7 +18,7 @@ func ptr[T any](v T) *T { return &v }
 func makeWave(t *testing.T, path string, rate, channels int, samples []float32) {
 	t.Helper()
 	var file bytes.Buffer
-	if err := writeWaveHeader(&file, channels, rate, int64(len(samples)/channels)); err != nil {
+	if err := writeWaveHeader(&file, wave{channels: channels, rate: rate}, int64(len(samples)/channels)); err != nil {
 		t.Fatal(err)
 	}
 	if err := binary.Write(&file, le, samples); err != nil {

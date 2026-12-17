@@ -57,8 +57,19 @@ JSON
 Each job trims the requested time range and applies its effects in order.
 Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
 with one to eight channels. Outputs are float 32-bit WAV at the source sample
-rate. Effects include Butterworth low-pass and high-pass, amplify, invert,
-and linear fades. Consult `effects` for parameters.
+rate and keep the source channel order. Effects include Butterworth low-pass
+and high-pass, amplify, invert, and linear fades. Consult `effects` for
+parameters.
+
+Classic mono and stereo inputs keep the classic WAV header. Multichannel or
+WAVE_FORMAT_EXTENSIBLE inputs produce WAVE_FORMAT_EXTENSIBLE float output.
+The output preserves a source speaker mask when it assigns each channel to a
+defined WAV speaker position. Missing masks, masks with reserved speaker
+bits, and masks with a speaker count that differs from the channel count
+produce an unspecified layout (a zero mask in extensible output).
+
+The batch renderer writes new WAV headers and audio data. It drops ancillary
+RIFF chunks such as cue points, broadcast metadata, and INFO tags.
 
 The default is up to four workers per batch. The server shares a
 process-wide limit across requests, capped at 16 or the available Go CPU
