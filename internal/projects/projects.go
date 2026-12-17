@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/batchpaths"
 )
 
 type Edit struct {
@@ -156,37 +158,15 @@ func verifyWorker(ctx context.Context, path string) error {
 }
 
 func checkDestinations(jobs []Job) error {
-	outputs := map[string]struct{}{}
-	sources := map[string]struct{}{}
-	for _, job := range jobs {
-		if input, err := filepath.Abs(job.Input); err == nil {
-			if real, err := filepath.EvalSymlinks(input); err == nil {
-				sources[real] = struct{}{}
-			}
+	paths := make([]batchpaths.Job, len(jobs))
+	for index, job := range jobs {
+		input := job.Input
+		if input != "" {
+			input = filepath.Clean(input)
 		}
+		paths[index] = batchpaths.Job{Input: input, Outputs: []string{job.OutputProject, job.OutputWAV}}
 	}
-	for _, job := range jobs {
-		for _, name := range []string{job.OutputProject, job.OutputWAV} {
-			if name == "" {
-				continue
-			}
-			absolute, err := filepath.Abs(name)
-			if err != nil {
-				return err
-			}
-			if parent, err := filepath.EvalSymlinks(filepath.Dir(absolute)); err == nil {
-				absolute = filepath.Join(parent, filepath.Base(absolute))
-			}
-			if _, used := outputs[absolute]; used {
-				return fmt.Errorf("duplicate output path %q", name)
-			}
-			if _, source := sources[absolute]; source {
-				return fmt.Errorf("an output path is also an input project: %q", name)
-			}
-			outputs[absolute] = struct{}{}
-		}
-	}
-	return nil
+	return batchpaths.Check(paths, true)
 }
 
 func (e *Engine) runJob(ctx context.Context, worker string, job Job) (result JobResult, err error) {

@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,6 +67,38 @@ func TestBatchProcessesIndependentFilesAndKeepsOrder(t *testing.T) {
 	_, two := readSamples(t, b)
 	if w.channels != 2 || w.rate != 8000 || len(one) != 4 || math.Abs(float64(one[2]-1)) > 1e-5 || two[0] != -.25 || two[7] != 0 {
 		t.Fatalf("wrong samples: %v %v", one, two)
+	}
+}
+
+func TestBatchRejectsDependenciesBeforePublishing(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.wav")
+	makeWave(t, source, 8000, 1, []float32{.25, -.25})
+	intermediate := filepath.Join(dir, "intermediate.wav")
+	output := filepath.Join(dir, "output.wav")
+	alias := filepath.Join(dir, "future-input.wav")
+	if err := os.Symlink(filepath.Base(intermediate), alias); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := NewEngine()
+	for _, input := range []string{intermediate, alias} {
+		for _, workers := range []int{1, 2} {
+			result, err := engine.Run(t.Context(), Batch{Workers: workers, Jobs: []Job{
+				{Input: source, Output: intermediate},
+				{Input: input, Output: output},
+			}})
+			if err == nil || !strings.Contains(err.Error(), "job 1 output") ||
+				!strings.Contains(err.Error(), "job 2 input") ||
+				!strings.Contains(err.Error(), "sequential requests") || len(result.Jobs) != 0 {
+				t.Fatalf("input %q, workers %d: got %+v, %v", input, workers, result, err)
+			}
+			for _, path := range []string{intermediate, output} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("workers %d: a rejected batch published %q (lstat error %v)", workers, path, err)
+				}
+			}
+		}
 	}
 }
 

@@ -22,6 +22,14 @@ is checked between blocks and before publication. The writer opens a temporary
 file in the destination directory and publishes it with an atomic no-overwrite
 link. Existing files and outputs from other workers remain intact.
 
+Both batch engines check for inputs that overlap another job's output before
+starting work. This includes an intermediate file that does not exist yet.
+Submit dependent stages as sequential requests. Existing paths are matched
+by file identity. For missing paths, validation compares the remaining path
+below the nearest existing ancestor. On macOS, the comparison respects the
+volume's reported case sensitivity. On APFS, it also accounts for canonical
+Unicode equivalents. [Apple File System FAQ](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html)
+
 WAV batches use this in-process path. Project jobs use the separate
 [console worker](headless-projects.md). Audacity's project, wave-track and PCM
 export classes run in that worker under QCoreApplication. The Go coordinator

@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/asari194617/audacity-mcp/internal/batchpaths"
 )
 
 type Job struct {
@@ -65,7 +67,7 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if batch.Workers < 0 || batch.Workers > 16 {
 		return BatchResult{}, errors.New("workers must be between 1 and 16, or 0 for the default")
 	}
-	if err := checkOutputs(batch.Jobs); err != nil {
+	if err := checkPaths(batch.Jobs); err != nil {
 		return BatchResult{}, err
 	}
 	workers := batch.Workers
@@ -109,25 +111,12 @@ func (e *Engine) runWithSlot(ctx context.Context, job Job) (JobResult, error) {
 	}
 }
 
-func checkOutputs(jobs []Job) error {
-	seen := make(map[string]struct{}, len(jobs))
-	for _, job := range jobs {
-		if job.Output == "" {
-			continue
-		}
-		path, err := filepath.Abs(job.Output)
-		if err != nil {
-			return err
-		}
-		if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-			path = filepath.Join(parent, filepath.Base(path))
-		}
-		if _, exists := seen[path]; exists {
-			return fmt.Errorf("duplicate output path %q", job.Output)
-		}
-		seen[path] = struct{}{}
+func checkPaths(jobs []Job) error {
+	paths := make([]batchpaths.Job, len(jobs))
+	for index, job := range jobs {
+		paths[index] = batchpaths.Job{Input: job.Input, Outputs: []string{job.Output}}
 	}
-	return nil
+	return batchpaths.Check(paths, false)
 }
 
 func processFile(ctx context.Context, job Job) (JobResult, error) {

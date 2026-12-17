@@ -126,6 +126,38 @@ func TestParallelProjectJobsKeepOrderAndSourceFiles(t *testing.T) {
 	}
 }
 
+func TestProjectBatchRejectsDependenciesBeforePublishing(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.aup3")
+	files(t, source)
+	intermediate := filepath.Join(dir, "intermediate.aup4")
+	wav := filepath.Join(dir, "export.wav")
+	output := filepath.Join(dir, "output.aup4")
+	parentAlias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, parentAlias); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parentAlias, filepath.Base(intermediate))
+
+	engine := NewEngine(testWorker(t))
+	for _, workers := range []int{1, 2} {
+		result, err := engine.Run(t.Context(), Batch{Workers: workers, Jobs: []Job{
+			{Input: alias, OutputProject: output},
+			{Input: source, OutputProject: intermediate, OutputWAV: wav},
+		}})
+		if err == nil || !strings.Contains(err.Error(), "job 2 output") ||
+			!strings.Contains(err.Error(), "job 1 input") ||
+			!strings.Contains(err.Error(), "sequential requests") || len(result.Jobs) != 0 {
+			t.Fatalf("workers %d: got %+v, %v", workers, result, err)
+		}
+		for _, path := range []string{intermediate, wav, output} {
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("workers %d: a rejected batch published %q (lstat error %v)", workers, path, err)
+			}
+		}
+	}
+}
+
 func TestFailedProjectIsIndependentAndNeverOverwrites(t *testing.T) {
 	dir := t.TempDir()
 	good, invalid := filepath.Join(dir, "example.aup4"), filepath.Join(dir, "invalid.aup3")
