@@ -13,6 +13,68 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/progress"
 )
 
+func TestWAVPublicationChecksDestinationBeforeAndAfterRendering(t *testing.T) {
+	for _, mode := range []string{"unrestricted", "restricted"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "output.wav")
+			publish := func(build func(io.Writer) error) error {
+				return publishWAV(t.Context(), path, build)
+			}
+			if mode == "restricted" {
+				policy, err := filescope.New(nil, []string{dir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer policy.Close()
+				output, err := policy.OpenOutput(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer output.Close()
+				publish = func(build func(io.Writer) error) error {
+					return publishScopedWAV(t.Context(), output, build)
+				}
+			}
+
+			// Another writer claims the name after our initial check.
+			err := publish(func(io.Writer) error {
+				return os.WriteFile(path, []byte("winner"), 0600)
+			})
+			if jobs.NewOutcome(err).ErrorCode != jobs.OutputExists {
+				t.Fatalf("late collision returned %v", err)
+			}
+			retry := func() {
+				t.Helper()
+				err := publish(func(io.Writer) error {
+					t.Fatal("render called with an occupied destination")
+					return nil
+				})
+				if jobs.NewOutcome(err).ErrorCode != jobs.OutputExists {
+					t.Fatalf("occupied destination returned %v", err)
+				}
+			}
+			retry()
+			if data, err := os.ReadFile(path); err != nil || string(data) != "winner" {
+				t.Fatalf("competing output = %q, %v", data, err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("missing.wav", path); err != nil {
+				t.Fatal(err)
+			}
+			retry()
+			if target, err := os.Readlink(path); err != nil || target != "missing.wav" {
+				t.Fatalf("dangling symlink = %q, %v", target, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Fatalf("output directory after collisions: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestWAVCancellationAfterStagingPreventsPublication(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
