@@ -1,12 +1,14 @@
 package projects
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
@@ -198,5 +200,26 @@ func TestDryRunProjectReportsUnavailableWorkerAndLocalFindings(t *testing.T) {
 		result.Jobs[0].ErrorCode != jobs.WorkerUnavailable || dryRunCheck(t, result.Jobs[0], "wav_destination").ErrorCode != jobs.OutputExists ||
 		dryRunCheck(t, result.Jobs[0], "project").Status != "skipped" || result.Jobs[1].ErrorCode != jobs.InvalidJob {
 		t.Fatal(result, err)
+	}
+}
+
+func TestDryRunProbeTimeoutDoesNotQueueLocalChecks(t *testing.T) {
+	dir := t.TempDir()
+	source, occupied := filepath.Join(dir, "source.aup4"), filepath.Join(dir, "existing.wav")
+	files(t, source, occupied)
+	engine := NewEngine(filepath.Join(dir, "worker"))
+	engine.probeTimeout = 20 * time.Millisecond
+	engine.slots = make(chan struct{}, 1)
+	engine.slots <- struct{}{}
+
+	// Keep the worker slot occupied until after the dry run returns. A second
+	// queue attempt would stall until the caller's own deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	result, err := engine.Run(ctx, Batch{DryRun: true, Jobs: []Job{{Input: source, OutputWAV: occupied}}})
+	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) || result.ErrorCode != jobs.DeadlineExceeded ||
+		len(result.Jobs) != 1 || dryRunCheck(t, result.Jobs[0], "wav_destination").ErrorCode != jobs.OutputExists ||
+		dryRunCheck(t, result.Jobs[0], "project").Status != "skipped" || len(engine.slots) != 1 {
+		t.Fatal(ctx.Err(), result, err)
 	}
 }

@@ -97,7 +97,13 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 		workers = DefaultWorkers
 	}
 	responseBytes := min(maxWorkerResponseBytes, batchResponseBytes/len(batch.Jobs))
-	results := batchrun.Run(ctx, e.slots, workers, batch.Jobs, func(ctx context.Context, job Job) (JobResult, error) {
+	slots := e.slots
+	if workerErr != nil {
+		// Only local dry-run checks remain. Run them serially without
+		// queuing again for a worker slot after a failed probe.
+		slots = make(chan struct{}, 1)
+	}
+	results := batchrun.Run(ctx, slots, workers, batch.Jobs, func(ctx context.Context, job Job) (JobResult, error) {
 		if batch.DryRun {
 			return e.validateProject(ctx, worker, job, responseBytes, workerErr)
 		}
