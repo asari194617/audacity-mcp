@@ -83,7 +83,7 @@ Read the report in `result.structuredContent`.
 
 | Report field | Operation |
 | --- | --- |
-| `wav.inspect.available` | Read WAV headers with `audacity_probe_wav` |
+| `wav.inspect.available` | Read WAV headers or scan samples for loudness and silence |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
@@ -113,6 +113,12 @@ path.
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"audacity_list_effects","arguments":{}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"audacity_process_batch","arguments":{"workers":2,"jobs":[{"input":"/absolute/path/audio/source.wav","output":"/absolute/path/audio/output/voice.wav","effects":[{"type":"high_pass","cutoff_hz":80},{"type":"amplify","db":-3}]}]}}}
 ```
+
+Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
+published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Both
+scans work with file output disabled. For `audacity_process_batch`, each job
+can set a [normalization target](normalization.md) after effects and select
+a [preview interval](preview.md) on the trimmed timeline.
 
 ## Saved Audacity projects
 
