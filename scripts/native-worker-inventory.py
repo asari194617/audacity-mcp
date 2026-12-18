@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import subprocess
 
+import audacity_source
+
 
 def run(*command, env=None):
     return subprocess.check_output(command, env=env, text=True).strip()
@@ -115,7 +117,16 @@ def main():
             raise ValueError(f"worker loaded a library outside the audited roots: {path}")
 
     recipes = upstream / "muse_deps"
-    recipes_revision = run("git", "-C", recipes, "rev-parse", "HEAD")
+    if (upstream / ".git").exists():
+        revision = run("git", "-C", upstream, "rev-parse", "HEAD")
+        submodules = run("git", "-C", upstream, "submodule", "status", "--recursive").splitlines()
+        recipes_revision = run("git", "-C", recipes, "rev-parse", "HEAD")
+    else:
+        # Only attribute the Git pins to a verified archive tree.
+        audacity_source.verify(upstream)
+        revision = audacity_source.REVISION
+        submodules = [f" {rev} {name}" for name, rev in audacity_source.SUBMODULES.items()]
+        recipes_revision = audacity_source.SUBMODULES["muse_deps"]
     lock = [entry.split() for entry in (recipes / "prebuilt.lock").read_text().splitlines()]
     packages = {
         name: native_package(name, package_inputs[name], runtime_inputs[name],
@@ -140,8 +151,8 @@ def main():
         "worker": {"sha256": sha256(worker), "architecture": run("xcrun", "lipo", "-archs", worker)},
         "audacity": {
             "version": version,
-            "revision": run("git", "-C", upstream, "rev-parse", "HEAD"),
-            "submodules": run("git", "-C", upstream, "submodule", "status", "--recursive").splitlines(),
+            "revision": revision,
+            "submodules": submodules,
         },
         "muse_deps_revision": recipes_revision,
         "native_packages": packages,

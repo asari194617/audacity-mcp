@@ -104,8 +104,22 @@ jobs:
               matrix.arch, steps.runtime-inputs.outputs.toolchain, env.QT_VERSION,
               env.CMAKE_VERSION, env.NINJA_VERSION, env.AQT_VERSION,
               hashFiles('native/project-worker/**', 'scripts/build-project-worker.sh',
+              'scripts/audacity_source.py', 'scripts/package-native-source.sh',
               'scripts/package-macos-runtime.sh', 'scripts/package-project-runtime.py', 'scripts/native-worker-inventory.py',
               'scripts/fetch-qt-source.sh', 'LICENSES/NativeRuntime.txt', 'LICENSES/Audacity.txt')) }}
+      - name: Archive and verify the Audacity and Qt sources outside Git
+        if: matrix.arch == 'arm64'
+        run: |
+          qt_source="$RUNNER_TEMP/audacity-runtime/qt-source"
+          if [[ ! -d "$qt_source" ]]; then
+            scripts/fetch-qt-source.sh "$qt_source" "$RUNNER_TEMP/qt-licenses"
+          fi
+          scripts/package-native-source.sh .audacity-source "$qt_source" dist/native-source
+          (cd dist/native-source && shasum -a 256 -c NATIVE-SHA256SUMS)
+          extracted="$RUNNER_TEMP/audacity-extracted"
+          mkdir "$extracted"
+          tar -xzf dist/native-source/audacity-4.0.2-source.tar.gz -C "$extracted"
+          scripts/test-audacity-source.sh "$extracted"
       - name: Install Audacity build tools and Qt
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
@@ -123,11 +137,15 @@ jobs:
           AUDACITY_BUILD_JOBS: ${{ matrix.build_jobs }}
         run: |
           qt="$RUNNER_TEMP/audacity-qt/$QT_VERSION/macos"
-          scripts/build-project-worker.sh .audacity-source "$RUNNER_TEMP/audacity-build" "$qt"
-          scripts/package-macos-runtime.sh "$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker" \
+          upstream=.audacity-source
+          if [[ "${{ matrix.arch }}" == arm64 ]]; then upstream="$RUNNER_TEMP/audacity-extracted"; fi
+          scripts/build-project-worker.sh "$upstream" "$RUNNER_TEMP/audacity-build" "$qt"
+          worker="$RUNNER_TEMP/audacity-build/project-worker/audacity-project-worker"
+          test "$("$worker" --protocol-version)" = 1
+          scripts/package-macos-runtime.sh "$worker" \
             "$qt" "$RUNNER_TEMP/audacity-runtime/qt-source" "$RUNNER_TEMP/audacity-runtime"
           evidence="$RUNNER_TEMP/audacity-runtime/dependencies"
-          python3 scripts/native-worker-inventory.py .audacity-source "$RUNNER_TEMP/audacity-build" \
+          python3 scripts/native-worker-inventory.py "$upstream" "$RUNNER_TEMP/audacity-build" \
             "$qt" "$evidence/native-worker-inventory.json"
           cp "$qt"/sbom/*.spdx.json "$evidence/"
           mv "$RUNNER_TEMP/audacity-build" "$RUNNER_TEMP/audacity-build-hidden"
@@ -156,9 +174,6 @@ jobs:
           name: native-worker-dependencies-${{ matrix.arch }}
           path: ${{ runner.temp }}/audacity-runtime/dependencies/
           if-no-files-found: error
-      - name: Archive the exact Audacity and Qt sources
-        if: matrix.arch == 'arm64'
-        run: scripts/package-native-source.sh .audacity-source "$RUNNER_TEMP/audacity-runtime/qt-source" dist/native-source
       - name: Upload native corresponding source
         if: matrix.arch == 'arm64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -364,9 +379,13 @@ jobs:
         with:
           name: audacity-mcp-macos-universal
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audacity-mcp-native-source
+          path: release
       - name: Verify the downloaded checksums
         working-directory: release
-        run: sha256sum --strict -c SHA256SUMS
+        run: sha256sum --strict -c SHA256SUMS NATIVE-SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -374,3 +393,4 @@ jobs:
             release/audacity-mcp-source.tar.gz
             release/dependency-inventory.txt
             release/SHA256SUMS
+            release/NATIVE-SHA256SUMS

@@ -16,10 +16,50 @@ codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-fil
 
 ## Build on macOS
 
-Use Go, Git, CMake, Ninja, Python 3.9 or newer, and Xcode command line tools.
-Install the official Qt 6.10.1 development distribution with Qt5Compat,
-NetworkAuth, ShaderTools, WebSockets, Graphs and Quick3D. The Audacity build
-resolves its remaining dependencies.
+Install Git, CMake, Ninja, Python 3.9 or newer, and the Xcode command line
+tools. The launcher also requires Go. Both worker builds below use the official
+Qt 6.10.1 macOS development distribution with Qt5Compat, NetworkAuth,
+ShaderTools, WebSockets, Graphs and Quick3D. Audacity downloads additional
+dependencies during configuration.
+
+### Rebuild from the release archives
+
+Download the contents of `audacity-mcp-macos-universal` and
+`audacity-mcp-native-source` from the same CI run or release into an empty
+directory. [Authenticate both checksum lists](release-provenance.md#verify-a-download)
+before using the archives. Run these commands from that directory.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+shasum -a 256 -c NATIVE-SHA256SUMS
+tar -xzf audacity-mcp-source.tar.gz
+mkdir audacity-upstream
+tar -xzf audacity-4.0.2-source.tar.gz -C audacity-upstream
+cd audacity-mcp-source
+qt=/absolute/path/to/Qt/6.10.1/macos
+scripts/build-project-worker.sh ../audacity-upstream ../audacity-build "$qt"
+../audacity-build/project-worker/audacity-project-worker --protocol-version
+```
+
+The worker should print `1`. The build checks the extracted file names,
+executable bits and contents against a SHA-256 digest pinned in
+`scripts/audacity_source.py` for the Audacity revision in `README.txt` and its
+two submodules. Keep the extraction separate from the build directory. If the
+check fails, verify the downloads and extract into a new empty directory.
+
+To rebuild the portable launcher too, stay in `audacity-mcp-source` and pass
+the directory containing the two Qt source archives. Those archives supply
+license texts for packaging. The worker still needs the installed Qt SDK.
+
+```sh
+scripts/build-macos-portable.sh ../audacity-build/project-worker/audacity-project-worker \
+  "$qt" .. dist/audacity-desktop-mcp
+```
+
+### Build from a Git checkout
+
+From an Audacity MCP checkout, clone the pinned Audacity release and its
+submodules. The build checks the checkout's own Git revision.
 
 ```sh
 git clone --branch Audacity-4.0.2 --depth 1 https://github.com/audacity/audacity.git audacity-upstream
