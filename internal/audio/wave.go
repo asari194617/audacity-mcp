@@ -75,13 +75,19 @@ func readWaveContext(ctx context.Context, file io.ReadSeeker, fileSize int64) (w
 		if _, err := io.ReadFull(file, chunk[:]); err != nil {
 			return wave{}, err
 		}
+		id := string(chunk[:4])
 		start := offset + 8
 		size := int64(le.Uint32(chunk[4:8]))
-		next := start + size + (size & 1)
+		next := start + size
+		// Python's wave writer can omit the pad byte after the final data chunk.
+		finalData := id == "data" && next == end
+		if size&1 != 0 && !finalData {
+			next++
+		}
 		if next > end {
 			return wave{}, errors.New("truncated WAVE chunk")
 		}
-		switch string(chunk[:4]) {
+		switch id {
 		case "fmt ":
 			if haveFormat {
 				return wave{}, errors.New("multiple WAVE format chunks")

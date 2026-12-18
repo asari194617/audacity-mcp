@@ -102,6 +102,9 @@ with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
 and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
 
+Both `probe` and `batch` accept an odd-sized final `data` chunk without a pad
+byte when its complete audio payload ends exactly at the RIFF boundary.
+
 Classic mono and stereo inputs keep a classic WAV header. Multichannel or
 WAVE_FORMAT_EXTENSIBLE inputs produce extensible float WAV. A source speaker
 mask is preserved when it assigns each channel to a defined WAV speaker
