@@ -243,6 +243,9 @@ func (c *Controller) Invoke(path []string, expectedWindow, observationID *string
 		}
 	}
 	if expectedWindow != nil && (result.FocusedWindowBefore == nil || *result.FocusedWindowBefore != *expectedWindow) {
+		// Menu resolution may have changed focus since the initial check.
+		c.invalidateDifferentWindow(session, app, window)
+		result.RequiresObservation = observationID != nil && c.targetWindow == nil
 		return result.reject(errors.New("the focused Audacity window changed. Inspect it before retrying"))
 	}
 	if observationID != nil {
