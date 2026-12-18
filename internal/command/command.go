@@ -85,7 +85,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		if parseErr != nil {
 			return inputError(diagnostics, parseErr.Error())
 		}
-		result, _ := app.Desktop.Invoke(path, expected, nil)
+		result, _ := app.Desktop.Invoke(ctx, path, expected, nil)
 		value = result
 		if result.Outcome != desktop.Dispatched {
 			exit = executionError(diagnostics, errors.New(result.Message))

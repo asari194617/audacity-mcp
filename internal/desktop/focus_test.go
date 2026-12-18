@@ -29,7 +29,7 @@ func TestTitleGuardInvalidatesObservationOnFocusChange(t *testing.T) {
 				id = &before.ID
 			}
 			f.onEnabled = func() { f.window = 11 }
-			out, err := c.Invoke(path, before.FocusedWindow, id)
+			out, err := c.Invoke(t.Context(), path, before.FocusedWindow, id)
 			if err == nil || out.Outcome != Rejected || out.RequiresObservation != tt.withID || f.pressed || f.retained != 0 {
 				t.Errorf("focus change: %+v, error %v, pressed %v, retained %d", out, err, f.pressed, f.retained)
 			}
@@ -37,7 +37,7 @@ func TestTitleGuardInvalidatesObservationOnFocusChange(t *testing.T) {
 			// Returning to the original window must not revive the old ID.
 			f.onEnabled = nil
 			f.window = 8
-			out, err = c.Invoke(path, before.FocusedWindow, &before.ID)
+			out, err = c.Invoke(t.Context(), path, before.FocusedWindow, &before.ID)
 			if !errors.Is(err, errStaleObservation) || out.Outcome != Rejected || !out.RequiresObservation || f.pressed {
 				t.Fatalf("stale retry: %+v, error %v, pressed %v", out, err, f.pressed)
 			}
@@ -49,7 +49,7 @@ func TestTitleGuardInvalidatesObservationOnFocusChange(t *testing.T) {
 				}
 				id = &fresh.ID
 			}
-			out, err = c.Invoke(path, before.FocusedWindow, id)
+			out, err = c.Invoke(t.Context(), path, before.FocusedWindow, id)
 			if err != nil || out.Outcome != Dispatched || !f.pressed {
 				t.Fatalf("valid retry: %+v, error %v, pressed %v", out, err, f.pressed)
 			}

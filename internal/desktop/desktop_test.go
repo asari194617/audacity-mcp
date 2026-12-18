@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ type fakeBackend struct {
 	pressOutcome               Outcome
 	pressErr                   error
 	onPress, onEnabled         func()
+	metadataCalls              int
 	retained                   int
 	windowListError            error
 }
@@ -46,6 +48,7 @@ func fixture() *fakeBackend {
 }
 func (f *fakeBackend) Trusted(prompt bool) (bool, error) { f.prompted = prompt; return f.trusted, nil }
 func (f *fakeBackend) Metadata() (*string, []Application, error) {
+	f.metadataCalls++
 	return pointer("4.0.2"), f.apps, nil
 }
 func (f *fakeBackend) Open(int) (Session, error) { return f, nil }
@@ -125,7 +128,7 @@ func TestDesktopCompatibility(t *testing.T) {
 	if err != nil || len(menu.Items) != 1 || menu.Items[0].Title != "Split" {
 		t.Fatal(menu, err)
 	}
-	out, err := c.Invoke([]string{"Edit", "Clip", "Split"}, pointer("Demo"), nil)
+	out, err := c.Invoke(t.Context(), []string{"Edit", "Clip", "Split"}, pointer("Demo"), nil)
 	if err != nil || !out.Dispatched || !f.pressed {
 		t.Fatal(out, err)
 	}
@@ -145,7 +148,7 @@ func TestDesktopRefusesInvalidOrStaleActions(t *testing.T) {
 		{[]string{"Edit", ""}, "nonblank"},
 		{[]string{"Edit", "Clip", "Split"}, "window changed"},
 	} {
-		if _, err := c.Invoke(test.path, pointer("Wrong"), nil); err == nil || !strings.Contains(err.Error(), test.msg) {
+		if _, err := c.Invoke(t.Context(), test.path, pointer("Wrong"), nil); err == nil || !strings.Contains(err.Error(), test.msg) {
 			t.Fatal(test, err)
 		}
 	}
@@ -157,6 +160,70 @@ func TestDesktopRefusesInvalidOrStaleActions(t *testing.T) {
 	}
 	if f.pressed {
 		t.Fatal("invalid action dispatched")
+	}
+}
+
+func TestInvokeCanceledWhileQueued(t *testing.T) {
+	f := fixture()
+	c := New(f)
+	t.Cleanup(c.Close)
+	before := observeStatus(t, c)
+	reads := f.metadataCalls
+	path := []string{"Edit", "Clip", "Split"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Keep the desktop busy until the incoming request has been canceled.
+	c.mu.Lock()
+	started, done := make(chan struct{}), make(chan struct{})
+	var result ActionResult
+	var err error
+	go func() {
+		close(started)
+		result, err = c.Invoke(ctx, path, nil, &before.ID)
+		close(done)
+	}()
+	<-started
+	cancel()
+	c.mu.Unlock()
+	<-done
+	if !errors.Is(err, context.Canceled) || result.Outcome != Rejected || result.Dispatched || f.pressed || f.metadataCalls != reads {
+		t.Fatalf("queued call = %+v, %v, pressed %v, extra reads %d", result, err, f.pressed, f.metadataCalls-reads)
+	}
+	if result, err := c.Invoke(t.Context(), path, nil, &before.ID); err != nil || !result.Dispatched || !f.pressed {
+		t.Fatalf("subsequent call = %+v, %v", result, err)
+	}
+}
+
+func TestInvokeCancellationDuringPressPreservesOutcome(t *testing.T) {
+	for _, outcome := range []Outcome{Dispatched, Unknown} {
+		t.Run(string(outcome), func(t *testing.T) {
+			f := fixture()
+			c := New(f)
+			t.Cleanup(c.Close)
+			before := observeStatus(t, c)
+			path := []string{"Edit", "Clip", "Split"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.onPress, f.pressOutcome = cancel, outcome
+			result, err := c.Invoke(ctx, path, nil, &before.ID)
+			if err != nil || !f.pressed || result.Outcome != outcome || f.retained != 0 {
+				t.Fatalf("press = %+v, %v, retained %d", result, err, f.retained)
+			}
+			if outcome == Dispatched {
+				if !result.Dispatched || result.After == nil {
+					t.Fatalf("missing dispatch snapshot: %+v", result)
+				}
+				return
+			}
+			if result.Dispatched || !result.RequiresObservation {
+				t.Fatalf("missing unknown-outcome warning: %+v", result)
+			}
+			f.pressed = false
+			if retry, err := c.Invoke(t.Context(), path, nil, nil); err == nil || !retry.RequiresObservation || f.pressed {
+				t.Fatalf("allowed retry without observation: %+v, %v", retry, err)
+			}
+		})
 	}
 }
 
@@ -215,7 +282,7 @@ func TestObservationBindsFocusedWindowAndProcess(t *testing.T) {
 				t.Fatalf("menu did not reuse the observed window: %+v, %v", menu, err)
 			}
 			tt.change(f)
-			result, err := c.Invoke([]string{"Edit", "Clip", "Split"}, pointer("Demo"), &state.ID)
+			result, err := c.Invoke(t.Context(), []string{"Edit", "Clip", "Split"}, pointer("Demo"), &state.ID)
 			if !errors.Is(err, errStaleObservation) || result.Outcome != Rejected ||
 				!result.RequiresObservation || f.pressed || f.retained != 0 {
 				t.Fatalf("unexpected result %+v, error %v, pressed %v, retained %d", result, err, f.pressed, f.retained)
@@ -238,11 +305,11 @@ func TestObservationReissuedAfterDispatchOrObservedFocusChange(t *testing.T) {
 		t.Fatal("reused a preceding focus observation", before, other, fresh)
 	}
 	path := []string{"Edit", "Clip", "Split"}
-	result, err := c.Invoke(path, nil, &fresh.ID)
+	result, err := c.Invoke(t.Context(), path, nil, &fresh.ID)
 	if err != nil || result.Outcome != Dispatched || !result.Dispatched || result.After == nil || result.After.ID != "" || f.retained != 0 {
 		t.Fatalf("unexpected dispatch %+v, %v", result, err)
 	}
-	if result, err := c.Invoke(path, nil, &fresh.ID); !errors.Is(err, errStaleObservation) || result.Outcome != Rejected {
+	if result, err := c.Invoke(t.Context(), path, nil, &fresh.ID); !errors.Is(err, errStaleObservation) || result.Outcome != Rejected {
 		t.Fatalf("reused a consumed observation %+v, %v", result, err)
 	}
 	if again := observeStatus(t, c); again.ID == fresh.ID {
@@ -264,7 +331,7 @@ func TestObservationReportsModalAndDelayedOutcomes(t *testing.T) {
 			f.window = 12
 		}
 		before := observeStatus(t, c)
-		out, err := c.Invoke(path, nil, &before.ID)
+		out, err := c.Invoke(t.Context(), path, nil, &before.ID)
 		if err != nil || out.Outcome != Dispatched || out.After == nil || len(out.After.Dialogs) != 1 {
 			t.Fatalf("missing post-dispatch dialog %+v, %v", out, err)
 		}
@@ -283,14 +350,14 @@ func TestObservationReportsModalAndDelayedOutcomes(t *testing.T) {
 		f.pressOutcome = Unknown
 		f.pressErr = errors.New("AX timed out on /private/example.aup4")
 		before := observeStatus(t, c)
-		out, err := c.Invoke(path, nil, &before.ID)
+		out, err := c.Invoke(t.Context(), path, nil, &before.ID)
 		if err != nil || out.Dispatched || out.Outcome != Unknown || out.After != nil ||
 			!out.RequiresObservation || !strings.Contains(out.Message, "may have run") ||
 			strings.Contains(out.Message, "/private/example.aup4") {
 			t.Fatalf("unexpected timeout %+v, %v", out, err)
 		}
 		f.pressed = false
-		if out, err = c.Invoke(path, pointer("Demo"), nil); err == nil || out.Outcome != Rejected || !out.RequiresObservation || f.pressed {
+		if out, err = c.Invoke(t.Context(), path, pointer("Demo"), nil); err == nil || out.Outcome != Rejected || !out.RequiresObservation || f.pressed {
 			t.Fatalf("allowed a title-based retry without observing %+v, %v", out, err)
 		}
 		f.tree[13] = fakeNode{role: "AXSheet", title: "Save"}
@@ -304,7 +371,7 @@ func TestObservationReportsModalAndDelayedOutcomes(t *testing.T) {
 		f.tree[8] = project
 		fresh := observeStatus(t, c)
 		f.pressOutcome, f.pressErr = Dispatched, nil
-		if out, err = c.Invoke(path, nil, &fresh.ID); err != nil || out.Outcome != Dispatched || fresh.ID == before.ID {
+		if out, err = c.Invoke(t.Context(), path, nil, &fresh.ID); err != nil || out.Outcome != Dispatched || fresh.ID == before.ID {
 			t.Fatalf("fresh observation failed %+v, %v", out, err)
 		}
 	})
@@ -317,7 +384,7 @@ func TestObservationReportsModalAndDelayedOutcomes(t *testing.T) {
 		project := f.tree[8]
 		project.children = []Element{13}
 		f.tree[8] = project
-		out, err := c.Invoke(path, nil, &before.ID)
+		out, err := c.Invoke(t.Context(), path, nil, &before.ID)
 		if err == nil || out.Outcome != Rejected || f.pressed || !out.RequiresObservation {
 			t.Fatalf("issued a command with a sheet attached %+v, %v", out, err)
 		}

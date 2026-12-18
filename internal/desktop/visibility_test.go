@@ -44,7 +44,7 @@ func TestReducedStatusPreservesUsableObservationAndMenuTitles(t *testing.T) {
 	if err != nil || *menu.FocusedWindow != title || len(menu.Items) != 1 || menu.Items[0].Title != title {
 		t.Fatalf("menu changed the literal title %+v, %v", menu, err)
 	}
-	action, err := c.Invoke(menu.Items[0].Path, menu.FocusedWindow, &reduced.Desktop.ID)
+	action, err := c.Invoke(t.Context(), menu.Items[0].Path, menu.FocusedWindow, &reduced.Desktop.ID)
 	if err != nil || !action.Dispatched || action.Path[2] != title {
 		t.Fatalf("redaction interfered with guarded dispatch %+v, %v", action, err)
 	}
@@ -55,13 +55,13 @@ func TestActionDiagnosticsOmitInputAndBackendText(t *testing.T) {
 	c := New(f)
 	t.Cleanup(c.Close)
 	const localText = "/private/example.aup4"
-	action, err := c.Invoke([]string{"Edit", localText}, nil, nil)
+	action, err := c.Invoke(t.Context(), []string{"Edit", localText}, nil, nil)
 	if err == nil || action.Message != "menu path not found at level 2. List the current menu first" {
 		t.Fatalf("unexpected diagnostic %+v, %v", action, err)
 	}
 	f.pressOutcome = Rejected
 	f.pressErr = errors.New("cannot press in " + localText)
-	action, err = c.Invoke([]string{"Edit", "Clip", "Split"}, nil, nil)
+	action, err = c.Invoke(t.Context(), []string{"Edit", "Clip", "Split"}, nil, nil)
 	if !errors.Is(err, f.pressErr) || strings.Contains(err.Error(), localText) || strings.Contains(action.Message, localText) {
 		t.Fatalf("raw backend message reached the client: %+v, %v", action, err)
 	}

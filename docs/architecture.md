@@ -94,6 +94,12 @@ or process change or a press attempt invalidates the ID. Each check is
 point-in-time, so a focus change that reverses between checks can go
 undetected. AX checks and dispatch are separate calls.
 
+For `audacity_invoke_menu`, the controller checks for cancellation after
+acquiring the desktop lock and immediately before attempting the press.
+If it sees cancellation at either check, it skips the press. Cancellation
+can race with dispatch and cannot undo an attempted press. If you receive
+no result, inspect Audacity and get a fresh observation before retrying.
+
 The read tools report focused titles, app foreground state, and exposed
 non-minimized dialog windows and sheets. Reported state depends on the
 attributes supplied by Audacity. When AX returns a dialog-read error, the
