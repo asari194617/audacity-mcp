@@ -284,8 +284,9 @@ audacity-desktop-mcp menu Edit Clip
 audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-For MCP dispatch on `main`, keep Audacity in the foreground. Use the exact path from
-`audacity_list_menu` and its `desktop.observation_id` from the same MCP server.
+For MCP dispatch on `main`, keep Audacity in the foreground. Use the exact
+path from `audacity_list_menu` and its `desktop.observation_id` from the
+same MCP server.
 The observation ties the command to a specific Audacity process and
 Accessibility window. A detected focus change or dispatch attempt invalidates
 it. Read the current menus again if the ID is missing or stale.

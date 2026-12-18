@@ -25,18 +25,21 @@ def example(command):
 
 def check_examples(cli, tag, revision, portable):
     legacy = tag == "v0.2.0"
+    bundled = False
     if legacy:
         cli_call(cli, "--version", status=2, error="unknown command", json_output=False)
     else:
         worker = Path.cwd() / "worker"
-        worker.write_text("#!/bin/sh\ntouch worker-started\n", encoding="utf-8")
+        worker.write_text('#!/bin/sh\ntouch "$0-started"\n', encoding="utf-8")
         worker.chmod(0o700)
         env = dict(os.environ, AUDACITY_PROJECT_WORKER=str(worker))
         build = cli_call(cli, "--version", environment=env)
         assert not Path("worker-started").exists(), "--version started a worker"
         assert not tag or build["version"] == tag, build
         assert not revision or build["revision"] == revision, build
-        assert build["project_runtime_bundled"] is True or not (tag or portable), build
+        bundled = build["project_runtime_bundled"]
+        if tag or portable:
+            assert bundled is True, build
         print(build)
 
     with wave.open("source.wav", "wb") as source:
@@ -48,10 +51,10 @@ def check_examples(cli, tag, revision, portable):
         assert Path(output).stat().st_size > 44, output
     if not legacy:
         assert cli_call(cli, "probe", "source.wav")["frames"] == 48000
-        if build["project_runtime_bundled"]:
-            shutil.copyfile(ROOT / "testdata/projects/tone.aup3", "project.aup3")
-            result = cli_call(cli, "projects", "-", stdin=example("projects"))
-            assert result["status"] == "succeeded", result
+    if bundled:
+        shutil.copyfile(ROOT / "testdata/projects/tone.aup3", "project.aup3")
+        result = cli_call(cli, "projects", "-", stdin=example("projects"))
+        assert result["status"] == "succeeded", result
 
     flag = "--enable-writes" if legacy else "--enable-file-output"
     with mcp_client(cli, os.environ, flag, name="quick-start") as client:
@@ -67,6 +70,10 @@ if __name__ == "__main__":
     parser.add_argument("--revision", help="Expected portable source commit")
     parser.add_argument("--portable", action="store_true", help="Require a bundled runtime")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("Run without Python optimization to enable assertions.")
+    if args.tag == "v0.2.0" and (args.portable or args.revision):
+        parser.error("The legacy cask has no bundled runtime or revision report.")
     cli = args.cli.absolute()
     os.environ.pop("AUDACITY_PROJECT_WORKER", None)
     with tempfile.TemporaryDirectory() as scratch:
