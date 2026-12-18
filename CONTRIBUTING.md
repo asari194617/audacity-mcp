@@ -47,8 +47,42 @@ that still needs to be done. The `Quality` CI check must pass before merge.
 
 ## Update the Homebrew cask for a release
 
-Publish the macOS universal archive and its corresponding source archive on
-GitHub Releases. Open a pull request to update the version and SHA-256 in
-[`Casks/audacity-mcp.rb`](Casks/audacity-mcp.rb).
-Use the SHA-256 for `audacity-mcp-macos-universal.tar.gz` and verify that
-`brew upgrade` links the new executable at the same Homebrew path.
+Keep the cask on its published version until the new tagged portable
+executable and corresponding sources (including Audacity and Qt) are on
+GitHub Releases. Follow the [release verification steps](docs/release-provenance.md)
+for the published files. Keep `tag` and `revision` set to the verified release
+tag and full commit. Packaging runs the README examples against the extracted
+archive and checks the revision, runtime and, on tag builds, version.
+
+In [`Casks/audacity-mcp.rb`](Casks/audacity-mcp.rb), set `version` to the
+tag without `v` and `sha256` to the verified `SHA256SUMS` entry for
+`audacity-mcp-macos-universal.tar.gz`. Update the README compatibility table
+and Homebrew examples in the same pull request.
+
+Test the change on a disposable Mac with a fresh Homebrew installation.
+From the checkout with the proposed cask, first install the published cask
+and run its examples. Use the same executable path for all checks.
+
+```sh
+tap=asari194617/audacity-mcp
+cask="$tap/audacity-mcp"
+cli="$(brew --prefix)/bin/audacity-desktop-mcp"
+brew tap "$tap" https://github.com/asari194617/audacity-mcp.git
+brew install --cask "$cask"
+brew list --cask --versions audacity-mcp
+python3 scripts/test-quick-start.py --cli "$cli" --tag v0.2.0
+```
+
+Replace the cask in the disposable tap, then test an upgrade and a fresh
+install. The script checks the build, WAV and project examples and the MCP
+write flags. Include both results in the pull request.
+
+```sh
+export HOMEBREW_NO_AUTO_UPDATE=1
+cp Casks/audacity-mcp.rb "$(brew --repository "$tap")/Casks/audacity-mcp.rb"
+brew upgrade --cask "$cask"
+python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+brew uninstall --cask "$cask"
+brew install --cask "$cask"
+python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+```

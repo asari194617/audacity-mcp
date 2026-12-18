@@ -14,8 +14,7 @@ trap 'rm -f "$temp_dir/arm64" "$temp_dir/amd64" "$temp_dir/runtime-notices.txt";
 
 if [[ $# -eq 0 ]]; then
     for arch in arm64 amd64; do
-        CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" MACOSX_DEPLOYMENT_TARGET=13.0 \
-            go build -trimpath -ldflags="-s -w" -o "$temp_dir/$arch" ./cmd/audacity-desktop-mcp
+        GOARCH="$arch" scripts/build-launcher.sh -o "$temp_dir/$arch"
     done
     slices=("$temp_dir/arm64" "$temp_dir/amd64")
 elif [[ $# -eq 3 && $1 == "--assemble" ]]; then

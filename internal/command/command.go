@@ -19,6 +19,7 @@ import (
 
 const help = `Usage: audacity-desktop-mcp COMMAND
 
+  --version                            Show the build version, revision and bundled runtime status
   probe WAV                            Inspect a WAV file header
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
@@ -54,6 +55,11 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	case "--help", "-h", "help":
 		fmt.Fprint(out, help)
 		return 0
+	case "--version":
+		if len(args) != 1 {
+			return inputError(diagnostics, "--version takes no arguments")
+		}
+		value = version()
 	case "serve":
 		return app.serve(ctx, args[1:], diagnostics)
 	case "status":

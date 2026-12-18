@@ -1,5 +1,9 @@
 # Configure the local MCP server
 
+These examples target the current `main` build. For Homebrew `v0.2.0`, see
+the [release commands and write flags](../README.md#check-which-build-you-use)
+and the [Homebrew registration](../README.md#codex-and-other-mcp-clients).
+
 Audacity MCP serves headless WAV and saved-project workflows over local stdio.
 Use the absolute path to `audacity-desktop-mcp` as the command. The current
 portable executable includes the [Audacity 4.0.2 worker](headless-projects.md)

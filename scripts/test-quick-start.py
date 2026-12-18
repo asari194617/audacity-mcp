@@ -1,0 +1,75 @@
+"""Exercise the README examples through a packaged or Homebrew executable."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import wave
+
+from e2e_support import cli_call
+from mcp_test_client import mcp_client
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def example(command):
+    # Use the exact documented input without executing shell code from Markdown.
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    _, start, rest = readme.partition(f"audacity-desktop-mcp {command} - <<'JSON'\n")
+    manifest, end, _ = rest.partition("\nJSON\n")
+    assert start and end, f"Missing {command} quick start"
+    return manifest
+
+
+def check_examples(cli, tag, revision, portable):
+    legacy = tag == "v0.2.0"
+    if legacy:
+        cli_call(cli, "--version", status=2, error="unknown command", json_output=False)
+    else:
+        worker = Path.cwd() / "worker"
+        worker.write_text("#!/bin/sh\ntouch worker-started\n", encoding="utf-8")
+        worker.chmod(0o700)
+        env = dict(os.environ, AUDACITY_PROJECT_WORKER=str(worker))
+        build = cli_call(cli, "--version", environment=env)
+        assert not Path("worker-started").exists(), "--version started a worker"
+        assert not tag or build["version"] == tag, build
+        assert not revision or build["revision"] == revision, build
+        assert build["project_runtime_bundled"] is True or not (tag or portable), build
+        print(build)
+
+    with wave.open("source.wav", "wb") as source:
+        source.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        source.writeframes(bytes(48000 * 2))
+    assert cli_call(cli, "effects")
+    cli_call(cli, "batch", "-", stdin=example("batch"))
+    for output in ("voice.wav", "low-band.wav"):
+        assert Path(output).stat().st_size > 44, output
+    if not legacy:
+        assert cli_call(cli, "probe", "source.wav")["frames"] == 48000
+        if build["project_runtime_bundled"]:
+            shutil.copyfile(ROOT / "testdata/projects/tone.aup3", "project.aup3")
+            result = cli_call(cli, "projects", "-", stdin=example("projects"))
+            assert result["status"] == "succeeded", result
+
+    flag = "--enable-writes" if legacy else "--enable-file-output"
+    with mcp_client(cli, os.environ, flag, name="quick-start") as client:
+        names = {tool["name"] for tool in client.send("tools/list")["tools"]}
+        assert "audacity_process_batch" in names, names
+        assert ("audacity_invoke_menu" in names) == legacy, names
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--tag", help="Expected portable release tag or v0.2.0 for the legacy cask")
+    parser.add_argument("--revision", help="Expected portable source commit")
+    parser.add_argument("--portable", action="store_true", help="Require a bundled runtime")
+    args = parser.parse_args()
+    cli = args.cli.absolute()
+    os.environ.pop("AUDACITY_PROJECT_WORKER", None)
+    with tempfile.TemporaryDirectory() as scratch:
+        os.chdir(scratch)
+        check_examples(cli, args.tag, args.revision, args.portable)
+    print(f"Quick start passed for {cli}")

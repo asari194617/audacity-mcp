@@ -31,9 +31,15 @@ func DefaultWorker() string {
 	return workerName
 }
 
+// RuntimeBundled reports what was embedded at build time, independent of
+// worker overrides and without extracting or launching the worker.
+func RuntimeBundled() bool {
+	return runtimeArchive != ""
+}
+
 func NewWorkerRuntime() *WorkerRuntime {
 	override := os.Getenv("AUDACITY_PROJECT_WORKER")
-	if override == "" && runtimeArchive == "" {
+	if override == "" && !RuntimeBundled() {
 		override = DefaultWorker()
 	}
 	return &WorkerRuntime{worker: override}
