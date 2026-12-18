@@ -70,10 +70,15 @@ std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, bool 
     if (noTracks || endTime <= 0) {
         return OutputBlocker{"no_audio", "the project has no audio to export"};
     }
+    const auto exported = ExportUtils::FindExportWaveTracks(TrackList::Get(project), false);
+    // exportWave bypasses the master chain when all tracks are muted.
+    if (exported.empty()) {
+        return std::nullopt;
+    }
     if (auto blocker = effectBlocker(RealtimeEffectList::Get(project), false)) {
         return blocker;
     }
-    for (const auto* track : ExportUtils::FindExportWaveTracks(TrackList::Get(project), false)) {
+    for (const auto* track : exported) {
         if (auto blocker = effectBlocker(RealtimeEffectList::Get(*track), false, track)) {
             return blocker;
         }

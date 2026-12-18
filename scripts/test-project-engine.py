@@ -227,13 +227,16 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     assert not {"input", "exported_wav"} & result.keys(), result
     assert str(wav) not in json.dumps(result) and str(legacy) not in json.dumps(result), result
 
-    muted = manifest(cli, [{
-        "input": str(missing_track), "output_wav": str(folder / "realtime-muted-unavailable-track.wav"),
-        "edits": [{"track": 0, "mute": True}],
-    }], environment)[0]
-    assert_silence(muted["exported_wav"], reference)
-    assert muted["eligibility"]["export_wav"] == {"supported": True}, muted
-    assert muted["eligibility"]["save_project"]["reason"] == "unavailable_track_realtime_effect", muted
+    for scope, source in (("track", missing_track), ("master", missing_master)):
+        destination = folder / f"realtime-muted-unavailable-{scope}.wav"
+        muted_job = {"input": str(source), "output_wav": str(destination), "edits": [{"track": 0, "mute": True}]}
+        [planned] = mcp_call(cli, environment, {"dry_run": True, "jobs": [muted_job]})
+        assert planned["status"] == "succeeded" and planned["published"] == {} and not destination.exists(), planned
+        [muted] = manifest(cli, [muted_job], environment)
+        assert_silence(muted["exported_wav"], reference)
+        for result in (planned, muted):
+            assert result["eligibility"]["export_wav"] == {"supported": True}, result
+            assert result["eligibility"]["save_project"]["reason"] == f"unavailable_{scope}_realtime_effect", result
 
 
 def check_dry_run(cli, environment, legacy, folder):

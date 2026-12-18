@@ -199,11 +199,12 @@ the later error. See [batch outcomes and retries](batch-outcomes.md).
 
 WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
 and Reverb using the project's saved track and master effect chains. Export
-honors bypass, including bypassing master effects during silence-only exports.
-Export fails if an active effect on an exported track or the master
-cannot be loaded. Saving a new `.aup4` requires every effect to be available so
-the copy retains its settings, including bypassed effects. Third-party plugins
-such as VST3 and Audio Units require the desktop workflow.
+honors bypass. When all tracks are muted, WAV export and its eligibility
+check skip the master chain. Otherwise, export fails if an active effect
+on an exported track or the master cannot be loaded. Saving a new `.aup4`
+requires every effect to be available so the copy retains its settings,
+including bypassed effects. Third-party plugins such as VST3 and Audio Units
+require the desktop workflow.
 
 The `eligibility` result has a `supported` boolean for `save_project` and
 `export_wav`. When blocked, `reason` gives the first code and `message` supplies
