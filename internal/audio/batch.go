@@ -28,6 +28,7 @@ type Job struct {
 	Output        string         `json:"output"`
 	StartSeconds  *float64       `json:"start_seconds,omitempty"`
 	EndSeconds    *float64       `json:"end_seconds,omitempty"`
+	Preview       *Preview       `json:"preview,omitempty"`
 	Effects       []Effect       `json:"effects,omitempty"`
 	Normalization *Normalization `json:"normalization,omitempty"`
 }
@@ -44,6 +45,7 @@ type JobResult struct {
 	Frames        int64                `json:"frames,omitempty"`
 	Channels      int                  `json:"channels,omitempty"`
 	SampleRate    int                  `json:"sample_rate,omitempty"`
+	Preview       *PreviewResult       `json:"preview,omitempty" jsonschema:"Actual interval written for a successful preview. The frame count is end_frame minus start_frame."`
 	Normalization *NormalizationResult `json:"normalization,omitempty" jsonschema:"Measured levels and gain for a successfully normalized WAV."`
 }
 

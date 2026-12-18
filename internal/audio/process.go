@@ -67,11 +67,15 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
 	frames := end - start
+	previewStart, previewEnd, err := previewRange(w.rate, frames, job.Preview)
+	if err != nil {
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+	}
 	clip := wavClip{source: in, format: w, start: start, frames: frames, effects: job.Effects}
 	var normalization *NormalizationResult
 	build := func(out io.Writer) error {
 		var err error
-		normalization, err = clip.render(ctx, out, job.Normalization)
+		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization)
 		return wavReadWriteError(err)
 	}
 	if output == nil {
@@ -82,10 +86,14 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err != nil {
 		return JobResult{}, err
 	}
-	return JobResult{
-		Input: job.Input, Output: job.Output, Frames: frames, Channels: w.channels, SampleRate: w.rate,
+	result := JobResult{
+		Input: job.Input, Output: job.Output, Frames: previewEnd - previewStart, Channels: w.channels, SampleRate: w.rate,
 		Normalization: normalization,
-	}, nil
+	}
+	if job.Preview != nil {
+		result.Preview = &PreviewResult{StartFrame: previewStart, EndFrame: previewEnd}
+	}
+	return result, nil
 }
 
 func wavReadWriteError(err error) error {

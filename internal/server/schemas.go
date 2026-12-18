@@ -74,6 +74,17 @@ func wavBatchSchema() *jsonschema.Schema {
 	job["start_seconds"].Description = "Trim start in seconds from the source beginning. Omit or use null to begin at zero. Both bounds must be within the source duration and round to frames at least one frame apart, with start before end."
 	job["end_seconds"].Minimum = jsonschema.Ptr(0.)
 	job["end_seconds"].Description = "Trim end in seconds from the source beginning. Omit or use null to end at the source duration. Bounds are rounded to the nearest frame."
+	preview := job["preview"]
+	preview.Description = "Write only this interval after effects. Both bounds are in seconds from the trim start and must be within the trimmed clip. The rounded end must be at least one frame after the rounded start. Earlier frames are processed for filter history. Omit or use null for the whole clip."
+	preview.Required = []string{"start_seconds", "end_seconds"}
+	for _, name := range preview.Required {
+		bound := preview.Properties[name]
+		bound.Type, bound.Types = "number", nil
+	}
+	preview.Properties["start_seconds"].Minimum = jsonschema.Ptr(0.)
+	preview.Properties["end_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
+	preview.Properties["start_seconds"].Description = "Inclusive preview start, rounded to the nearest frame."
+	preview.Properties["end_seconds"].Description = "Exclusive preview end, rounded to the nearest frame."
 	job["effects"].Description = "Apply these effects in order after trimming. Omit or use an empty array for no effects."
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
@@ -82,7 +93,7 @@ func wavBatchSchema() *jsonschema.Schema {
 }
 
 func describeNormalization(schema *jsonschema.Schema) {
-	schema.Description = "Measure the trimmed clip after effects and apply a common gain across channels. Silence stays silent. Non-silent clips require measurable integrated loudness in lufs mode."
+	schema.Description = "Measure the full trimmed clip after effects, even for previews, and apply a common gain across channels. Silence stays silent. Non-silent clips require measurable integrated loudness in lufs mode."
 	schema.Required = []string{"mode", "target"}
 	mode := schema.Properties["mode"]
 	mode.Enum = []any{audio.NormalizePeak, audio.NormalizeLUFS}

@@ -129,6 +129,12 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		valid           bool
 	}{
 		{"audacity_process_batch", `{"jobs":[]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":null}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0,"end_seconds":1}}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0,"end_seconds":0}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":-1,"end_seconds":1}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":null,"end_seconds":1}}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.WAV","effects":[{"type":"low_pass","cutoff_hz":1000,"order":null,"db":null},{"type":"invert","seconds":null},{"type":"amplify","db":60},{"type":"fade_out","seconds":1}]}]}`, true},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"low_pass","cutoff_hz":null}]}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"high_pass","cutoff_hz":1000,"order":11}]}]}`, false},
