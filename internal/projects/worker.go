@@ -39,7 +39,11 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
-		return workerFailure(cmd.ProcessState, responsePath, responseBytes, request.Edits, err)
+		edits := request.Edits
+		if len(request.PreflightEdits) > 0 {
+			edits = request.PreflightEdits
+		}
+		return workerFailure(cmd.ProcessState, responsePath, responseBytes, edits, err)
 	}
 	response, err := readWorkerResponse(responsePath, responseBytes)
 	if err != nil {

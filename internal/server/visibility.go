@@ -22,8 +22,8 @@ func applyProjectVisibility(result *projects.BatchResult, reducedDetail bool) {
 		job := &result.Jobs[i]
 		if job.Eligibility != nil {
 			eligibility := *job.Eligibility
-			eligibility.SaveProject = publicEligibility(eligibility.SaveProject)
-			eligibility.ExportWAV = publicEligibility(eligibility.ExportWAV)
+			eligibility.SaveProject = eligibility.SaveProject.Public()
+			eligibility.ExportWAV = eligibility.ExportWAV.Public()
 			job.Eligibility = &eligibility
 		}
 		if reducedDetail {
@@ -33,22 +33,4 @@ func applyProjectVisibility(result *projects.BatchResult, reducedDetail bool) {
 			job.Requested, job.Published = jobs.Artifacts{}, jobs.Artifacts{}
 		}
 	}
-}
-
-func publicEligibility(eligibility projects.OutputEligibility) projects.OutputEligibility {
-	if eligibility.Supported {
-		return projects.OutputEligibility{Supported: true}
-	}
-	switch eligibility.Reason {
-	case "no_audio":
-		eligibility.Message = "The project has no audio to export."
-	case "unavailable_master_realtime_effect":
-		eligibility.Message = "A master realtime effect is unavailable in the headless worker."
-	case "unavailable_track_realtime_effect":
-		eligibility.Message = "A track realtime effect is unavailable in the headless worker."
-	default:
-		eligibility.Reason = "unsupported_project_output"
-		eligibility.Message = "The headless worker cannot create this project output."
-	}
-	return eligibility
 }

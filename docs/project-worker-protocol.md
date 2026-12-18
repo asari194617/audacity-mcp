@@ -35,9 +35,10 @@ tests and the real worker smoke test.
 | `report_export_progress` | Optional boolean | Emit WAV export progress on stdout during export. Defaults to false. |
 | `recover_autosave` | Optional boolean | Load recoverable autosave data when present. Defaults to false. |
 | `edits` | Optional array or null | Up to 128 ordered edit objects. Omitted or null means no edits. |
+| `preflight_edits` | Optional array | Apply up to 128 edits to a private inspection snapshot for a [dry run](dry-run.md). Requires omitted or null `edits`, no save and no WAV export. |
 
 Paths must be free of NUL characters. The worker accepts at most 1 MiB of JSON
-per request. Edits require a save or WAV export. Each edit has a required
+per request. Regular `edits` require a save or WAV export. Each edit has a required
 `track` field, a zero-based signed 32-bit nonnegative index among audio tracks,
 and at least one operation.
 
@@ -71,6 +72,7 @@ response file supplies the authoritative result.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `sample_rate` | Required positive number | Project sample rate in Hz. |
+| `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
 | `eligibility` | Optional object | `save_project` and `export_wav` checks, each with `supported` and an optional `reason` and `message` when blocked. |

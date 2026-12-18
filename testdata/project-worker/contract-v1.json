@@ -151,6 +151,26 @@
       "error": "edits must be an array or null"
     },
     {
+      "name": "preflight cannot save",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "preflight_edits": [{"track": 0, "mute": true}],
+        "save_project": true
+      },
+      "error": "preflight_edits requires an inspection"
+    },
+    {
+      "name": "preflight cannot export",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "preflight_edits": [{"track": 0, "mute": true}],
+        "staged_wave": "preview.wav"
+      },
+      "error": "preflight_edits requires an inspection"
+    },
+    {
       "name": "edit requires output",
       "request": {
         "input": "source.aup3",

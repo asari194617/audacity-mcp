@@ -18,6 +18,7 @@ type workerRequest struct {
 	SaveProject          bool         `json:"save_project"`
 	RecoverAutosave      bool         `json:"recover_autosave"`
 	Edits                []workerEdit `json:"edits"`
+	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
 	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
 	ReportExport         bool         `json:"report_export_progress,omitempty"`
 }
@@ -58,10 +59,11 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 }
 
 type workerResponse struct {
-	SampleRate  float64       `json:"sample_rate"`
-	Tracks      []workerTrack `json:"tracks"`
-	LabelCount  int           `json:"label_count"`
-	Eligibility *Eligibility  `json:"eligibility,omitempty"`
+	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
+	SampleRate             float64       `json:"sample_rate"`
+	Tracks                 []workerTrack `json:"tracks"`
+	LabelCount             int           `json:"label_count"`
+	Eligibility            *Eligibility  `json:"eligibility,omitempty"`
 }
 
 type workerTrack struct {
@@ -118,10 +120,11 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 
 func (response workerResponse) jobResult() JobResult {
 	result := JobResult{
-		SampleRate:  response.SampleRate,
-		Tracks:      make([]Track, len(response.Tracks)),
-		LabelCount:  response.LabelCount,
-		Eligibility: response.Eligibility,
+		supportsPreflightEdits: response.SupportsPreflightEdits,
+		SampleRate:             response.SampleRate,
+		Tracks:                 make([]Track, len(response.Tracks)),
+		LabelCount:             response.LabelCount,
+		Eligibility:            response.Eligibility,
 	}
 	for i, track := range response.Tracks {
 		result.Tracks[i] = Track{

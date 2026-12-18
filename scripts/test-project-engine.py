@@ -235,6 +235,43 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
     assert muted["eligibility"]["save_project"]["reason"] == "unavailable_track_realtime_effect", muted
 
 
+def check_dry_run(cli, environment, legacy, folder):
+    source = folder / "plan.aup3"
+    unavailable = folder / "blocked.aup3"
+    add_clip_tracks(legacy, source, [(0, 0.75)])
+    add_realtime_effects(legacy, unavailable, track=("Effect_VST3_Missing", True, True))
+    original = digest(source), digest(unavailable)
+    outputs = folder / "dry-run"
+    outputs.mkdir()
+    plan = {"dry_run": True, "jobs": [
+        {"id": "split", "input": str(source), "output_project": str(outputs / "split.aup4"),
+         "output_wav": str(outputs / "split.wav"), "edits": [{"track": 0, "split_at_seconds": 0.125}]},
+        {"id": "gap", "input": str(source), "output_wav": str(outputs / "gap.wav"),
+         "edits": [{"track": 0, "split_at_seconds": 0.5}]},
+        {"id": "missing", "input": str(source), "output_project": str(outputs / "missing.aup4"),
+         "edits": [{"track": 1, "mute": True}]},
+        {"id": "blocked", "input": str(unavailable), "output_wav": str(outputs / "blocked.wav")},
+        {"id": "muted", "input": str(unavailable), "output_wav": str(outputs / "muted.wav"),
+         "edits": [{"track": 0, "mute": True}]},
+    ]}
+    cli_result = cli_call(cli, "projects", "-", stdin=json.dumps(plan), environment=environment, status=1)
+    assert cli_result["dry_run"] and cli_result["status"] == "partial", cli_result
+    for results in (cli_result["jobs"], mcp_call(cli, environment, plan)):
+        assert [job["id"] for job in results] == [job["id"] for job in plan["jobs"]], results
+        assert all(job["published"] == {} for job in results), results
+        valid, gap, missing, blocked, muted = results
+        assert valid["status"] == "succeeded" and valid["tracks"][0]["clip_count"] == 3, valid
+        for job, code in [(gap, "invalid_split_point"), (missing, "track_not_found")]:
+            assert job["status"] == "failed" and job["error_code"] == code, job
+            assert job["edit_index"] == 0, job
+            checks = {item["name"]: item for item in job["checks"]}
+            assert checks["project"]["status"] == "passed", job
+            assert checks["edits"]["error_code"] == code, job
+        assert blocked["error_code"] == "unavailable_track_realtime_effect", blocked
+        assert muted["status"] == "succeeded" and muted["eligibility"]["export_wav"]["supported"], muted
+    assert original == (digest(source), digest(unavailable)) and not list(outputs.iterdir())
+
+
 def check_project_failures(cli, environment, legacy, modern, reference, folder):
     corrupt = folder / "corrupt.aup3"
     corrupt.write_bytes(b"not a project database")
@@ -571,6 +608,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_clip_intervals(cli, environment, legacy, folder)
+        check_dry_run(cli, environment, legacy, folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")

@@ -41,7 +41,8 @@ MCP client cancels the request or disconnects, it may receive no result.
 
 Use `error_code` for decisions and `error` for human-readable diagnostics.
 A batch-wide error places those fields on the top-level result. A rejected
-batch has an empty `jobs` array. An unavailable project worker is reported
+execution batch has an empty `jobs` array. A [dry run](dry-run.md)
+retains individual checks when paths conflict. An unavailable project worker is reported
 on the batch and on each job. A malformed or unreadable CLI manifest also
 returns a JSON result with an empty `jobs` array. CLI argument errors and
 MCP arguments that fail SDK schema validation are reported by their

@@ -181,6 +181,9 @@ uses an earlier batch's output as a separate request. See
 [batch outcomes and retries](docs/batch-outcomes.md) and
 [headless limits and timeouts](docs/headless-projects.md#headless-limits-and-timeouts).
 
+Set `"dry_run": true` beside `jobs` in either a WAV or project batch to
+[check a plan](docs/dry-run.md) without publishing files or reserving paths.
+
 The `probe` command and `audacity_probe_wav` MCP tool report `frames`,
 `duration_seconds`, `sample_rate`, `channels`, `encoding` (`pcm` or `ieee_float`),
 and `bit_depth` using the same supported WAV formats as batch processing.

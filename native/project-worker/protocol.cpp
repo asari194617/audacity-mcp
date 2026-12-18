@@ -97,7 +97,19 @@ Request parseRequest(const QJsonObject& object)
         booleanField(object, "include_clip_intervals").value_or(false),
         booleanField(object, "report_export_progress").value_or(false),
     };
-    const auto edits = object.value("edits");
+    // An older v1 worker sees an ordinary inspection with no output paths.
+    // Never allow preflight operations to be mixed with a real save or export.
+    const auto preflight = object.contains("preflight_edits");
+    auto edits = object.value("edits");
+    if (preflight) {
+        if (request.saveProject || !request.stagedWave.isEmpty() || (!edits.isNull() && !edits.isUndefined())) {
+            throw std::runtime_error("preflight_edits requires an inspection without edits or outputs");
+        }
+        edits = object.value("preflight_edits");
+        if (!edits.isArray()) {
+            throw std::runtime_error("preflight_edits must be an array");
+        }
+    }
     if (edits.isNull() || edits.isUndefined()) {
         return request;
     }
@@ -105,7 +117,7 @@ Request parseRequest(const QJsonObject& object)
         throw std::runtime_error("edits must be an array or null");
     }
     const auto array = edits.toArray();
-    if (array.size() > maxEdits || (!array.isEmpty() && !request.saveProject && request.stagedWave.isEmpty())) {
+    if (array.size() > maxEdits || (!array.isEmpty() && !preflight && !request.saveProject && request.stagedWave.isEmpty())) {
         throw std::runtime_error("up to 128 edits are supported, and edits require an output path");
     }
     request.edits.reserve(array.size());
@@ -193,6 +205,7 @@ void writeResponse(const QString& path, const Response& response)
     };
     const QJsonDocument document(QJsonObject{
         {"sample_rate", response.sampleRate},
+        {"supports_preflight_edits", true},
         {"tracks", tracks},
         {"label_count", response.labelCount},
         {"eligibility", eligibility},
