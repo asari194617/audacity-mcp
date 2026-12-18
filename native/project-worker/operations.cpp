@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include <sndfile.h>
+
 #include "au3-import-export/ExportPlugin.h"
 #include "au3-import-export/ExportUtils.h"
 #include "au3-label-track/LabelTrack.h"
@@ -146,15 +148,39 @@ private:
     int lastPercent = 0;
 };
 
-void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
-                double endTime, bool reportProgress)
+int exportChannels(const std::vector<WaveTrack*>& tracks)
 {
-    bool stereo = false;
-    for (const auto* track : tracks) {
-        stereo = stereo || track->NChannels() > 1 || track->GetPan() != 0;
+    return std::any_of(tracks.begin(), tracks.end(), [](const WaveTrack* track) {
+        return track->NChannels() > 1 || track->GetPan() != 0;
+    }) ? 2 : 1;
+}
+
+void finishStem(const QString& path, const StemFormat& stem, double rate)
+{
+    SF_INFO info{};
+    auto* file = sf_open(path.toUtf8().constData(), SFM_RDWR, &info);
+    if (!file) {
+        throw std::runtime_error("cannot open the staged stem");
     }
+    // Realtime effects can emit tails past project end. Trim only the tail,
+    // preserving the PCM samples and letting libsndfile finalize WAV headers.
+    sf_count_t frames = stem.frames;
+    const bool trimmed = info.frames == frames || (info.frames > frames
+        && sf_command(file, SFC_FILE_TRUNCATE, &frames, sizeof(frames)) == 0);
+    if (sf_close(file) != 0 || !trimmed || info.channels != stem.channels
+        || info.samplerate != rate || (info.format & SF_FORMAT_SUBMASK) != SF_FORMAT_PCM_16) {
+        throw std::runtime_error("WAV does not match the project stem format");
+    }
+}
+
+void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
+                double endTime, bool reportProgress, const std::optional<StemFormat>& stem)
+{
     const auto rate = ProjectRate::Get(project).GetRate();
-    const auto channels = stereo ? 2 : 1;
+    const auto channels = stem ? stem->channels : exportChannels(tracks);
+    // MixerSource truncates the remaining duration to whole frames. Avoid
+    // losing the last sample to roundoff when converting frames to seconds.
+    const auto mixerEnd = stem ? (stem->frames + 0.25) / rate : endTime;
     auto& trackList = TrackList::Get(project);
     auto& masterEffects = RealtimeEffectList::Get(project);
     WaveTrack* silence = nullptr;
@@ -180,13 +206,17 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         auto processor = exporter.CreateProcessor(format);
         ExportProcessor::Parameters parameters;
         if (!exporter.ParseConfig(format, "{}", parameters)
-            || !processor->Initialize(project, parameters, wxPath(path), 0.0, endTime,
+            || !processor->Initialize(project, parameters, wxPath(path), 0.0, mixerEnd,
                                       false, rate, channels)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
         ExportProgress progress{reportProgress};
         if (processor->Process(progress) != ExportResult::Success) {
             throw std::runtime_error("Audacity WAV export failed");
+        }
+        if (stem) {
+            processor.reset();
+            finishStem(path, *stem, rate);
         }
         return;
     }
@@ -257,7 +287,14 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
 
 Response runProject(const Request& request)
 {
-    snapshot(request.input, request.stagedProject);
+    // Opening and closing a project can compact it or discard autosave.
+    // Keep the shared stem snapshot untouched by the inspection.
+    if (!request.stemSnapshot.isEmpty()) {
+        snapshot(request.input, request.stemSnapshot);
+        snapshot(request.stemSnapshot, request.stagedProject);
+    } else {
+        snapshot(request.input, request.stagedProject);
+    }
     const auto copy = request.stagedProject.toStdString();
     au::au3::Au3ProjectAccessor accessor(muse::modularity::globalCtx());
     const auto load = accessor.load(copy, !request.recoverAutosave);
@@ -279,14 +316,35 @@ Response runProject(const Request& request)
         }
     }
     applyEdits(tracks, request.edits);
-    auto saving = request.saveProject ? std::nullopt : saveBlocker(project, tracks);
+    auto saving = request.saveProject || request.stemTrack ? std::nullopt : saveBlocker(project, tracks);
     const auto endTime = TrackList::Get(project).GetEndTime();
+    std::optional<StemFormat> stem;
+    if (!request.stemSnapshot.isEmpty() || request.stemTrack) {
+        const auto frames = std::llround(endTime * ProjectRate::Get(project).GetRate());
+        stem = StemFormat{frames, exportChannels(tracks), request.stemTrack};
+    }
+    if (request.stemTrack) {
+        const auto selected = static_cast<size_t>(*request.stemTrack);
+        if (selected >= tracks.size()) {
+            throw std::runtime_error("stem track index is outside the project's audio tracks");
+        }
+        // A saved solo overrides mute in Audacity's export track selection.
+        for (auto* track : tracks) {
+            track->SetSolo(false);
+            track->SetMute(track != tracks[selected]);
+        }
+    }
     auto exporting = exportBlocker(project, tracks.empty(), endTime);
     if (!request.stagedWave.isEmpty()) {
         if (exporting) {
             throw std::runtime_error(exporting->message);
         }
-        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress);
+        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem);
+    }
+    if (request.stemTrack) {
+        // The initial inspection already described every track. Keep each
+        // render acknowledgement small even in a 128-stem batch.
+        return {ProjectRate::Get(project).GetRate(), {}, 0, {}, stem};
     }
     if (request.saveProject && !accessor.save(copy)) {
         throw std::runtime_error("Audacity could not save the edited project");
@@ -300,6 +358,7 @@ Response runProject(const Request& request)
         describe(tracks, request.includeClipIntervals),
         labels,
         {std::move(saving), std::move(exporting)},
+        stem,
     };
 }
 } // namespace project_worker

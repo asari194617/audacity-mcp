@@ -76,6 +76,7 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	stem                   *workerStem
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome

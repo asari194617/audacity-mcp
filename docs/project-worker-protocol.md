@@ -23,6 +23,26 @@ or a new version. The compatibility test uses
 [`contract-v1.json`](../testdata/project-worker/contract-v1.json) from both the Go
 tests and the real worker smoke test.
 
+## Stem export extension
+
+The [stem coordinator](stems.md) uses two optional v1 request fields.
+Neither operation accepts saves or edits.
+
+- An inspection with `stem_snapshot` (a fresh private path) makes a common
+  SQLite snapshot of `input` and inspects a separate copy in `staged_project`.
+  Its response includes a `stem` object with `frames` and `channels`.
+  The coordinator requires this acknowledgement before starting renders.
+- A WAV export with `stem_track` (a nonnegative audio track index) reads
+  the common snapshot as `input`, isolates that track on a private copy,
+  and verifies the staged PCM format and duration. Its `stem` object also
+  includes the selected `track`. The response uses an empty `tracks` array
+  and omits labels and eligibility because preparation already described
+  the project. The coordinator requires the requested index and a matching
+  frame count, channel count and sample rate before publication.
+
+An older v1 worker can ignore these requests. Missing acknowledgement
+prevents a mixed render from appearing at a stem destination.
+
 ## Request
 
 | Field | Type | Meaning |
@@ -35,7 +55,7 @@ tests and the real worker smoke test.
 | `report_export_progress` | Optional boolean | Emit WAV export progress on stdout during export. Defaults to false. |
 | `recover_autosave` | Optional boolean | Load recoverable autosave data when present. Defaults to false. |
 | `edits` | Optional array or null | Up to 128 ordered edit objects. Omitted or null means no edits. |
-| `preflight_edits` | Optional array | Apply up to 128 edits to a private inspection snapshot for a [dry run](dry-run.md). Requires omitted or null `edits`, no save and no WAV export. |
+| `preflight_edits` | Optional array | Apply up to 128 edits to a private inspection snapshot for a [dry run](dry-run.md). Requires omitted or null `edits`, no save, no WAV export and no stem fields. |
 
 Paths must be free of NUL characters. The worker accepts at most 1 MiB of JSON
 per request. Regular `edits` require a save or WAV export. Each edit has a required

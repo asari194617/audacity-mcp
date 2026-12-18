@@ -96,19 +96,32 @@ Request parseRequest(const QJsonObject& object)
         {},
         booleanField(object, "include_clip_intervals").value_or(false),
         booleanField(object, "report_export_progress").value_or(false),
+        pathField(object, "stem_snapshot", false),
+        std::nullopt,
     };
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
     auto edits = object.value("edits");
     if (preflight) {
-        if (request.saveProject || !request.stagedWave.isEmpty() || (!edits.isNull() && !edits.isUndefined())) {
+        if (request.saveProject || !request.stagedWave.isEmpty() || object.contains("stem_snapshot")
+            || object.contains("stem_track") || (!edits.isNull() && !edits.isUndefined())) {
             throw std::runtime_error("preflight_edits requires an inspection without edits or outputs");
         }
         edits = object.value("preflight_edits");
         if (!edits.isArray()) {
             throw std::runtime_error("preflight_edits must be an array");
         }
+    }
+    if (object.contains("stem_track")) {
+        request.stemTrack = object.value("stem_track").toInt(-1);
+        if (*request.stemTrack < 0 || request.stagedWave.isEmpty()) {
+            throw std::runtime_error("stem_track requires a nonnegative index and staged_wave");
+        }
+    }
+    if ((!request.stemSnapshot.isEmpty() && !request.stagedWave.isEmpty())
+        || ((!request.stemSnapshot.isEmpty() || request.stemTrack) && (request.saveProject || !edits.toArray().isEmpty()))) {
+        throw std::runtime_error("stem preparation and export must be separate from saves and edits");
     }
     if (edits.isNull() || edits.isUndefined()) {
         return request;
@@ -199,18 +212,27 @@ void writeResponse(const QString& path, const Response& response)
         }
         tracks.append(description);
     }
-    const QJsonObject eligibility{
-        {"save_project", encodeEligibility(response.eligibility.saveProject)},
-        {"export_wav", encodeEligibility(response.eligibility.exportWave)},
-    };
-    const QJsonDocument document(QJsonObject{
+    QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
         {"tracks", tracks},
-        {"label_count", response.labelCount},
-        {"eligibility", eligibility},
-    });
-    writeDocument(path, document);
+    };
+    if (!response.stem || !response.stem->track) {
+        result.insert("label_count", response.labelCount);
+        result.insert("eligibility", QJsonObject{
+            {"save_project", encodeEligibility(response.eligibility.saveProject)},
+            {"export_wav", encodeEligibility(response.eligibility.exportWave)},
+        });
+    }
+    if (response.stem) {
+        const auto& stem = *response.stem;
+        QJsonObject format{{"frames", stem.frames}, {"channels", stem.channels}};
+        if (stem.track) {
+            format.insert("track", *stem.track);
+        }
+        result.insert("stem", format);
+    }
+    writeDocument(path, QJsonDocument(result));
 }
 
 void writeEditError(const QString& path, const EditError& error)

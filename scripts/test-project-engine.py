@@ -17,6 +17,7 @@ import wave
 from e2e_support import cli_call
 from mcp_test_client import mcp_client
 from project_fixtures import add_clip_tracks, add_realtime_effects
+from stem_checks import check_stems
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
@@ -458,7 +459,11 @@ def check_worker_contract(worker, legacy, folder):
         actual = json.loads(response.read_text())
         expected = fixture["response"]
         assert actual["sample_rate"] == expected["sample_rate"], actual
-        assert actual["label_count"] == expected["label_count"], actual
+        if "stem_track" in fixture["request"]:
+            assert actual["stem"] == {"track": 0, "channels": 1, "frames": 11025}, actual
+            assert "eligibility" not in actual and "label_count" not in actual, actual
+        else:
+            assert actual["label_count"] == expected["label_count"], actual
         assert len(actual["tracks"]) == len(expected["tracks"]), actual
         for track, fields in zip(actual["tracks"], expected["tracks"]):
             assert {key: track[key] for key in fields} == fields, (fixture["name"], actual)
@@ -609,6 +614,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_clip_intervals(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
+        check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")

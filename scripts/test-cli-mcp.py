@@ -238,7 +238,7 @@ def main():
     parser.add_argument("--cli", required=True, type=Path)
     cli = str(parser.parse_args().cli.resolve())
     check_cli_errors(cli)
-    for command in ("batch", "projects"):
+    for command in ("batch", "projects", "stems"):
         for interrupt in (signal.SIGINT, signal.SIGTERM):
             check_manifest_cancellation(cli, command, interrupt)
     with tempfile.TemporaryDirectory(prefix="audacity-cli-mcp-") as directory:

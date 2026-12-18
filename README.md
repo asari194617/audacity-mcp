@@ -47,7 +47,7 @@ its commands. Both builds start `serve` in read-only mode by default.
 | Build | CLI commands | Write flags for `serve` |
 | --- | --- | --- |
 | Homebrew and release `v0.2.0` | `effects`, `batch`, `status`, `menu`, `invoke`, `serve` | `--enable-writes` enables both WAV output and desktop dispatch |
-| Current `main` | All of the above plus `--version`, `probe`, `analyze`, `detect-silence`, `projects`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
+| Current `main` | All of the above plus `--version`, `probe`, `analyze`, `detect-silence`, `projects`, `stems`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
 
 On `main`, check the build without starting the project worker.
 
@@ -221,6 +221,9 @@ audacity-desktop-mcp projects - <<'JSON'
 JSON
 ```
 
+For separate, synchronized WAVs, use [`stems`](docs/stems.md) with one new
+output path per selected audio track.
+
 The launcher unpacks the signed worker and its libraries into a private
 temporary directory when first needed. It runs a worker process per project
 job and removes the runtime directory when it exits.
@@ -269,6 +272,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
+| `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
 | `audacity_status` | Reports desktop status, Accessibility and window observations |
 | `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
 | `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |

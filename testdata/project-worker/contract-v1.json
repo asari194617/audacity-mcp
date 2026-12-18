@@ -151,6 +151,16 @@
       "error": "edits must be an array or null"
     },
     {
+      "name": "preflight cannot create a stem snapshot",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "preflight_edits": [],
+        "stem_snapshot": "stem.aup4"
+      },
+      "error": "preflight_edits requires an inspection"
+    },
+    {
       "name": "preflight cannot save",
       "request": {
         "input": "source.aup3",
@@ -238,6 +248,32 @@
         "edits": [{"track": 0, "pan": -1.5}]
       },
       "error": "invalid numeric edit parameter pan"
+    },
+    {
+      "name": "stem export acknowledges the selected track without repeating the inspection",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "stem_track": 0
+      },
+      "response": {"sample_rate": 44100, "tracks": []}
+    },
+    {
+      "name": "stem must request a WAV",
+      "request": {"input": "source.aup3", "staged_project": "snapshot.aup4", "stem_track": 0},
+      "error": "stem_track requires a nonnegative index and staged_wave"
+    },
+    {
+      "name": "a stem render cannot save the project",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "stem_track": 1,
+        "save_project": true
+      },
+      "error": "stem preparation and export must be separate from saves and edits"
     },
     {
       "name": "negative split",

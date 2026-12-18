@@ -39,6 +39,8 @@ struct Request {
     std::vector<Edit> edits;
     bool includeClipIntervals = false;
     bool reportExportProgress = false;
+    QString stemSnapshot;
+    std::optional<int> stemTrack;
 };
 
 struct ClipInterval {
@@ -70,11 +72,18 @@ struct Eligibility {
     std::optional<OutputBlocker> exportWave;
 };
 
+struct StemFormat {
+    qint64 frames;
+    int channels;
+    std::optional<int> track;
+};
+
 struct Response {
     double sampleRate;
     std::vector<Track> tracks;
     int labelCount;
     Eligibility eligibility;
+    std::optional<StemFormat> stem;
 };
 
 Request readRequest(const QString& path);

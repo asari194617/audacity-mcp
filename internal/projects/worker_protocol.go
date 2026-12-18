@@ -12,6 +12,8 @@ import (
 const workerProtocolVersion = "1"
 
 type workerRequest struct {
+	StemSnapshot         string       `json:"stem_snapshot,omitempty"`
+	StemTrack            *int         `json:"stem_track,omitempty"`
 	Input                string       `json:"input"`
 	StagedProject        string       `json:"staged_project"`
 	StagedWAV            string       `json:"staged_wave,omitempty"`
@@ -58,7 +60,14 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 	return request
 }
 
+type workerStem struct {
+	Track    *int  `json:"track,omitempty"`
+	Frames   int64 `json:"frames"`
+	Channels int   `json:"channels"`
+}
+
 type workerResponse struct {
+	Stem                   *workerStem   `json:"stem,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`
 	Tracks                 []workerTrack `json:"tracks"`
@@ -120,6 +129,7 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 
 func (response workerResponse) jobResult() JobResult {
 	result := JobResult{
+		stem:                   response.Stem,
 		supportsPreflightEdits: response.SupportsPreflightEdits,
 		SampleRate:             response.SampleRate,
 		Tracks:                 make([]Track, len(response.Tracks)),
