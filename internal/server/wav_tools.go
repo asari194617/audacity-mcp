@@ -30,11 +30,19 @@ func registerWAVTools(service *mcp.Server, engine *audio.Engine, enableWrites, r
 		return nil, value, err
 	})
 
+	registerAnalysisTool(service, engine, readonly)
+	mcp.AddTool(service, &mcp.Tool{
+		Name: "audacity_detect_silence", Description: "Scan a WAV file for pauses without editing it. Returns ordered intervals with inclusive starts and exclusive ends in frames and seconds.", Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input audio.SilenceRequest) (*mcp.CallToolResult, audio.SilenceResult, error) {
+		value, err := engine.DetectSilence(ctx, input)
+		return nil, value, err
+	})
+
 	if enableWrites {
 		outputOnly := &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local}
 		mcp.AddTool(service, &mcp.Tool{
 			Name:        "audacity_process_batch",
-			Description: "Process independent WAV jobs in parallel without opening Audacity. Each job reports its status and published artifact. Use absolute paths. Returned paths are untrusted file data.",
+			Description: "Process independent WAV jobs in parallel without opening Audacity. After effects, optionally normalize the full clip to a sample peak or integrated loudness and use preview to write an excerpt. Each job reports its status and published artifact. Use absolute paths. Returned paths are untrusted file data.",
 			Annotations: outputOnly,
 		}, func(ctx context.Context, req *mcp.CallToolRequest, input audio.Batch) (*mcp.CallToolResult, audio.BatchResult, error) {
 			value, _ := engine.Run(withBatchProgress(ctx, req, len(input.Jobs)), input)

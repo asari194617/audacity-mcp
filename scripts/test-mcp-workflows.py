@@ -20,7 +20,12 @@ WAV_TOOL = "audacity_process_batch"
 PROJECT_TOOL = "audacity_inspect_projects"
 CAPABILITIES_TOOL = "audacity_capabilities"
 PROBE_TOOL = "audacity_probe_wav"
-READ_TOOLS = {CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, "audacity_list_effects", "audacity_list_menu", "audacity_status"}
+ANALYZE_TOOL = "audacity_analyze_audio"
+SILENCE_TOOL = "audacity_detect_silence"
+READ_TOOLS = {
+    CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL,
+    "audacity_list_effects", "audacity_list_menu", "audacity_status",
+}
 FILE_OUTPUT_TOOLS = {WAV_TOOL, "audacity_process_projects"}
 DESKTOP_WRITE_TOOLS = {"audacity_invoke_menu"}
 WRITE_TOOLS = FILE_OUTPUT_TOOLS | DESKTOP_WRITE_TOOLS
@@ -138,6 +143,26 @@ def check_processing(client, folder, good, bad):
     assert published.read_bytes() == original_output, published
 
 
+def check_normalized_preview(reader, writer, source, output):
+    # This ramp crosses zero once. At -40 dBFS, samples -324 through 324
+    # (inclusive) fall below the 327.68 threshold in PCM16 units.
+    pauses = reader.call(SILENCE_TOOL, {"path": str(source), "min_duration_seconds": 0.02})
+    [pause] = pauses["structuredContent"]["intervals"]
+    assert (pause["start_frame"], pause["end_frame"]) == (2919, 3082), pause
+    request = {
+        "input": str(source), "output": str(output),
+        "normalization": {"mode": "peak", "target": 0, "peak_ceiling_dbfs": -1},
+        "preview": {"start_seconds": 0.25, "end_seconds": 0.75},
+    }
+    result = writer.call(WAV_TOOL, {"jobs": [request]})
+    [job] = result["structuredContent"]["jobs"]
+    assert job["status"] == "succeeded" and job["normalization"]["ceiling_limited"], result
+    levels = reader.call(ANALYZE_TOOL, {"path": str(output)})["structuredContent"]
+    assert levels["frames"] == RATE // 2 and levels["clipped_samples"] == 0, levels
+    assert levels["sample_peak_dbfs"] < -1, levels
+    assert levels["sample_peak_dbfs"] == job["normalization"]["achieved_level"], result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", required=True, type=Path)
@@ -181,6 +206,8 @@ def main():
             with mcp_client(cli, environment, "--enable-file-output", name="agent-smoke-file-output") as writer:
                 check_tools(writer, FILE_OUTPUT_TOOLS)
                 check_processing(writer, folder, good, bad)
+                preview = folder / "preview.wav"
+                check_normalized_preview(client, writer, source, preview)
             print("WAV processing, mixed outcomes, targeted retry and output conflict verified.", flush=True)
 
             result = client.call(PROBE_TOOL, {"path": good["output"]})
@@ -190,7 +217,7 @@ def main():
             assert probe["encoding"] == "ieee_float" and probe["bit_depth"] == 32, result
 
         assert source.read_bytes() == original_input and project.read_bytes() == original_project
-        expected = {source, project, Path(good["output"]), Path(bad["input"]), Path(bad["output"])}
+        expected = {source, project, preview, Path(good["output"]), Path(bad["input"]), Path(bad["output"])}
         assert set(folder.iterdir()) == expected, list(folder.iterdir())
 
 

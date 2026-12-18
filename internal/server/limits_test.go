@@ -31,7 +31,9 @@ func TestHeadlessMCPArgumentsLimit(t *testing.T) {
 
 	largePath := strings.Repeat("a", headless.RequestBytes)
 	for name, args := range map[string]any{
+		"audacity_analyze_audio":    WAVProbeInput{Path: largePath},
 		"audacity_probe_wav":        WAVProbeInput{Path: largePath},
+		"audacity_detect_silence":   audio.SilenceRequest{Path: largePath},
 		"audacity_process_batch":    audio.Batch{Jobs: []audio.Job{{Input: largePath, Output: "unwritten.wav"}}},
 		"audacity_process_projects": projects.Batch{Jobs: []projects.Job{{Input: largePath}}},
 		"audacity_inspect_projects": ProjectInspection{Inputs: []string{largePath}},

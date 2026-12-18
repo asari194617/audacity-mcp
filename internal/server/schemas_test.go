@@ -21,8 +21,13 @@ import (
 
 func connectJobClient(t *testing.T, app command.App) *mcp.ClientSession {
 	t.Helper()
+	return connectTestClient(t, app, true)
+}
+
+func connectTestClient(t *testing.T, app command.App, enableWrites bool) *mcp.ClientSession {
+	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, true)
+	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, enableWrites)
 	session, err := service.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +129,12 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		valid           bool
 	}{
 		{"audacity_process_batch", `{"jobs":[]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":null}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0,"end_seconds":1}}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0,"end_seconds":0}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":-1,"end_seconds":1}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":0}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","preview":{"start_seconds":null,"end_seconds":1}}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.WAV","effects":[{"type":"low_pass","cutoff_hz":1000,"order":null,"db":null},{"type":"invert","seconds":null},{"type":"amplify","db":60},{"type":"fade_out","seconds":1}]}]}`, true},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"low_pass","cutoff_hz":null}]}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"high_pass","cutoff_hz":1000,"order":11}]}]}`, false},
@@ -131,6 +142,13 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"invert","db":0}]}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"fade_in","seconds":0}]}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","effects":[{"type":"normalize"}]}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":null}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"peak","target":0}}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"lufs","target":-16,"peak_ceiling_dbfs":-1}}]}`, true},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"rms","target":-3}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"peak","target":null}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"lufs","target":-71}}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"peak","target":-1,"peak_ceiling_dbfs":1}}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","edits":null}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_project":"y.AUP4","edits":[{"track":0,"mute":false,"pan":null,"gain_db":36}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":null,"mute":true}]}]}`, false},

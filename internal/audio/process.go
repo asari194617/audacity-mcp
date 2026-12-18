@@ -45,6 +45,9 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if len(job.Effects) > MaxEffects {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
 	}
+	if err := validateNormalization(job.Normalization); err != nil {
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+	}
 	var output *filescope.Output
 	if e.policy != nil {
 		var err error
@@ -64,15 +67,17 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
 	frames := end - start
-	chain, err := buildEffectChain(ctx, job.Effects, w, frames)
+	previewStart, previewEnd, err := previewRange(w.rate, frames, job.Preview)
 	if err != nil {
-		return JobResult{}, err
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
-	defer closeEffectChain(chain)
-	if _, err := in.Seek(w.dataOffset+start*int64(w.frameBytes()), io.SeekStart); err != nil {
-		return JobResult{}, jobs.WithCode(jobs.InputUnreadable, diagnostic.FileError("seek WAV input", err))
+	clip := wavClip{source: in, format: w, start: start, frames: frames, effects: job.Effects}
+	var normalization *NormalizationResult
+	build := func(out io.Writer) error {
+		var err error
+		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization)
+		return wavReadWriteError(err)
 	}
-	build := func(out io.Writer) error { return wavReadWriteError(render(ctx, in, out, w, frames, chain)) }
 	if output == nil {
 		err = publishWAV(ctx, job.Output, build)
 	} else {
@@ -81,7 +86,14 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err != nil {
 		return JobResult{}, err
 	}
-	return JobResult{Input: job.Input, Output: job.Output, Frames: frames, Channels: w.channels, SampleRate: w.rate}, nil
+	result := JobResult{
+		Input: job.Input, Output: job.Output, Frames: previewEnd - previewStart, Channels: w.channels, SampleRate: w.rate,
+		Normalization: normalization,
+	}
+	if job.Preview != nil {
+		result.Preview = &PreviewResult{StartFrame: previewStart, EndFrame: previewEnd}
+	}
+	return result, nil
 }
 
 func wavReadWriteError(err error) error {

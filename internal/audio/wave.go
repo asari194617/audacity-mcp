@@ -156,22 +156,24 @@ func readWaveFormat(r io.Reader, size int64, w *wave) error {
 	return nil
 }
 
-func decodeSamples(raw []byte, samples []float32, w wave) error {
+// Inspection uses float64 to distinguish full scale from adjacent PCM32
+// samples. Rendering continues to use float32 throughout the effect chain.
+func decodeSamples[T float32 | float64](raw []byte, samples []T, w wave) error {
 	width := w.bits / 8
 	for index := range samples {
 		data := raw[index*width:]
-		var value float32
+		var value T
 		switch {
 		case w.format == waveFormatFloat:
-			value = math.Float32frombits(le.Uint32(data))
+			value = T(math.Float32frombits(le.Uint32(data)))
 		case w.bits == 16:
-			value = float32(int16(le.Uint16(data))) / 32768
+			value = T(int16(le.Uint16(data))) / 32768
 		case w.bits == 24:
 			// Sign-extend the 24-bit little-endian value.
 			packed := int32(data[0]) | int32(data[1])<<8 | int32(data[2])<<16
-			value = float32((packed<<8)>>8) / 8388608
+			value = T((packed<<8)>>8) / 8388608
 		default:
-			value = float32(int32(le.Uint32(data))) / 2147483648
+			value = T(int32(le.Uint32(data))) / 2147483648
 		}
 		if !finite(float64(value)) {
 			return errors.New("WAVE audio contains a non-finite sample")

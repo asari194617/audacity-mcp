@@ -47,7 +47,7 @@ its commands. Both builds start `serve` in read-only mode by default.
 | Build | CLI commands | Write flags for `serve` |
 | --- | --- | --- |
 | Homebrew and release `v0.2.0` | `effects`, `batch`, `status`, `menu`, `invoke`, `serve` | `--enable-writes` enables both WAV output and desktop dispatch |
-| Current `main` | All of the above plus `--version`, `probe`, `projects`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
+| Current `main` | All of the above plus `--version`, `probe`, `analyze`, `detect-silence`, `projects`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
 
 On `main`, check the build without starting the project worker.
 
@@ -133,10 +133,33 @@ and high-pass, amplify, invert, and linear fades. Consult `effects` for paramete
 
 ### WAV inspection and output on current builds
 
-The remaining WAV details and the following command apply to `main`.
+Use the current build to check the format, [measure levels](docs/audio-analysis.md)
+and [find pauses](docs/silence.md). These commands leave the file unchanged.
 
 ```sh
 audacity-desktop-mcp probe source.wav
+audacity-desktop-mcp analyze source.wav
+audacity-desktop-mcp detect-silence --threshold-dbfs -40 --min-duration-seconds 0.5 source.wav
+```
+
+To hear a short section before rendering a full edit, add a
+[`preview`](docs/preview.md) range to the WAV job. With
+[`normalization`](docs/normalization.md), the gain depends on the entire
+trimmed clip after effects. This example targets −16 LUFS with a −1 dBFS
+sample peak ceiling and writes the first second. Omit `preview` and choose
+a new output path to render the whole clip.
+
+```sh
+audacity-desktop-mcp batch - <<'JSON'
+{
+  "jobs": [{
+    "input": "source.wav",
+    "output": "preview.wav",
+    "normalization": {"mode": "lufs", "target": -16, "peak_ceiling_dbfs": -1},
+    "preview": {"start_seconds": 0, "end_seconds": 1}
+  }]
+}
+JSON
 ```
 
 Both `probe` and `batch` accept an odd-sized final `data` chunk without a pad
@@ -238,6 +261,8 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_capabilities` | Reports workflow availability, formats, limits, Accessibility, worker compatibility, and the active filesystem scope |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
+| `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
+| `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
