@@ -126,6 +126,8 @@ You can also save the JSON as `manifest.json` and run
 `audacity-desktop-mcp batch manifest.json` with new output paths.
 
 Each job trims the requested time range and applies its effects in order.
+Use [`normalization`](docs/normalization.md) to match sample peaks in dBFS
+or integrated loudness in LUFS after effects, with an optional peak ceiling.
 Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
 with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass

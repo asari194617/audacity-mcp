@@ -77,7 +77,30 @@ func wavBatchSchema() *jsonschema.Schema {
 	job["effects"].Description = "Apply these effects in order after trimming. Omit or use an empty array for no effects."
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
+	describeNormalization(job["normalization"])
 	return schema
+}
+
+func describeNormalization(schema *jsonschema.Schema) {
+	schema.Description = "Measure the trimmed clip after effects and apply a common gain across channels. Silence stays silent. Non-silent clips require measurable integrated loudness in lufs mode."
+	schema.Required = []string{"mode", "target"}
+	mode := schema.Properties["mode"]
+	mode.Enum = []any{audio.NormalizePeak, audio.NormalizeLUFS}
+	mode.Description = "peak for sample peak in dBFS, lufs for integrated loudness in LUFS."
+	target := schema.Properties["target"]
+	target.Type, target.Types = "number", nil
+	target.Description = "Requested level in the units selected by mode."
+	target.Minimum, target.Maximum = jsonschema.Ptr(float64(audio.MinPeakDBFS)), jsonschema.Ptr(0.)
+	schema.If = &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
+		"mode": {Const: jsonschema.Ptr[any](audio.NormalizeLUFS)},
+	}}
+	schema.Then = &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
+		"target": {Minimum: jsonschema.Ptr(float64(audio.MinTargetLUFS))},
+	}}
+	ceiling := schema.Properties["peak_ceiling_dbfs"]
+	ceiling.Description = "Maximum sample peak in dBFS. Takes precedence over the target. Defaults to 0."
+	ceiling.Minimum, ceiling.Maximum = jsonschema.Ptr(float64(audio.MinPeakDBFS)), jsonschema.Ptr(0.)
+	ceiling.Default = []byte("0")
 }
 
 func describeEffect(schema *jsonschema.Schema) {
