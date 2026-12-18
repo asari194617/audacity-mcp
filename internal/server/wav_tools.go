@@ -31,6 +31,12 @@ func registerWAVTools(service *mcp.Server, engine *audio.Engine, enableWrites, r
 	})
 
 	registerAnalysisTool(service, engine, readonly)
+	mcp.AddTool(service, &mcp.Tool{
+		Name: "audacity_detect_silence", Description: "Scan a WAV file for pauses without editing it. Returns ordered intervals with inclusive starts and exclusive ends in frames and seconds.", Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input audio.SilenceRequest) (*mcp.CallToolResult, audio.SilenceResult, error) {
+		value, err := engine.DetectSilence(ctx, input)
+		return nil, value, err
+	})
 
 	if enableWrites {
 		outputOnly := &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local}
