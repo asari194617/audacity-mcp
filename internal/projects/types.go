@@ -40,6 +40,7 @@ type Job struct {
 }
 
 type Batch struct {
+	DryRun  bool  `json:"dry_run,omitempty" jsonschema:"Validate on private snapshots without publishing or reserving outputs. Unrestricted reads may create SQLite sidecars."`
 	Jobs    []Job `json:"jobs"`
 	Workers int   `json:"workers,omitempty"`
 }
@@ -75,7 +76,12 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	stem                   *workerStem
+	supportsPreflightEdits bool
+
 	jobs.JobOutcome
+	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	Checks       []jobs.Check `json:"checks,omitempty"`
 	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
 	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
@@ -89,7 +95,9 @@ type JobResult struct {
 
 type BatchResult struct {
 	jobs.Outcome
-	Jobs []JobResult `json:"jobs"`
+	DryRun bool         `json:"dry_run,omitempty"`
+	Checks []jobs.Check `json:"checks,omitempty"`
+	Jobs   []JobResult  `json:"jobs"`
 }
 
 type Limits struct {

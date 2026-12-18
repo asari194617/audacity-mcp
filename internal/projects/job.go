@@ -14,7 +14,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/progress"
 )
 
-func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseBytes int) (result JobResult, err error) {
+func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseBytes int, dryRun bool) (result JobResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, e.jobTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -22,6 +22,11 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	}
 	if err := validateJob(job); err != nil {
 		return result, jobs.WithCode(jobs.InvalidJob, err)
+	}
+	if dryRun {
+		// Only stage a private inspection snapshot. Keep caller destinations
+		// out of both output preparation and the worker request.
+		job.OutputProject, job.OutputWAV = "", ""
 	}
 	var source string
 	if e.policy == nil {
@@ -57,6 +62,9 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
+	if dryRun {
+		request.PreflightEdits, request.Edits = request.Edits, nil
+	}
 	request.ReportExport = job.OutputWAV != "" && progress.Enabled(ctx)
 	result, err = e.executeWorker(ctx, worker, scratch, responseBytes, request)
 	if err != nil {
@@ -64,6 +72,9 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
+	}
+	if dryRun {
+		return result, nil
 	}
 	if job.OutputProject != "" || job.OutputWAV != "" {
 		progress.Report(ctx, progress.Publishing, 0)

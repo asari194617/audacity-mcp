@@ -4,19 +4,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
-// The worker exchanges filesystem paths and project descriptions only.
 // See docs/project-worker-protocol.md for the v1 compatibility rules.
 const workerProtocolVersion = "1"
 
 type workerRequest struct {
+	StemSnapshot         string       `json:"stem_snapshot,omitempty"`
+	StemTrack            *int         `json:"stem_track,omitempty"`
 	Input                string       `json:"input"`
 	StagedProject        string       `json:"staged_project"`
 	StagedWAV            string       `json:"staged_wave,omitempty"`
 	SaveProject          bool         `json:"save_project"`
 	RecoverAutosave      bool         `json:"recover_autosave"`
 	Edits                []workerEdit `json:"edits"`
+	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
 	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
 	ReportExport         bool         `json:"report_export_progress,omitempty"`
 }
@@ -56,11 +60,19 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 	return request
 }
 
+type workerStem struct {
+	Track    *int  `json:"track,omitempty"`
+	Frames   int64 `json:"frames"`
+	Channels int   `json:"channels"`
+}
+
 type workerResponse struct {
-	SampleRate  float64       `json:"sample_rate"`
-	Tracks      []workerTrack `json:"tracks"`
-	LabelCount  int           `json:"label_count"`
-	Eligibility *Eligibility  `json:"eligibility,omitempty"`
+	Stem                   *workerStem   `json:"stem,omitempty"`
+	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
+	SampleRate             float64       `json:"sample_rate"`
+	Tracks                 []workerTrack `json:"tracks"`
+	LabelCount             int           `json:"label_count"`
+	Eligibility            *Eligibility  `json:"eligibility,omitempty"`
 }
 
 type workerTrack struct {
@@ -88,12 +100,41 @@ func decodeWorkerResponse(data []byte) (workerResponse, error) {
 	return response, nil
 }
 
+// Only recognize errors tied to an edit in this request. A nil error leaves
+// the generic worker failure in place. Never forward worker-supplied messages.
+func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
+	var response struct {
+		Error struct {
+			Reason    jobs.Code `json:"reason"`
+			EditIndex *int      `json:"edit_index"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(data, &response) != nil {
+		return nil, nil
+	}
+	index := response.Error.EditIndex
+	if index == nil || *index < 0 || *index >= len(edits) {
+		return nil, nil
+	}
+	switch response.Error.Reason {
+	case jobs.TrackNotFound:
+		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.InvalidSplitPoint:
+		if edits[*index].SplitAtSeconds != nil {
+			return index, jobs.WithCode(jobs.InvalidSplitPoint, errors.New("choose a split point strictly inside a clip on the selected audio track"))
+		}
+	}
+	return nil, nil
+}
+
 func (response workerResponse) jobResult() JobResult {
 	result := JobResult{
-		SampleRate:  response.SampleRate,
-		Tracks:      make([]Track, len(response.Tracks)),
-		LabelCount:  response.LabelCount,
-		Eligibility: response.Eligibility,
+		stem:                   response.Stem,
+		supportsPreflightEdits: response.SupportsPreflightEdits,
+		SampleRate:             response.SampleRate,
+		Tracks:                 make([]Track, len(response.Tracks)),
+		LabelCount:             response.LabelCount,
+		Eligibility:            response.Eligibility,
 	}
 	for i, track := range response.Tracks {
 		result.Tracks[i] = Track{

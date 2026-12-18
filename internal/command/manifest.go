@@ -17,7 +17,10 @@ func (app App) runBatch(ctx context.Context, args []string, in io.Reader, out, d
 	if len(args) > 2 {
 		return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")
 	}
-	if args[0] == "projects" {
+	switch args[0] {
+	case "stems":
+		return runManifest(ctx, args[1:], in, out, diagnostics, app.Projects.ExportStems)
+	case "projects":
 		return runManifest(ctx, args[1:], in, out, diagnostics, app.Projects.Run)
 	}
 	return runManifest(ctx, args[1:], in, out, diagnostics, app.Audio.Run)

@@ -26,7 +26,7 @@ READ_TOOLS = {
     CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL,
     "audacity_list_effects", "audacity_list_menu", "audacity_status",
 }
-FILE_OUTPUT_TOOLS = {WAV_TOOL, "audacity_process_projects"}
+FILE_OUTPUT_TOOLS = {WAV_TOOL, "audacity_process_projects", "audacity_export_stems"}
 DESKTOP_WRITE_TOOLS = {"audacity_invoke_menu"}
 WRITE_TOOLS = FILE_OUTPUT_TOOLS | DESKTOP_WRITE_TOOLS
 

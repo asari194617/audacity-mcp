@@ -34,15 +34,31 @@ Use the same command with the corresponding filename to verify one file on
 its own. For a canonical `main` build, use `--source-ref refs/heads/main`
 and the commit shown on that run. [GitHub CLI attestation reference](https://cli.github.com/manual/gh_attestation_verify)
 
+For a [worker rebuild](headless-projects.md#rebuild-from-the-release-archives),
+also download the `audacity-mcp-native-source` artifact from the same run.
+Its signed `NATIVE-SHA256SUMS` covers the Audacity archive, both Qt archives
+and `README.txt` with the pinned upstream revision. Verify the list against
+the same project tag and commit before extracting the sources.
+
+```sh
+gh attestation verify NATIVE-SHA256SUMS \
+  --repo asari194617/audacity-mcp \
+  --signer-workflow asari194617/audacity-mcp/.github/workflows/ci.yml \
+  --source-ref "refs/tags/$tag" --source-digest "$revision"
+shasum -a 256 -c NATIVE-SHA256SUMS
+```
+
 ## Prepare a release
 
 After pushing a version tag, wait for its CI run, including **Attest macOS
-release files**, to pass. Download the `audacity-mcp-macos-universal` artifact
-from that run, verify it with the preceding commands, and attach those four
-files unchanged to the GitHub Release for that tag. The tagged run builds the
-binary and archives the vendored corresponding source from a clean checkout.
-For a local rehearsal from a clean macOS checkout, use the Go version pinned in
-CI and run:
+release files**, to pass. Download the `audacity-mcp-macos-universal` and
+`audacity-mcp-native-source` artifacts from that run, verify both with the
+preceding commands, and attach all their files unchanged to the GitHub
+Release for that tag. The tagged run builds the binary and archives its
+corresponding source from a clean checkout.
+
+For a local rehearsal of the launcher packaging, use the Go version pinned
+in CI and run these commands from a clean macOS checkout.
 
 ```sh
 scripts/build-macos.sh

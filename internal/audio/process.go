@@ -35,18 +35,25 @@ func (e *Engine) openWAV(ctx context.Context, path string) (*os.File, wave, erro
 	return in, w, nil
 }
 
+func validateJob(job Job) error {
+	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
+		return jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a new .wav output path"))
+	}
+	if len(job.Effects) > MaxEffects {
+		return jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
+	}
+	if err := validateNormalization(job.Normalization); err != nil {
+		return jobs.WithCode(jobs.InvalidJob, err)
+	}
+	return nil
+}
+
 func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err := ctx.Err(); err != nil {
 		return JobResult{}, err
 	}
-	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
-		return JobResult{}, jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a new .wav output path"))
-	}
-	if len(job.Effects) > MaxEffects {
-		return JobResult{}, jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
-	}
-	if err := validateNormalization(job.Normalization); err != nil {
-		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+	if err := validateJob(job); err != nil {
+		return JobResult{}, err
 	}
 	var output *filescope.Output
 	if e.policy != nil {

@@ -132,6 +132,21 @@ copy and export audio to new paths.
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"audacity_process_projects","_meta":{"progressToken":"edit-project-1"},"arguments":{"jobs":[{"input":"/absolute/path/audio/legacy.aup3","output_project":"/absolute/path/audio/output/edited.aup4","output_wav":"/absolute/path/audio/output/edited.wav","edits":[{"track":0,"gain_db":-4}]}]}}}
 ```
 
+To [validate a plan](dry-run.md), set `"dry_run": true` beside `jobs` in
+the arguments of `audacity_process_batch` or `audacity_process_projects`.
+Keep file output enabled. Check each job for skipped or failed checks
+before submitting the same plan without `dry_run`.
+
+For [time-aligned stems](stems.md), choose one new WAV destination per
+track. Enable file output and use a worker with stem support. The protocol
+version check alone cannot confirm this extension. Older v1 workers return
+an inspection without the required acknowledgement, which the server reports
+as `worker_unavailable`.
+
+```jsonl
+{"jsonrpc":"2.0","id":"stems","method":"tools/call","params":{"name":"audacity_export_stems","arguments":{"input":"/absolute/path/audio/legacy.aup3","stems":[{"track":0,"output_wav":"/absolute/path/audio/output/track-0.wav"}]}}}
+```
+
 ## Desktop commands
 
 Open one Audacity 4 instance and grant the MCP host macOS Accessibility access.

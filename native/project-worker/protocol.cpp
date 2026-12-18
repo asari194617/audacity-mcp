@@ -96,8 +96,33 @@ Request parseRequest(const QJsonObject& object)
         {},
         booleanField(object, "include_clip_intervals").value_or(false),
         booleanField(object, "report_export_progress").value_or(false),
+        pathField(object, "stem_snapshot", false),
+        std::nullopt,
     };
-    const auto edits = object.value("edits");
+    // An older v1 worker sees an ordinary inspection with no output paths.
+    // Never allow preflight operations to be mixed with a real save or export.
+    const auto preflight = object.contains("preflight_edits");
+    auto edits = object.value("edits");
+    if (preflight) {
+        if (request.saveProject || !request.stagedWave.isEmpty() || object.contains("stem_snapshot")
+            || object.contains("stem_track") || (!edits.isNull() && !edits.isUndefined())) {
+            throw std::runtime_error("preflight_edits requires an inspection without edits or outputs");
+        }
+        edits = object.value("preflight_edits");
+        if (!edits.isArray()) {
+            throw std::runtime_error("preflight_edits must be an array");
+        }
+    }
+    if (object.contains("stem_track")) {
+        request.stemTrack = object.value("stem_track").toInt(-1);
+        if (*request.stemTrack < 0 || request.stagedWave.isEmpty()) {
+            throw std::runtime_error("stem_track requires a nonnegative index and staged_wave");
+        }
+    }
+    if ((!request.stemSnapshot.isEmpty() && !request.stagedWave.isEmpty())
+        || ((!request.stemSnapshot.isEmpty() || request.stemTrack) && (request.saveProject || !edits.toArray().isEmpty()))) {
+        throw std::runtime_error("stem preparation and export must be separate from saves and edits");
+    }
     if (edits.isNull() || edits.isUndefined()) {
         return request;
     }
@@ -105,7 +130,7 @@ Request parseRequest(const QJsonObject& object)
         throw std::runtime_error("edits must be an array or null");
     }
     const auto array = edits.toArray();
-    if (array.size() > maxEdits || (!array.isEmpty() && !request.saveProject && request.stagedWave.isEmpty())) {
+    if (array.size() > maxEdits || (!array.isEmpty() && !preflight && !request.saveProject && request.stagedWave.isEmpty())) {
         throw std::runtime_error("up to 128 edits are supported, and edits require an output path");
     }
     request.edits.reserve(array.size());
@@ -123,6 +148,18 @@ QJsonObject encodeEligibility(const std::optional<OutputBlocker>& blocker)
         result.insert("message", QString::fromStdString(blocker->message));
     }
     return result;
+}
+
+void writeDocument(const QString& path, const QJsonDocument& document)
+{
+    const auto bytes = document.toJson(QJsonDocument::Compact);
+    if (bytes.size() > maxResponseBytes) {
+        throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
+    }
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
+        throw std::runtime_error("cannot write worker response");
+    }
 }
 } // namespace
 
@@ -175,23 +212,35 @@ void writeResponse(const QString& path, const Response& response)
         }
         tracks.append(description);
     }
-    const QJsonObject eligibility{
-        {"save_project", encodeEligibility(response.eligibility.saveProject)},
-        {"export_wav", encodeEligibility(response.eligibility.exportWave)},
-    };
-    const QJsonDocument document(QJsonObject{
+    QJsonObject result{
         {"sample_rate", response.sampleRate},
+        {"supports_preflight_edits", true},
         {"tracks", tracks},
-        {"label_count", response.labelCount},
-        {"eligibility", eligibility},
-    });
-    const auto bytes = document.toJson(QJsonDocument::Compact);
-    if (bytes.size() > maxResponseBytes) {
-        throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
+    };
+    if (!response.stem || !response.stem->track) {
+        result.insert("label_count", response.labelCount);
+        result.insert("eligibility", QJsonObject{
+            {"save_project", encodeEligibility(response.eligibility.saveProject)},
+            {"export_wav", encodeEligibility(response.eligibility.exportWave)},
+        });
     }
-    QSaveFile output(path);
-    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
-        throw std::runtime_error("cannot write worker response");
+    if (response.stem) {
+        const auto& stem = *response.stem;
+        QJsonObject format{{"frames", stem.frames}, {"channels", stem.channels}};
+        if (stem.track) {
+            format.insert("track", *stem.track);
+        }
+        result.insert("stem", format);
     }
+    writeDocument(path, QJsonDocument(result));
+}
+
+void writeEditError(const QString& path, const EditError& error)
+{
+    const QJsonObject detail{
+        {"reason", QString::fromLatin1(error.reason)},
+        {"edit_index", static_cast<int>(error.index)},
+    };
+    writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
 }
 } // namespace project_worker

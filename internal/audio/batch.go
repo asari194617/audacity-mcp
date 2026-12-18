@@ -34,12 +34,14 @@ type Job struct {
 }
 
 type Batch struct {
+	DryRun  bool  `json:"dry_run,omitempty" jsonschema:"Validate without rendering, publishing or reserving output paths."`
 	Jobs    []Job `json:"jobs"`
 	Workers int   `json:"workers,omitempty"`
 }
 
 type JobResult struct {
 	jobs.JobOutcome
+	Checks        []jobs.Check         `json:"checks,omitempty"`
 	Input         string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	Output        string               `json:"output,omitempty" jsonschema:"Legacy requested WAV path. Read published.wav for the path this job published. Omitted in reduced-detail mode."`
 	Frames        int64                `json:"frames,omitempty"`
@@ -51,7 +53,9 @@ type JobResult struct {
 
 type BatchResult struct {
 	jobs.Outcome
-	Jobs []JobResult `json:"jobs"`
+	DryRun bool         `json:"dry_run,omitempty"`
+	Checks []jobs.Check `json:"checks,omitempty"`
+	Jobs   []JobResult  `json:"jobs"`
 }
 
 func (out *JobResult) complete(index int, job Job, err error) {
@@ -59,9 +63,9 @@ func (out *JobResult) complete(index int, job Job, err error) {
 	out.Input, out.Output = job.Input, job.Output
 }
 
-func rejectBatch(err error) (BatchResult, error) {
+func (batch Batch) reject(err error) (BatchResult, error) {
 	err = jobs.WithCode(jobs.InvalidBatch, err)
-	return BatchResult{Outcome: jobs.NewOutcome(err), Jobs: []JobResult{}}, err
+	return BatchResult{DryRun: batch.DryRun, Outcome: jobs.NewOutcome(err), Jobs: []JobResult{}}, err
 }
 
 type Limits struct {
@@ -126,17 +130,18 @@ func (e *Engine) FilesystemScope() filescope.Description {
 
 func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	if len(batch.Jobs) < MinJobs || len(batch.Jobs) > MaxJobs {
-		return rejectBatch(fmt.Errorf("provide %d–%d jobs", MinJobs, MaxJobs))
+		return batch.reject(fmt.Errorf("provide %d–%d jobs", MinJobs, MaxJobs))
 	}
 	if batch.Workers < 0 || batch.Workers > MaxWorkers {
-		return rejectBatch(fmt.Errorf("workers must be between 1 and %d, or 0 for the default", MaxWorkers))
+		return batch.reject(fmt.Errorf("workers must be between 1 and %d, or 0 for the default", MaxWorkers))
 	}
 	paths := make([]batchpaths.Job, len(batch.Jobs))
 	for index, job := range batch.Jobs {
 		paths[index] = batchpaths.Job{Input: job.Input, Outputs: []string{job.Output}}
 	}
-	if err := batchpaths.CheckScoped(paths, false, e.policy); err != nil {
-		return rejectBatch(err)
+	conflicts := batchpaths.FindConflicts(paths, false, e.policy)
+	if conflicts.First != nil && !batch.DryRun {
+		return batch.reject(conflicts.First)
 	}
 	workers := batch.Workers
 	if workers == 0 {
@@ -145,10 +150,25 @@ func (e *Engine) Run(ctx context.Context, batch Batch) (BatchResult, error) {
 	results := batchrun.Run(ctx, e.slots, workers, batch.Jobs, func(ctx context.Context, job Job) (JobResult, error) {
 		jobCtx, cancel := context.WithTimeout(ctx, e.jobTimeout)
 		defer cancel()
+		if batch.DryRun {
+			return e.validateWAV(jobCtx, job)
+		}
 		return e.run(jobCtx, job)
 	}, func(index int, job Job, out JobResult, err error) JobResult {
+		if batch.DryRun {
+			out.Checks, err = jobs.FinishValidation(out.Checks, err, conflicts.ByJob[index])
+		}
 		out.complete(index, job, err)
 		return out
 	})
-	return BatchResult{Outcome: jobs.Summarize(results), Jobs: results}, nil
+	result := BatchResult{DryRun: batch.DryRun, Outcome: jobs.Summarize(results), Jobs: results}
+	if batch.DryRun {
+		validation := jobs.ValidateDependencies(conflicts.First)
+		result.Checks = validation.Checks
+		if validation.Err != nil {
+			result.Outcome = jobs.NewOutcome(validation.Err)
+			return result, validation.Err
+		}
+	}
+	return result, nil
 }

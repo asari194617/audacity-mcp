@@ -18,6 +18,7 @@ import (
 // reject an entire call when one job has invalid parameters.
 func jobSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 	schemas := map[string]*jsonschema.Schema{
+		"audacity_export_stems":     stemSchema(),
 		"audacity_process_batch":    wavBatchSchema(),
 		"audacity_process_projects": projectBatchSchema(),
 		"audacity_inspect_projects": projectInspectionSchema(),

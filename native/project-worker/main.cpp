@@ -10,6 +10,22 @@
 #include "protocol.h"
 #include "runtime.h"
 
+namespace {
+int run(const QString& requestPath, const QString& responsePath)
+{
+    const auto request = project_worker::readRequest(requestPath);
+    try {
+        const auto result = project_worker::runWithAudacity(request, QFileInfo(requestPath).absolutePath());
+        project_worker::writeResponse(responsePath, result);
+        return 0;
+    } catch (const project_worker::EditError& error) {
+        std::cerr << error.what() << '\n';
+        project_worker::writeEditError(responsePath, error);
+        return 1;
+    }
+}
+} // namespace
+
 int main(int argc, char** argv)
 {
     const QCoreApplication app(argc, argv);
@@ -22,11 +38,7 @@ int main(int argc, char** argv)
         return 2;
     }
     try {
-        const auto requestPath = QString::fromUtf8(argv[1]);
-        const auto request = project_worker::readRequest(requestPath);
-        const auto result = project_worker::runWithAudacity(request, QFileInfo(requestPath).absolutePath());
-        project_worker::writeResponse(QString::fromUtf8(argv[2]), result);
-        return 0;
+        return run(QString::fromUtf8(argv[1]), QString::fromUtf8(argv[2]));
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
     } catch (AudacityException&) {

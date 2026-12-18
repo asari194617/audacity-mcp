@@ -3,7 +3,9 @@
 
 #include <QString>
 
+#include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,14 @@ struct Edit {
     std::optional<double> splitAtSeconds;
 };
 
+struct EditError final : std::runtime_error {
+    EditError(const char* reason, std::size_t index, const char* diagnostic)
+        : std::runtime_error(diagnostic), reason{reason}, index{index} {}
+
+    const char* reason;
+    std::size_t index;
+};
+
 struct Request {
     QString input;
     QString stagedProject;
@@ -29,6 +39,8 @@ struct Request {
     std::vector<Edit> edits;
     bool includeClipIntervals = false;
     bool reportExportProgress = false;
+    QString stemSnapshot;
+    std::optional<int> stemTrack;
 };
 
 struct ClipInterval {
@@ -60,14 +72,22 @@ struct Eligibility {
     std::optional<OutputBlocker> exportWave;
 };
 
+struct StemFormat {
+    qint64 frames;
+    int channels;
+    std::optional<int> track;
+};
+
 struct Response {
     double sampleRate;
     std::vector<Track> tracks;
     int labelCount;
     Eligibility eligibility;
+    std::optional<StemFormat> stem;
 };
 
 Request readRequest(const QString& path);
 void writeExportProgress(int percent);
 void writeResponse(const QString& path, const Response& response);
+void writeEditError(const QString& path, const EditError& error);
 } // namespace project_worker

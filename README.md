@@ -47,7 +47,7 @@ its commands. Both builds start `serve` in read-only mode by default.
 | Build | CLI commands | Write flags for `serve` |
 | --- | --- | --- |
 | Homebrew and release `v0.2.0` | `effects`, `batch`, `status`, `menu`, `invoke`, `serve` | `--enable-writes` enables both WAV output and desktop dispatch |
-| Current `main` | All of the above plus `--version`, `probe`, `analyze`, `detect-silence`, `projects`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
+| Current `main` | All of the above plus `--version`, `probe`, `analyze`, `detect-silence`, `projects`, `stems`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
 
 On `main`, check the build without starting the project worker.
 
@@ -58,8 +58,8 @@ On `main`, check the build without starting the project worker.
 The JSON includes `version` (a release tag, Go development pseudo-version
 or `devel`), `revision` (source commit or `unknown`), and
 `project_runtime_bundled`. A portable build includes the project runtime.
-A development launcher needs a separate worker for `projects` and has no
-embedded notices. The bundle flag stays the same if you override the worker.
+A development launcher needs a separate worker for `projects` and `stems`
+and has no embedded notices. The bundle flag stays the same if you override the worker.
 
 ### Download or build from source
 
@@ -181,6 +181,9 @@ uses an earlier batch's output as a separate request. See
 [batch outcomes and retries](docs/batch-outcomes.md) and
 [headless limits and timeouts](docs/headless-projects.md#headless-limits-and-timeouts).
 
+Set `"dry_run": true` beside `jobs` in either a WAV or project batch to
+[check a plan](docs/dry-run.md) without publishing files or reserving paths.
+
 The `probe` command and `audacity_probe_wav` MCP tool report `frames`,
 `duration_seconds`, `sample_rate`, `channels`, `encoding` (`pcm` or `ieee_float`),
 and `bit_depth` using the same supported WAV formats as batch processing.
@@ -217,6 +220,9 @@ audacity-desktop-mcp projects - <<'JSON'
 {"jobs":[{"input":"project.aup3"}]}
 JSON
 ```
+
+For separate, synchronized WAVs, use [`stems`](docs/stems.md) with one new
+output path per selected audio track.
 
 The launcher unpacks the signed worker and its libraries into a private
 temporary directory when first needed. It runs a worker process per project
@@ -266,6 +272,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
+| `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
 | `audacity_status` | Reports desktop status, Accessibility and window observations |
 | `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
 | `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |

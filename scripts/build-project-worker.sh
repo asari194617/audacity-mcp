@@ -10,11 +10,7 @@ mkdir -p "$2"
 build="$(cd "$2" && pwd)"
 qt="$(cd "$3" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-pin=7472497768314bcd4c641ef6dc91e366d92b2fcc
-if [[ "$(git -C "$upstream" rev-parse HEAD)" != "$pin" ]]; then
-    echo "Expected Audacity 4.0.2 at $pin." >&2
-    exit 2
-fi
+python3 "$root/scripts/audacity_source.py" "$upstream"
 
 configure=(
     -G Ninja

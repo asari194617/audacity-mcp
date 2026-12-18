@@ -19,20 +19,41 @@ type Job struct {
 // Check rejects conflicting paths before any jobs start. Projects already
 // reject in-place jobs at this boundary. WAV jobs handle those at publication.
 func Check(jobs []Job, rejectInPlace bool) error {
-	return check(jobs, rejectInPlace, func(name string, output bool) identity {
-		fallback, err := filepath.Abs(name)
-		if err != nil {
-			fallback = name
-		}
-		return identify(name, fallback, !output, pathAccess{os.Lstat, os.Readlink, volumeName, false})
-	})
+	return CheckScoped(jobs, rejectInPlace, nil)
 }
 
 // CheckScoped compares paths through the same pinned roots used by the jobs.
 // Paths outside their applicable roots are left to per-job validation.
 func CheckScoped(jobs []Job, rejectInPlace bool, policy *filescope.Policy) error {
+	return FindConflicts(jobs, rejectInPlace, policy).First
+}
+
+// Conflicts retains at most one finding per job, even if many paths coincide.
+type Conflicts struct {
+	First error
+	ByJob []error
+}
+
+func (c *Conflicts) add(a, b int, err error) {
+	if c.First == nil {
+		c.First = err
+	}
+	for _, index := range []int{a, b} {
+		if c.ByJob[index] == nil {
+			c.ByJob[index] = err
+		}
+	}
+}
+
+func FindConflicts(jobs []Job, rejectInPlace bool, policy *filescope.Policy) Conflicts {
 	if policy == nil {
-		return Check(jobs, rejectInPlace)
+		return check(jobs, rejectInPlace, func(name string, output bool) identity {
+			fallback, err := filepath.Abs(name)
+			if err != nil {
+				fallback = name
+			}
+			return identify(name, fallback, !output, pathAccess{os.Lstat, os.Readlink, volumeName, false})
+		})
 	}
 	return check(jobs, rejectInPlace, func(name string, output bool) identity {
 		root, relative, err := policy.PathForComparison(name, output)
@@ -52,7 +73,8 @@ func CheckScoped(jobs []Job, rejectInPlace bool, policy *filescope.Policy) error
 	})
 }
 
-func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) error {
+func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) Conflicts {
+	conflicts := Conflicts{ByJob: make([]error, len(jobs))}
 	type path struct {
 		job      int
 		identity identity
@@ -66,7 +88,7 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) e
 		}
 	}
 	if len(outputs) == 0 {
-		return nil
+		return conflicts
 	}
 
 	var inputs []path
@@ -78,7 +100,7 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) e
 	for index, output := range outputs {
 		for _, earlier := range outputs[:index] {
 			if output.identity.same(earlier.identity) {
-				return fmt.Errorf("duplicate output path in jobs %d and %d", earlier.job+1, output.job+1)
+				conflicts.add(earlier.job, output.job, fmt.Errorf("duplicate output path in jobs %d and %d", earlier.job+1, output.job+1))
 			}
 		}
 		for _, input := range inputs {
@@ -89,13 +111,14 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) e
 				continue
 			}
 			if output.job == input.job {
-				return fmt.Errorf("job %d output is also its input project", output.job+1)
+				conflicts.add(output.job, input.job, fmt.Errorf("job %d output is also its input project", output.job+1))
+				continue
 			}
-			return fmt.Errorf("job %d output overlaps job %d input. Submit dependent stages as sequential requests",
-				output.job+1, input.job+1)
+			conflicts.add(output.job, input.job, fmt.Errorf("job %d output overlaps job %d input. Submit dependent stages as sequential requests",
+				output.job+1, input.job+1))
 		}
 	}
-	return nil
+	return conflicts
 }
 
 type identity struct {

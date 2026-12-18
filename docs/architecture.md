@@ -45,8 +45,9 @@ project request, shares it across workers, and removes it at shutdown.
 
 ## MCP batch progress and cancellation
 
-For `audacity_process_batch`, `audacity_inspect_projects`, and
-`audacity_process_projects`, include a unique `"_meta": {"progressToken": "my-batch"}`
+For `audacity_process_batch`, `audacity_inspect_projects`,
+`audacity_process_projects` and `audacity_export_stems`, include a unique
+`"_meta": {"progressToken": "my-batch"}`
 in the `tools/call` params to opt in. Tokens can be strings or integers in the
 JSON safe integer range. Without a token the call returns its regular result.
 The CLI writes its usual JSON. [MCP progress specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)
