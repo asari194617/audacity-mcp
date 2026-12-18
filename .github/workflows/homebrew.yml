@@ -1,0 +1,62 @@
+name: Homebrew
+
+on:
+  pull_request:
+    paths:
+      - Casks/audacity-mcp.rb
+      - .github/workflows/homebrew.yml
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    name: Install and upgrade the Homebrew cask
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exercise the stable executable path on a disposable Mac
+        shell: bash
+        run: |
+          tap=asari194617/audacity-mcp
+          cask="$tap/audacity-mcp"
+          cli="$(brew --prefix)/bin/audacity-desktop-mcp"
+          recipe=Casks/audacity-mcp.rb
+
+          brew tap "$tap" https://github.com/asari194617/audacity-mcp.git
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --cask "$cask"
+          fi
+          installed="$(brew --repository "$tap")/$recipe"
+          git show "$BASE_SHA:$recipe" > "$installed"
+
+          check_build() {
+            local tag revision
+            tag="$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/v\1/p' "$installed")"
+            test -n "$tag"
+            brew list --cask --versions audacity-mcp
+            if [[ "$tag" == v0.2.0 ]]; then
+              python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag"
+            else
+              revision="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+              python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+            fi
+          }
+
+          brew install --cask "$cask"
+          check_build
+          cp "$recipe" "$installed"
+          brew upgrade --cask "$cask"
+          check_build
+          brew uninstall --cask "$cask"
+          test ! -e "$cli" && test ! -L "$cli"
+          brew install --cask "$cask"
+          check_build

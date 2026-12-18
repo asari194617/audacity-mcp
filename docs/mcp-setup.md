@@ -1,22 +1,30 @@
 # Configure the local MCP server
 
-These examples target the current `main` build. For Homebrew `v0.2.0`, see
-the [release commands and write flags](../README.md#check-which-build-you-use)
-and the [Homebrew registration](../README.md#codex-and-other-mcp-clients).
+Homebrew and the portable `v0.3.0` release include the
+[Audacity 4.0.2 worker](headless-projects.md). WAV and saved-project tools
+run over local stdio. Only live desktop tools need the Audacity app and
+macOS Accessibility permission. For `v0.2.0`, see the
+[legacy registration and write flag](../README.md#codex-and-other-mcp-clients).
 
-Audacity MCP serves headless WAV and saved-project workflows over local stdio.
-Use the absolute path to `audacity-desktop-mcp` as the command. The current
-portable executable includes the [Audacity 4.0.2 worker](headless-projects.md)
-for project inspection and processing. Set `AUDACITY_PROJECT_WORKER` in the
-MCP environment when using a separate development worker. The Audacity desktop
-app and macOS Accessibility permission are needed only for live desktop tools.
+Use the stable Homebrew executable path so the client picks up upgrades
+when it restarts. Print the path and check the build before registering it.
+
+```sh
+printf '%s\n' "$(brew --prefix)/bin/audacity-desktop-mcp"
+"$(brew --prefix)/bin/audacity-desktop-mcp" --version
+```
+
+Expect `"version": "v0.3.0"` and `"project_runtime_bundled": true`.
+For a manual installation, substitute the executable's absolute path in
+the examples below. Set `AUDACITY_PROJECT_WORKER` in the MCP environment
+only when using a separate worker.
 
 ## Codex configuration
 
 For inspection, register the default profile.
 
 ```sh
-codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve
 ```
 
 For WAV or project outputs, enable file output. The default profile also
@@ -24,14 +32,14 @@ supports read-only project inspection when the worker is available. The
 portable executable configures its bundled worker automatically.
 
 ```sh
-codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
+codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
 ```
 
 For a desktop session that dispatches menu commands, enable desktop writes.
 
 ```sh
 codex mcp add audacity-desktop \
-  -- /absolute/path/audacity-desktop-mcp serve --enable-desktop-writes
+  -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-desktop-writes
 ```
 
 Start a new Codex session after registration. Use one or more registrations
@@ -41,8 +49,10 @@ Existing configurations can continue to use `--enable-writes` to enable both.
 ## JSON configuration for other clients
 
 Clients that use an `mcpServers` object can register the headless file workflows
-on a single local stdio server as shown here. The root directories must already
-exist. Omit both root flags for ordinary host filesystem access, or see
+on a single local stdio server as shown here. Replace `command` with the
+absolute path printed above. Use the literal path in JSON. The root
+directories must already exist.
+Omit both root flags for ordinary host filesystem access, or see
 [filesystem scoping](../README.md#restrict-headless-mcp-file-access) to choose
 which directories and kinds of access to allow.
 
@@ -50,7 +60,7 @@ which directories and kinds of access to allow.
 {
   "mcpServers": {
     "audacity": {
-      "command": "/absolute/path/audacity-desktop-mcp",
+      "command": "/opt/homebrew/bin/audacity-desktop-mcp",
       "args": [
         "serve",
         "--enable-file-output",
