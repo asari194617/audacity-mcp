@@ -95,6 +95,35 @@ func TestAnalysisGatesAndWindows(t *testing.T) {
 	checkLevel(t, meter.result().IntegratedLUFS, -9.736, .02) // FFmpeg ebur128
 }
 
+func TestAnalysisRelativeGateSeparatesNearbyLevels(t *testing.T) {
+	const rate = 48000
+	meter := newLevelMeter(wave{channels: 1, rate: rate})
+	meter.add(analysisSine(rate, rate, 1000, .5))
+	meter.add(analysisSine(rate, 2*rate, 1000, .06381934))
+	meter.add(analysisSine(rate, 3*rate, 1000, .06384874))
+	// The quiet sections at -26.90455 and -26.90055 LUFS straddle the
+	// -26.90245 relative gate. Comparing individual powers keeps 39 of 57
+	// blocks. Grouping both sections into one 0.01 LU bin keeps all 57.
+	checkLevel(t, meter.result().IntegratedLUFS, -15.39364, .001)
+}
+
+func TestAnalysisRelativeGateAcrossChunks(t *testing.T) {
+	const rate = 8000
+	const quietPower = 1e-6
+	meter := newLoudnessMeter(wave{channels: 1, rate: rate})
+	// Fill one chunk with quiet blocks above the absolute gate. A loud
+	// final 100 ms pushes the relative gate above every preceding block.
+	const quietFrames = (powersPerChunk + 3) * (rate / 10)
+	for frame := int64(1); frame <= quietFrames; frame++ {
+		meter.addFrame(frame, quietPower)
+	}
+	for frame := int64(quietFrames + 1); frame <= quietFrames+rate/10; frame++ {
+		meter.addFrame(frame, 1)
+	}
+	want := -0.691 + 10*math.Log10((1+3*quietPower)/4)
+	checkLevel(t, meter.integrated(), want, 1e-9)
+}
+
 func TestAnalyzeWAVSilenceAndOverloads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "input.wav")
 	e := NewEngine()

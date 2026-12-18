@@ -66,9 +66,14 @@ meter skips incomplete blocks. All frames count toward sample statistics.
   than one block, rates below 8 kHz or more than two channels without a
   usable speaker mask. Sample statistics remain available.
 
-To bound memory, the meter groups block powers into 0.01 LU bins for the
-relative gate and retains the unrounded energy sum of each bin. Blocks
-in the bin straddling the gate are accepted or rejected together. On the
-[reference tones and gated sequence](../internal/audio/analysis_test.go)
-the tests allow 0.02 LU difference from FFmpeg 9.1 `ebur128` readings.
-Results can differ more for material concentrated near the relative gate.
+After the scan, the meter compares each qualifying block's unrounded power
+with the relative gate. It stores one 64-bit power per block above the
+absolute gate in 8 KiB chunks. An hour of continuous audio needs about
+0.28 MiB for those powers. The RIFF size limit, minimum two bytes per frame
+and minimum 8 kHz measurement rate cap this storage at 20.5 MiB per scan.
+The meter discards audio samples as it processes them.
+
+The [reference tests](../internal/audio/analysis_test.go) allow 0.02 LU
+difference from FFmpeg 9.1 `ebur128` readings for tones and a gated sequence.
+They also check that blocks less than 0.01 LU apart on opposite sides of
+the relative gate are counted separately.

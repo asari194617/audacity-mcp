@@ -1,7 +1,6 @@
 package audio
 
 import (
-	"maps"
 	"math"
 	"slices"
 )
@@ -54,12 +53,17 @@ func kWeighting(rate int) weightedChannel {
 	return weightedChannel{shelf: shelf, highPass: highPass, weight: 1}
 }
 
+// A 32-bit RIFF size, at least two bytes per frame and a minimum rate of
+// 8 kHz bound the number of 100 ms steps to fewer than 2,684,355. Store
+// one power per qualifying block in 8 KiB chunks without copying old data.
+const powersPerChunk = 1024
+
 type loudnessMeter struct {
 	channels               []weightedChannel
 	rate, nextFrame, steps int64
 	quarters               [4]float64
 	absolute               powerSum
-	bins                   map[int]powerSum
+	powers                 [][]float64
 }
 
 func newLoudnessMeter(w wave) *loudnessMeter {
@@ -68,8 +72,8 @@ func newLoudnessMeter(w wave) *loudnessMeter {
 		return nil
 	}
 	m := &loudnessMeter{
-		channels: make([]weightedChannel, w.channels), bins: make(map[int]powerSum),
-		rate: int64(w.rate), nextFrame: int64(w.rate+5) / 10,
+		channels: make([]weightedChannel, w.channels),
+		rate:     int64(w.rate), nextFrame: int64(w.rate+5) / 10,
 	}
 	filter := kWeighting(w.rate)
 	for i := range m.channels {
@@ -124,14 +128,12 @@ func (m *loudnessMeter) addFrame(frame int64, power float64) {
 	if lufs <= -70 {
 		return
 	}
+	if m.absolute.count%powersPerChunk == 0 {
+		m.powers = append(m.powers, make([]float64, 0, powersPerChunk))
+	}
+	last := len(m.powers) - 1
+	m.powers[last] = append(m.powers[last], mean)
 	m.absolute.add(mean)
-
-	// A sparse 0.01 LU histogram keeps memory bounded regardless of duration.
-	// Retain actual energy sums, quantizing only the relative gate decision.
-	key := int(math.Floor(lufs * 100))
-	bin := m.bins[key]
-	bin.add(mean)
-	m.bins[key] = bin
 }
 
 func (m *loudnessMeter) integrated() *float64 {
@@ -141,11 +143,11 @@ func (m *loudnessMeter) integrated() *float64 {
 	// Ten LU below the absolute-gated result is one tenth the mean power.
 	gate := m.absolute.total / float64(m.absolute.count) / 10
 	var gated powerSum
-	for _, key := range slices.Sorted(maps.Keys(m.bins)) {
-		bin := m.bins[key]
-		if bin.total > gate*float64(bin.count) {
-			gated.total += bin.total
-			gated.count += bin.count
+	for _, chunk := range m.powers {
+		for _, power := range chunk {
+			if power > gate {
+				gated.add(power)
+			}
 		}
 	}
 	lufs := -0.691 + 10*math.Log10(gated.total/float64(gated.count))
