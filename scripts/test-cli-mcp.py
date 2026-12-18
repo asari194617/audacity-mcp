@@ -7,9 +7,13 @@ import json
 import math
 import os
 from pathlib import Path
+import select
+import signal
 import sqlite3
 import struct
+import subprocess
 import tempfile
+import time
 import wave
 
 from e2e_support import cli_call
@@ -38,6 +42,32 @@ def check_cli_errors(cli):
         result = cli_call(cli, "batch", "-", stdin=manifest, status=2)
         assert result["status"] == "invalid" and result["error_code"] == "invalid_batch", result
         assert message in result["error"] and result["jobs"] == [], result
+
+
+def check_manifest_cancellation(cli, command, interrupt):
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
+        with subprocess.Popen(
+            [cli, command, "-"], stdin=reader, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                writer.write(b'{"jobs":[')
+                writer.flush()
+                # Wait for the CLI to consume the prefix before signaling it.
+                deadline = time.monotonic() + 10
+                while select.select([reader], [], [], 0)[0]:
+                    if process.poll() is not None or time.monotonic() >= deadline:
+                        raise AssertionError(("CLI did not read the manifest prefix", command, interrupt))
+                    time.sleep(0.01)
+                process.send_signal(interrupt)
+                stdout, stderr = process.communicate(timeout=5)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+            assert process.returncode == 1 and not stderr, (command, interrupt, process.returncode, stdout, stderr)
+            result = json.loads(stdout)
+            assert result["status"] == result["error_code"] == "canceled", result
+            assert result["jobs"] == [] and result["error"], result
 
 
 def tone(path):
@@ -208,10 +238,13 @@ def main():
     parser.add_argument("--cli", required=True, type=Path)
     cli = str(parser.parse_args().cli.resolve())
     check_cli_errors(cli)
+    for command in ("batch", "projects"):
+        for interrupt in (signal.SIGINT, signal.SIGTERM):
+            check_manifest_cancellation(cli, command, interrupt)
     with tempfile.TemporaryDirectory(prefix="audacity-cli-mcp-") as directory:
         check_wav_batch(cli, Path(directory).resolve())
         check_project_destinations(cli, Path(directory).resolve())
-    print("CLI validation, CLI/MCP WAV parity, output collisions, and project sidecar checks passed.")
+    print("CLI cancellation, CLI/MCP WAV parity, partial failures, collisions and project sidecar checks passed.")
 
 
 if __name__ == "__main__":

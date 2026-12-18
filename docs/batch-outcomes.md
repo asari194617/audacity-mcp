@@ -47,6 +47,12 @@ returns a JSON result with an empty `jobs` array. CLI argument errors and
 MCP arguments that fail SDK schema validation are reported by their
 respective command or protocol handler before the batch engine runs.
 
+When `batch` or `projects` reads a manifest from stdin (with `-` or no
+path), SIGINT and SIGTERM cancel the read without waiting for EOF. No jobs
+start. The CLI exits with code 1 and writes one JSON result to stdout with
+`status` and `error_code` both set to `canceled`, an `error` message, and
+an empty `jobs` array.
+
 | Error code | Meaning |
 | --- | --- |
 | `invalid_batch` | Invalid manifest, batch size, worker count, or conflicting paths within the batch. |
@@ -60,7 +66,7 @@ respective command or protocol handler before the batch engine runs.
 | `processing_failed` | Audio rendering or other job setup failed. |
 | `worker_unavailable` | The project worker could not start or uses an incompatible protocol. |
 | `worker_failed` | The project worker rejected the job or returned an invalid response. |
-| `canceled` | The job was canceled. |
+| `canceled` | The manifest read or job was canceled. |
 | `deadline_exceeded` | The job ran out of time. |
 
 ## Resume a batch
