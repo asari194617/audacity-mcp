@@ -29,9 +29,7 @@ mapping = {str((Path("internal/projects") / name).resolve()): str(assets / name)
 PY_OVERLAY
 
 mkdir -p "$(dirname "$output")"
-CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=13.0 go build -trimpath -ldflags="-s -w" \
-    -tags projectruntime -overlay "$scratch/overlay.json" -o "$scratch/audacity-desktop-mcp" \
-    ./cmd/audacity-desktop-mcp
+scripts/build-launcher.sh -tags projectruntime -overlay "$scratch/overlay.json" -o "$scratch/audacity-desktop-mcp"
 codesign --force --sign - "$scratch/audacity-desktop-mcp"
 codesign --verify --strict "$scratch/audacity-desktop-mcp"
 mv "$scratch/audacity-desktop-mcp" "$output"

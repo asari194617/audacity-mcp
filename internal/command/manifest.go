@@ -17,27 +17,58 @@ func (app App) runBatch(ctx context.Context, args []string, in io.Reader, out, d
 	if len(args) > 2 {
 		return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")
 	}
-	if len(args) == 2 && args[1] != "-" {
-		file, err := os.Open(args[1])
-		if err != nil {
-			return batchManifestError(out, diagnostics, jobs.WithCode(jobs.ManifestUnreadable, err))
-		}
-		defer file.Close()
-		in = file
-	}
 	if args[0] == "projects" {
-		return runManifest(ctx, in, out, diagnostics, app.Projects.Run)
+		return runManifest(ctx, args[1:], in, out, diagnostics, app.Projects.Run)
 	}
-	return runManifest(ctx, in, out, diagnostics, app.Audio.Run)
+	return runManifest(ctx, args[1:], in, out, diagnostics, app.Audio.Run)
 }
 
-func runManifest[B any, R interface{ ResultStatus() jobs.Status }](ctx context.Context, in io.Reader, out, diagnostics io.Writer, run func(context.Context, B) (R, error)) int {
-	batch, err := readManifest[B](in)
+func runManifest[B any, R interface{ ResultStatus() jobs.Status }](
+	ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer,
+	run func(context.Context, B) (R, error),
+) int {
+	batch, err := loadManifest[B](ctx, args, in)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return batchManifestError(out, diagnostics, ctxErr)
+	}
 	if err != nil {
 		return batchManifestError(out, diagnostics, err)
 	}
 	result, _ := run(ctx, batch)
 	return writeJSON(out, diagnostics, result, batchExit(result.ResultStatus()))
+}
+
+func loadManifest[B any](ctx context.Context, args []string, stdin io.Reader) (B, error) {
+	var zero B
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	if len(args) == 1 && args[0] != "-" {
+		file, err := os.Open(args[0])
+		if err != nil {
+			return zero, jobs.WithCode(jobs.ManifestUnreadable, err)
+		}
+		defer file.Close()
+		return readManifest[B](file)
+	}
+
+	// Inherited stdin may not support read deadlines. Only the read can
+	// outlive cancellation, until EOF or the one-shot CLI process exits.
+	type result struct {
+		batch B
+		err   error
+	}
+	ready := make(chan result, 1)
+	go func() {
+		batch, err := readManifest[B](stdin)
+		ready <- result{batch, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case read := <-ready:
+		return read.batch, read.err
+	}
 }
 
 func batchManifestError(out, diagnostics io.Writer, err error) int {

@@ -17,15 +17,19 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ### Homebrew on macOS
 
-Add this repository as a tap and install the shared CLI and MCP executable:
+The cask currently installs the
+[`v0.2.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.2.0).
+Install it and check the executable at the stable Homebrew path.
 
 ```sh
 brew tap asari194617/audacity-mcp https://github.com/asari194617/audacity-mcp.git
 brew install --cask asari194617/audacity-mcp/audacity-mcp
-audacity-desktop-mcp effects
+brew list --cask --versions audacity-mcp
+"$(brew --prefix)/bin/audacity-desktop-mcp" effects
 ```
 
-To update both the CLI and MCP server, run:
+Try the [WAV quick start](#process-wav-files-without-the-gui) below.
+To update both the CLI and MCP server, run the following commands.
 
 ```sh
 brew update
@@ -33,8 +37,29 @@ brew upgrade --cask asari194617/audacity-mcp/audacity-mcp
 ```
 
 Restart your MCP client after upgrading so it starts the new executable.
-The Homebrew cask currently installs the
-[`v0.2.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.2.0).
+
+### Check which build you use
+
+Compare `command -v audacity-desktop-mcp` with the absolute path in your
+MCP client configuration. Run that exact executable with `--help` to check
+its commands. Both builds start `serve` in read-only mode by default.
+
+| Build | CLI commands | Write flags for `serve` |
+| --- | --- | --- |
+| Homebrew and release `v0.2.0` | `effects`, `batch`, `status`, `menu`, `invoke`, `serve` | `--enable-writes` enables both WAV output and desktop dispatch |
+| Current `main` | All of the above plus `--version`, `probe`, `projects`, `project-licenses` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
+
+On `main`, check the build without starting the project worker.
+
+```sh
+/absolute/path/audacity-desktop-mcp --version
+```
+
+The JSON includes `version` (a release tag, Go development pseudo-version
+or `devel`), `revision` (source commit or `unknown`), and
+`project_runtime_bundled`. A portable build includes the project runtime.
+A development launcher needs a separate worker for `projects` and has no
+embedded notices. The bundle flag stays the same if you override the worker.
 
 ### Download or build from source
 
@@ -65,11 +90,12 @@ in the examples below.
 
 ## Process WAV files without the GUI
 
+This quick start works with Homebrew `v0.2.0` and current builds. In a
+writable directory, use a PCM16 `source.wav` at 44.1 or 48 kHz at least
+one second long. Choose fresh paths for `voice.wav` and `low-band.wav`.
+
 ```sh
 audacity-desktop-mcp effects
-audacity-desktop-mcp probe source.wav
-audacity-desktop-mcp batch manifest.json
-# With an existing source.wav, a two-file parallel example:
 audacity-desktop-mcp batch - <<'JSON'
 {
   "workers": 2,
@@ -96,11 +122,25 @@ audacity-desktop-mcp batch - <<'JSON'
 JSON
 ```
 
+You can also save the JSON as `manifest.json` and run
+`audacity-desktop-mcp batch manifest.json` with new output paths.
+
 Each job trims the requested time range and applies its effects in order.
 Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
 with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
 and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
+
+### WAV inspection and output on current builds
+
+The remaining WAV details and the following command apply to `main`.
+
+```sh
+audacity-desktop-mcp probe source.wav
+```
+
+Both `probe` and `batch` accept an odd-sized final `data` chunk without a pad
+byte when its complete audio payload ends exactly at the RIFF boundary.
 
 Classic mono and stereo inputs keep a classic WAV header. Multichannel or
 WAVE_FORMAT_EXTENSIBLE inputs produce extensible float WAV. A source speaker
@@ -138,7 +178,8 @@ Third-party plugin hosting and interactive dialogs use the desktop workflow.
 
 ## Open, edit, and export Audacity projects without the GUI
 
-The `projects` command and its MCP tools use the bundled
+Use the current portable build for this example. The `projects` command and
+its MCP tools use the bundled
 [Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
 a mixed PCM WAV file with supported built-in realtime effects. Each job can
@@ -146,8 +187,12 @@ rename audio tracks, set gain, pan or mute, and split clips. A read-only job
 returns audio tracks, label counts, export eligibility and optional clip intervals
 when the worker supports those details.
 
+To inspect a saved project, replace `project.aup3` with its path.
+
 ```sh
-audacity-desktop-mcp projects manifest.json
+audacity-desktop-mcp projects - <<'JSON'
+{"jobs":[{"input":"project.aup3"}]}
+JSON
 ```
 
 The launcher unpacks the signed worker and its libraries into a private
@@ -155,6 +200,14 @@ temporary directory when first needed. It runs a worker process per project
 job and removes the runtime directory when it exits.
 
 ## Codex and other MCP clients
+
+For Homebrew `v0.2.0`, register the stable Homebrew path. The following
+command enables both WAV output and desktop dispatch. Omit `--enable-writes`
+for inspection only.
+
+```sh
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-writes
+```
 
 For the current `main` build, register the executable as a local stdio server
 using its absolute path. For WAV or project workflows that create files,
@@ -171,15 +224,11 @@ Standalone CLI commands run when invoked directly.
 
 If a registration points to a different installation, remove that registration
 with `codex mcp remove <name>` and carry over any custom arguments or environment
-variables when adding the new path. For the Homebrew v0.2.0 prerelease, use the
-release configuration with the stable Homebrew path.
+variables when adding the new path.
 
-```sh
-codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-writes
-```
-
-Start a fresh Codex session and use `/mcp` to see the registration. On `main`,
-call `audacity_capabilities` before selecting a workflow. Check `tools/list`
+Start a fresh Codex session and use `/mcp` to see the registration. The tool
+list and scoped access example below apply to `main`. Call
+`audacity_capabilities` before selecting a workflow. Check `tools/list`
 for batch schemas, WAV effect parameters, and project edit constraints. Use
 absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
 full configurations, worker environment setup, and requests for each workflow.
@@ -235,8 +284,9 @@ audacity-desktop-mcp menu Edit Clip
 audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-For MCP dispatch, keep Audacity in the foreground. Use the exact path from
-`audacity_list_menu` and its `desktop.observation_id` from the same MCP server.
+For MCP dispatch on `main`, keep Audacity in the foreground. Use the exact
+path from `audacity_list_menu` and its `desktop.observation_id` from the
+same MCP server.
 The observation ties the command to a specific Audacity process and
 Accessibility window. A detected focus change or dispatch attempt invalidates
 it. Read the current menus again if the ID is missing or stale.

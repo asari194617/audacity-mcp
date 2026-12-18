@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -188,7 +189,7 @@ func (c *Controller) Menu(path []string) (MenuResult, error) {
 	return result, err
 }
 
-func (c *Controller) Invoke(path []string, expectedWindow, observationID *string) (ActionResult, error) {
+func (c *Controller) Invoke(ctx context.Context, path []string, expectedWindow, observationID *string) (ActionResult, error) {
 	result := ActionResult{Path: append([]string{}, path...), Outcome: Rejected}
 	if err := validatePath(path); err != nil {
 		return result.reject(err)
@@ -198,6 +199,9 @@ func (c *Controller) Invoke(path []string, expectedWindow, observationID *string
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return result.reject(err)
+	}
 	if c.requiresObservation {
 		result.RequiresObservation = true
 		return result.reject(errors.New("the previous command may have been dispatched. Inspect Audacity with a status or menu read before retrying"))
@@ -243,6 +247,9 @@ func (c *Controller) Invoke(path []string, expectedWindow, observationID *string
 		}
 	}
 	if expectedWindow != nil && (result.FocusedWindowBefore == nil || *result.FocusedWindowBefore != *expectedWindow) {
+		// Menu resolution may have changed focus since the initial check.
+		c.invalidateDifferentWindow(session, app, window)
+		result.RequiresObservation = observationID != nil && c.targetWindow == nil
 		return result.reject(errors.New("the focused Audacity window changed. Inspect it before retrying"))
 	}
 	if observationID != nil {
@@ -252,8 +259,12 @@ func (c *Controller) Invoke(path []string, expectedWindow, observationID *string
 			return result.reject(err)
 		}
 	}
-	c.clearObservation()
+	// Once Press starts, cancellation cannot undo it or determine its outcome.
+	if err := ctx.Err(); err != nil {
+		return result.reject(err)
+	}
 	result.Outcome, err = session.Press(element)
+	c.clearObservation()
 	switch result.Outcome {
 	case Rejected:
 		return result.reject(backendError("macOS Accessibility rejected the Audacity menu press", err))

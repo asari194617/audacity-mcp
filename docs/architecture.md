@@ -20,9 +20,11 @@ float WAV encoding.
 Independent jobs stream fixed-size frames and share a bounded worker limit.
 Filter state survives block boundaries and stays private to each job. Jobs
 return in input order even when completions arrive out of order. Cancellation
-is checked between blocks and before publication. The writer opens a temporary
-file in the destination directory and publishes it with an atomic no-overwrite
-link. Existing files and outputs from other workers remain intact.
+is checked between blocks and before publication. Before rendering a WAV,
+the writer checks the destination. An existing entry, including a dangling
+symlink, fails that job with `output_exists`. Other jobs can proceed. The
+writer stages the WAV in the destination directory and uses an atomic
+no-overwrite link to protect files created after the check.
 
 Both batch engines check for inputs that overlap another job's output before
 starting work. This includes an intermediate file that does not exist yet.
@@ -91,6 +93,12 @@ and the bridge checks menu item ownership before pressing. A detected focus
 or process change or a press attempt invalidates the ID. Each check is
 point-in-time, so a focus change that reverses between checks can go
 undetected. AX checks and dispatch are separate calls.
+
+For `audacity_invoke_menu`, the controller checks for cancellation after
+acquiring the desktop lock and immediately before attempting the press.
+If it sees cancellation at either check, it skips the press. Cancellation
+can race with dispatch and cannot undo an attempted press. If you receive
+no result, inspect Audacity and get a fresh observation before retrying.
 
 The read tools report focused titles, app foreground state, and exposed
 non-minimized dialog windows and sheets. Reported state depends on the

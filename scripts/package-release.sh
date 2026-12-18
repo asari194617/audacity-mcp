@@ -28,6 +28,15 @@ trap 'rm -rf "$staging"' EXIT
 } > "$staging/dependency-inventory.txt"
 
 tar -czf dist/audacity-mcp-macos-universal.tar.gz -C dist audacity-desktop-mcp LICENSES.txt
+tar -xzf dist/audacity-mcp-macos-universal.tar.gz -C "$staging"
+checks=(--cli "$staging/audacity-desktop-mcp" --revision "$revision")
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    checks+=(--portable)
+fi
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
+    checks+=(--tag "$GITHUB_REF_NAME")
+fi
+python3 scripts/test-quick-start.py "${checks[@]}"
 scripts/package-source.sh "$revision"
 mv "$staging/dependency-inventory.txt" dist/dependency-inventory.txt
 (

@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +16,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
@@ -189,6 +190,30 @@ func TestBatchCLIOutcomes(t *testing.T) {
 		if errorCode != test.code {
 			t.Fatalf("got %q, want %q", errorCode, test.code)
 		}
+	}
+}
+
+type cancelAtEOF context.CancelFunc
+
+func (cancel cancelAtEOF) Read([]byte) (int, error) {
+	cancel()
+	return 0, io.EOF
+}
+
+func TestCancellationAtManifestEOFSkipsDispatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const manifest = `{"jobs":[{"input":"in.wav","output":"out.wav"}]}`
+	in := io.MultiReader(strings.NewReader(manifest), cancelAtEOF(cancel))
+	var out, diagnostics bytes.Buffer
+	code := runManifest(ctx, nil, in, &out, &diagnostics, func(context.Context, audio.Batch) (jobs.Outcome, error) {
+		t.Error("dispatched a canceled manifest")
+		return jobs.Outcome{}, nil
+	})
+	var result audio.BatchResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 1 || diagnostics.Len() != 0 ||
+		result.Status != jobs.Canceled || result.ErrorCode != jobs.RequestCanceled || result.Jobs == nil || len(result.Jobs) != 0 {
+		t.Fatalf("exit %d, result %s, diagnostics %s, error %v", code, &out, &diagnostics, err)
 	}
 }
 

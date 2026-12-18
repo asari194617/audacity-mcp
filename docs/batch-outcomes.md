@@ -47,6 +47,12 @@ returns a JSON result with an empty `jobs` array. CLI argument errors and
 MCP arguments that fail SDK schema validation are reported by their
 respective command or protocol handler before the batch engine runs.
 
+When `batch` or `projects` reads a manifest from stdin (with `-` or no
+path), SIGINT and SIGTERM cancel the read without waiting for EOF. No jobs
+start. The CLI exits with code 1 and writes one JSON result to stdout with
+`status` and `error_code` both set to `canceled`, an `error` message, and
+an empty `jobs` array.
+
 | Error code | Meaning |
 | --- | --- |
 | `invalid_batch` | Invalid manifest, batch size, worker count, or conflicting paths within the batch. |
@@ -55,12 +61,12 @@ respective command or protocol handler before the batch engine runs.
 | `input_not_found` | The source path is missing. |
 | `input_unreadable` | The engine could not access a regular input file. |
 | `invalid_wav` | The WAV header or format could not be read. |
-| `output_exists` | The destination is already occupied. |
+| `output_exists` | The destination or one of its SQLite project sidecar paths (`-wal`, `-shm`, `-journal`) is occupied. |
 | `publication_failed` | Staging or publishing an artifact failed. |
 | `processing_failed` | Audio rendering or other job setup failed. |
 | `worker_unavailable` | The project worker could not start or uses an incompatible protocol. |
 | `worker_failed` | The project worker rejected the job or returned an invalid response. |
-| `canceled` | The job was canceled. |
+| `canceled` | The manifest read or job was canceled. |
 | `deadline_exceeded` | The job ran out of time. |
 
 ## Resume a batch
@@ -74,8 +80,9 @@ retry the WAV export. If its requested WAV path is occupied, choose a new
 destination.
 
 Publication never overwrites an existing path. An `output_exists` result
-says only that the path was occupied when checked or published. A retry
-never claims that file as an artifact it produced. If the response was lost,
+says only that the destination or a project sidecar path was occupied at
+the time of the check or publication. A retry never claims that file as
+an artifact it produced. If the response was lost,
 the destination's existence alone cannot identify its creator. Use
 independently verified artifacts where available and run any unconfirmed
 work at fresh destinations. The job ID does not provide a persistent

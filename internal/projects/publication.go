@@ -23,7 +23,7 @@ type stagedOutput struct {
 
 func prepareOutput(policy *filescope.Policy, scratch, destination, basename, checkAction string, sidecars ...string) (stagedOutput, error) {
 	if policy == nil || destination == "" {
-		return stageLocalOutput(scratch, destination, basename)
+		return stageLocalOutput(scratch, destination, basename, sidecars...)
 	}
 	output, err := policy.OpenOutput(destination)
 	if err != nil {
@@ -36,14 +36,11 @@ func prepareOutput(policy *filescope.Policy, scratch, destination, basename, che
 	return stagedOutput{path: filepath.Join(scratch, basename), scope: output, close: output.Close}, nil
 }
 
-func stageLocalOutput(scratch, output, basename string) (stagedOutput, error) {
+func stageLocalOutput(scratch, output, basename string, sidecars ...string) (stagedOutput, error) {
 	if output == "" {
 		return stagedOutput{path: filepath.Join(scratch, basename), close: func() {}}, nil
 	}
-	if _, err := os.Lstat(output); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			err = os.ErrExist
-		}
+	if err := filescope.CheckNewLocal(output, sidecars...); err != nil {
 		return stagedOutput{}, diagnostic.FileError("stage project output", err)
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(output), ".audacity-project-")
@@ -89,6 +86,13 @@ func publishWorkerOutput(ctx context.Context, staged, destination string, output
 			return diagnostic.FileError("publish scoped project output without overwriting", err)
 		}
 		return nil
+	}
+	// The no-overwrite link only protects the destination itself. SQLite may
+	// also read companion files that appeared while the worker was running.
+	if len(sidecars) != 0 {
+		if err := filescope.CheckNewLocal(destination, sidecars...); err != nil {
+			return diagnostic.FileError("recheck project output", err)
+		}
 	}
 	if err := batchrun.PublishNewFile(ctx, staged, destination); err != nil {
 		return diagnostic.FileError("publish project output without overwriting", err)

@@ -18,6 +18,11 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Avoid rendering for an occupied name. The final link still arbitrates
+	// races with writers that arrive after this check.
+	if err := filescope.CheckNewLocal(path); err != nil {
+		return wavPublicationError(err)
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".audacity-mcp-*.wav")
 	if err != nil {
 		return wavPublicationError(err)
@@ -37,6 +42,9 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 func publishScopedWAV(ctx context.Context, output *filescope.Output, build func(io.Writer) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if err := output.CheckNew(); err != nil {
+		return wavPublicationError(err)
 	}
 	var buildErr error
 	err := output.PublishWithHook(ctx, func(out io.Writer) error {
