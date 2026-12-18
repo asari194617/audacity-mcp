@@ -1,13 +1,13 @@
 # Batch outcomes and retries
 
-The `batch` and `projects` commands write one JSON result to stdout. The
-`audacity_process_batch`, `audacity_process_projects`, and
-`audacity_inspect_projects` MCP tools return the same result in
+The `batch`, `projects` and [`stems`](stems.md) commands write one JSON result
+to stdout. The `audacity_process_batch`, `audacity_process_projects`,
+`audacity_export_stems` and `audacity_inspect_projects` MCP tools return it in
 `structuredContent` and as JSON text in `content`.
 
 The result has a batch `status` and a `jobs` array in request order. Each job
-includes its zero-based `index` and echoes the optional `id` from a WAV or
-project job. Keep the same ID when resubmitting a job in a smaller batch.
+includes its zero-based `index` and echoes the optional `id` from a WAV,
+project or stem job. Keep the same ID when resubmitting a job in a smaller batch.
 IDs correlate results with the caller's jobs and do not reserve destinations
 or deduplicate requests. Submit a job that consumes an earlier output in a
 separate batch. The coordinator rejects dependent paths before any job starts.
@@ -48,8 +48,8 @@ returns a JSON result with an empty `jobs` array. CLI argument errors and
 MCP arguments that fail SDK schema validation are reported by their
 respective command or protocol handler before the batch engine runs.
 
-When `batch` or `projects` reads a manifest from stdin (with `-` or no
-path), SIGINT and SIGTERM cancel the read without waiting for EOF. No jobs
+When `batch`, `projects` or `stems` reads a manifest from stdin (with `-` or
+no path), SIGINT and SIGTERM cancel the read without waiting for EOF. No jobs
 start. The CLI exits with code 1 and writes one JSON result to stdout with
 `status` and `error_code` both set to `canceled`, an `error` message, and
 an empty `jobs` array.

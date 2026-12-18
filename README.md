@@ -58,8 +58,8 @@ On `main`, check the build without starting the project worker.
 The JSON includes `version` (a release tag, Go development pseudo-version
 or `devel`), `revision` (source commit or `unknown`), and
 `project_runtime_bundled`. A portable build includes the project runtime.
-A development launcher needs a separate worker for `projects` and has no
-embedded notices. The bundle flag stays the same if you override the worker.
+A development launcher needs a separate worker for `projects` and `stems`
+and has no embedded notices. The bundle flag stays the same if you override the worker.
 
 ### Download or build from source
 
