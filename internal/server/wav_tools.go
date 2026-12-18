@@ -30,6 +30,8 @@ func registerWAVTools(service *mcp.Server, engine *audio.Engine, enableWrites, r
 		return nil, value, err
 	})
 
+	registerAnalysisTool(service, engine, readonly)
+
 	if enableWrites {
 		outputOnly := &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local}
 		mcp.AddTool(service, &mcp.Tool{

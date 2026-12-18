@@ -21,8 +21,13 @@ import (
 
 func connectJobClient(t *testing.T, app command.App) *mcp.ClientSession {
 	t.Helper()
+	return connectTestClient(t, app, true)
+}
+
+func connectTestClient(t *testing.T, app command.App, enableWrites bool) *mcp.ClientSession {
+	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, true)
+	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, enableWrites)
 	session, err := service.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
