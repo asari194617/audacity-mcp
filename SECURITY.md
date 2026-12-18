@@ -29,11 +29,11 @@ directory, the configured worker and its libraries under trusted local
 control. Files reached under a configured root include mounted content and
 existing hard links in that tree.
 
-The path policy applies to job inputs and destinations. The worker and its
-libraries still run with host permissions. Desktop menu commands act through
-the running Audacity application with its usual access. Use operating-system
-isolation when a deployment needs to constrain those processes or protect
-against hostile local changes to the workspace.
+The path policy applies to headless job inputs and destinations. The worker
+and its libraries still run with host permissions. The optional desktop menu
+commands act through the running Audacity application with its usual access.
+Use operating-system isolation when a deployment needs to constrain those
+processes or protect against hostile local changes to the workspace.
 
 ## Dependency review
 

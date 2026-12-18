@@ -53,6 +53,9 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 				service = NewWithOptions(controller, engine, projectEngine, profile.want)
 			}
 			conn := connect(t, service)
+			if name := conn.InitializeResult().ServerInfo.Name; name != "Audacity MCP" {
+				t.Fatalf("server name = %q, want Audacity MCP", name)
+			}
 			list, err := conn.ListTools(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)

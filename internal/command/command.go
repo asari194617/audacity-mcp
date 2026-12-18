@@ -23,14 +23,14 @@ import (
 
 const help = `Usage: audacity-desktop-mcp COMMAND
 
-  status [--request-access]            Report desktop status and Accessibility access
-  menu [TITLE ...]                     Inspect desktop menus
-  invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
   probe WAV                            Inspect a WAV file header
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
-  projects [MANIFEST.json|-]           Open, edit and export Audacity projects in parallel
+  projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   project-licenses                    Print embedded project runtime notices
+  status [--request-access]            Report desktop status and Accessibility access
+  menu [TITLE ...]                     Inspect desktop menus
+  invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
   serve [OPTIONS]                      Run a local MCP server over stdio
     --enable-file-output               Expose headless WAV and project processing
     --enable-desktop-writes            Expose desktop menu dispatch

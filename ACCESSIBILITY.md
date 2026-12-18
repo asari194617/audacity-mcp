@@ -1,14 +1,14 @@
 # Accessibility
 
-We aim to make the Audacity Desktop MCP command-line tools and documentation
+We aim to make the Audacity MCP command-line tools and documentation
 usable with keyboard navigation and assistive technology. We welcome reports
 about barriers in setup, command output, and the documented workflows.
 
 ## Supported environments and limitations
 
-- The command-line tools run on supported versions of macOS. The WAV batch
-  commands work without the Audacity desktop app, and saved-project commands
-  can run without the GUI when the optional project worker is installed.
+- The command-line tools run on supported versions of macOS. WAV batch and
+  saved-project commands run without the GUI or Accessibility permission. The
+  saved-project commands use the project worker bundled in the portable build.
   See the [installation guide](README.md#install) for setup.
 - The desktop commands require a running Audacity 4 app and macOS
   Accessibility permission. They depend on the menu titles and focused

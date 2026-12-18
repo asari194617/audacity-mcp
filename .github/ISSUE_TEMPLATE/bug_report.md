@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with the CLI, MCP server, desktop controls, or project worker
+about: Report a problem with Audacity MCP, including headless jobs or desktop controls
 ---
 
 ## What happened?
