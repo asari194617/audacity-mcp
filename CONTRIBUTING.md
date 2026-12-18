@@ -59,26 +59,31 @@ tag without `v` and `sha256` to the verified `SHA256SUMS` entry for
 `audacity-mcp-macos-universal.tar.gz`. Update the README compatibility table
 and Homebrew examples in the same pull request.
 
-Test the change on a disposable Mac with a fresh Homebrew installation.
-From the checkout with the proposed cask, first install the published cask
-and run its examples. Use the same executable path for all checks.
+The [Homebrew workflow](.github/workflows/homebrew.yml) tests cask pull
+requests on a disposable Mac. It installs the base revision of the cask,
+upgrades it to the proposed version, then uninstalls and performs a clean
+install. It runs the README examples at the same executable path each time
+and verifies the version and revision against the published tag for every
+portable build. Confirm the workflow passed before merging.
+
+To repeat the checks manually, use a disposable Mac with a fresh Homebrew
+installation. Run these commands in the checkout with the proposed cask.
+Set `previous` to the tag installed by the current tap.
 
 ```sh
+export HOMEBREW_NO_AUTO_UPDATE=1
 tap=asari194617/audacity-mcp
 cask="$tap/audacity-mcp"
 cli="$(brew --prefix)/bin/audacity-desktop-mcp"
 brew tap "$tap" https://github.com/asari194617/audacity-mcp.git
+# Review the cask before trusting it on Homebrew versions that require trust.
+if brew help trust >/dev/null 2>&1; then
+  brew trust --cask "$cask"
+fi
 brew install --cask "$cask"
 brew list --cask --versions audacity-mcp
-python3 scripts/test-quick-start.py --cli "$cli" --tag v0.2.0
-```
+python3 scripts/test-quick-start.py --cli "$cli" --tag "$previous"
 
-Replace the cask in the disposable tap, then test an upgrade and a fresh
-install. The script checks the build, WAV and project examples and the MCP
-write flags. Include both results in the pull request.
-
-```sh
-export HOMEBREW_NO_AUTO_UPDATE=1
 cp Casks/audacity-mcp.rb "$(brew --repository "$tap")/Casks/audacity-mcp.rb"
 brew upgrade --cask "$cask"
 python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
