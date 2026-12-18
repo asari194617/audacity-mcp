@@ -1,9 +1,11 @@
 # Configure the local MCP server
 
-Use the absolute path to `audacity-desktop-mcp` as the stdio command. For
-project inspection or processing, use the portable executable with its bundled
-[Audacity 4.0.2 worker](headless-projects.md). Set `AUDACITY_PROJECT_WORKER` in
-the MCP environment when using a separate development worker.
+Audacity MCP serves headless WAV and saved-project workflows over local stdio.
+Use the absolute path to `audacity-desktop-mcp` as the command. The current
+portable executable includes the [Audacity 4.0.2 worker](headless-projects.md)
+for project inspection and processing. Set `AUDACITY_PROJECT_WORKER` in the
+MCP environment when using a separate development worker. The Audacity desktop
+app and macOS Accessibility permission are needed only for live desktop tools.
 
 ## Codex configuration
 
@@ -13,9 +15,9 @@ For inspection, register the default profile.
 codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve
 ```
 
-For WAV or project outputs, enable file output. For project inspection alone,
-set the worker environment and omit `--enable-file-output`. A WAV-only
-registration can omit the worker environment.
+For WAV or project outputs, enable file output. The default profile also
+supports read-only project inspection when the worker is available. The
+portable executable configures its bundled worker automatically.
 
 ```sh
 codex mcp add audacity-files -- /absolute/path/audacity-desktop-mcp serve --enable-file-output
@@ -34,8 +36,8 @@ Existing configurations can continue to use `--enable-writes` to enable both.
 
 ## JSON configuration for other clients
 
-Clients that use an `mcpServers` object can register all three workflows on a
-single local stdio server as shown here. The root directories must already
+Clients that use an `mcpServers` object can register the headless file workflows
+on a single local stdio server as shown here. The root directories must already
 exist. Omit both root flags for ordinary host filesystem access, or see
 [filesystem scoping](../README.md#restrict-headless-mcp-file-access) to choose
 which directories and kinds of access to allow.
@@ -48,7 +50,6 @@ which directories and kinds of access to allow.
       "args": [
         "serve",
         "--enable-file-output",
-        "--enable-desktop-writes",
         "--read-root", "/absolute/path/audio",
         "--output-root", "/absolute/path/audio/output"
       ]
@@ -57,10 +58,9 @@ which directories and kinds of access to allow.
 }
 ```
 
-Remove the relevant write flags for narrower tool access. Omit the worker
-environment for WAV and desktop workflows or when the worker is beside the
-server executable. This example uses the `output` subdirectory for all
-headless results.
+Add `--enable-desktop-writes` to enable optional desktop dispatch on the same
+server. Omit `--enable-file-output` for read-only file access. This example
+uses the `output` subdirectory for all headless results.
 
 ## Choose a workflow
 
@@ -85,6 +85,9 @@ Read the report in `result.structuredContent`.
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
 | `desktop.inspect.available` | Browse menus with `audacity_list_menu` |
 | `desktop.invoke.available` | Dispatch commands with `audacity_invoke_menu` |
+
+The report evaluates each workflow independently. A desktop reason such as
+`audacity_not_running` can coexist with available WAV and project tools.
 
 Unavailable operations report a machine-readable `reason` and a `setup_hint`.
 The worker check passes only `--protocol-version` and has five seconds to

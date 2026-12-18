@@ -1,20 +1,21 @@
 # Architecture
 
-One Go executable provides the terminal commands and hosts a local MCP
-server using the official Go SDK. The CLI and MCP share the batch engine
-and desktop controller. MCP exposes inspection by default and gates file
-output and desktop dispatch independently. The binary links the
-system AppKit and ApplicationServices frameworks through a small Objective-C
-bridge and includes the Audacity DSP at build time.
+Audacity MCP provides terminal commands and a local MCP server in one Go
+executable using the official Go SDK. The CLI and MCP share the headless WAV
+and project engines and the optional desktop controller. MCP exposes
+inspection by default and gates file output and desktop dispatch independently.
+The binary includes the Audacity DSP at build time and links the system
+AppKit and ApplicationServices frameworks for desktop control through a
+small Objective-C bridge.
 
 ## Headless processing
 
-Audacity 4.0.2's application command-line parser exposes startup parameters.
-The editor's project and timeline operations depend on the Audacity application
-and its Qt services. The headless path embeds the upstream Biquad implementation
-used by Audacity Classic Filters directly. A small C wrapper owns a filter
-cascade per file and channel. Separately, the Go batch runner supplies WAV
-decoding, trimming, gain, polarity, fades, and float WAV encoding.
+Both the WAV and saved-project workflows operate without launching the
+Audacity desktop app or requesting Accessibility permission. WAV processing
+embeds the upstream Biquad implementation used by Audacity Classic Filters
+directly. A small C wrapper owns a filter cascade per file and channel. The
+Go batch runner supplies WAV decoding, trimming, gain, polarity, fades, and
+float WAV encoding.
 
 Independent jobs stream fixed-size frames and share a bounded worker limit.
 Filter state survives block boundaries and stays private to each job. Jobs
@@ -32,9 +33,10 @@ volume's reported case sensitivity. On APFS, it also accounts for canonical
 Unicode equivalents. [Apple File System FAQ](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html)
 
 WAV batches use this in-process path. Project jobs use the separate
-[console worker](headless-projects.md). Audacity's project, wave-track and PCM
-export classes run in that worker under QCoreApplication. The Go coordinator
-schedules I/O, validates requests, and publishes completed files. Portable
+[console worker](headless-projects.md) built from Audacity 4.0.2. Audacity's
+project, wave-track and PCM export classes run in that worker under
+QCoreApplication. The Go coordinator schedules I/O, validates requests, and
+publishes completed files. Portable
 macOS builds embed an archive of the signed worker, its relocated dylibs and
 Qt frameworks. The launcher extracts it to a private directory on the first
 project request, shares it across workers, and removes it at shutdown.
@@ -72,6 +74,9 @@ destination independently before retrying. Use fresh paths to retry work whose
 outcome is uncertain. The server will refuse to overwrite existing files.
 
 ## Desktop compatibility
+
+Live menu inspection and dispatch require a running Audacity 4 desktop app
+and macOS Accessibility permission for the host process.
 
 The bridge selects the Audacity 4 bundle identifier and resolves exact
 Accessibility menu paths. The serialized desktop controller rejects ambiguous

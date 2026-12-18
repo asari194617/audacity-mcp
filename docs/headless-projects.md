@@ -1,10 +1,14 @@
 # Headless Audacity projects
 
-The portable macOS executable includes the Audacity 4.0.2 worker and Qt 6.10.1.
-Run `audacity-desktop-mcp projects manifest.json` or register the executable for
-local MCP. Project jobs run in separate processes and share a private,
+The current portable macOS build of Audacity MCP includes the Audacity 4.0.2
+console worker and Qt 6.10.1. It opens, edits and exports saved projects without
+the Audacity desktop app or macOS Accessibility permission.
+
+Run `audacity-desktop-mcp projects manifest.json` or register the executable
+for local MCP. Project jobs run in separate processes and share a private,
 per-launcher copy of the native runtime. The launcher extracts it on the first
-project request or capability probe and removes it when the CLI command or MCP server exits.
+project request or capability probe and removes it when the CLI command or MCP
+server exits.
 
 ```sh
 codex mcp add audacity -- /absolute/path/audacity-desktop-mcp serve --enable-file-output

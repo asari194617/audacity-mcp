@@ -27,16 +27,17 @@ current `main` branch and keep the change focused.
 - Update affected documentation when commands, configuration, or behavior
   change. Use disposable audio and project files when testing.
 
-After `scripts/build-macos.sh`, run the agent workflow smoke test against the
-built executable:
+After building the launcher with `scripts/build-macos.sh`, run the headless
+agent workflow smoke test with Audacity closed:
 
 ```sh
 python3 scripts/test-mcp-workflows.py --cli dist/audacity-desktop-mcp \
     --project testdata/projects/tone.aup3
 ```
 
-The Go suite also tests desktop Accessibility denial over MCP stdio with a
-simulated backend.
+The smoke test exercises WAV processing and simulates a missing project worker.
+CI tests saved-project processing with the bundled native runtime. The Go suite
+also tests desktop Accessibility denial over MCP stdio with a simulated backend.
 
 ## Submit a pull request
 

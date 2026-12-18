@@ -1,9 +1,15 @@
-# Audacity Desktop MCP
+# Audacity MCP
 
-A macOS CLI and local MCP server for parallel WAV jobs, parallel Audacity
-project jobs, and standard Audacity 4 desktop controls. It includes the
-Butterworth DSP used by Audacity Classic Filters. The same binary provides
-the CLI and the local MCP server.
+A macOS CLI and local MCP server for headless audio processing with optional
+Audacity 4 desktop controls. Run independent WAV jobs in parallel or use the
+bundled project worker in the current portable build to inspect, edit and
+export saved Audacity projects in parallel. Both file workflows run
+independently of the Audacity desktop app and macOS Accessibility permission.
+
+The executable (`audacity-desktop-mcp`) provides both the CLI and the MCP
+server. It includes the Butterworth DSP used by Audacity Classic Filters.
+The executable name is retained for compatibility with existing installations
+and MCP configurations.
 
 This project is independent of Audacity, Muse Group, and OpenAI.
 
@@ -256,6 +262,10 @@ go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
 scripts/build-macos.sh
 ```
+
+This local build produces a universal development launcher. For a build with
+the bundled headless project worker, follow the
+[portable build instructions](docs/headless-projects.md#build-on-macos).
 
 The protected `Quality` job runs lint, formatting, race-enabled tests, coverage,
 the universal build, and the E2E suites on pull requests. Merging to `main`

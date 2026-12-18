@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an improvement to Audacity Desktop MCP
+about: Suggest an improvement to Audacity MCP
 ---
 
 ## What are you trying to do?
