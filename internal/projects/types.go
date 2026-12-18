@@ -76,6 +76,7 @@ type Eligibility struct {
 
 type JobResult struct {
 	jobs.JobOutcome
+	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
 	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
 	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`

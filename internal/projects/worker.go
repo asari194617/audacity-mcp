@@ -39,7 +39,7 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
-		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("Audacity project worker failed", err))
+		return workerFailure(cmd.ProcessState, responsePath, responseBytes, request.Edits, err)
 	}
 	response, err := readWorkerResponse(responsePath, responseBytes)
 	if err != nil {
@@ -52,4 +52,17 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("could not decode Audacity worker response", err))
 	}
 	return decoded.jobResult(), nil
+}
+
+func workerFailure(state *os.ProcessState, path string, limit int, edits []workerEdit, cause error) (JobResult, error) {
+	// Older v1 workers may leave no response. Never use a file left by a crash.
+	if state != nil && state.ExitCode() == 1 && len(edits) > 0 {
+		response, readErr := readWorkerResponse(path, limit)
+		if readErr == nil {
+			if index, editErr := decodeWorkerEditError(response, edits); editErr != nil {
+				return JobResult{EditIndex: index}, editErr
+			}
+		}
+	}
+	return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("Audacity project worker failed", cause))
 }

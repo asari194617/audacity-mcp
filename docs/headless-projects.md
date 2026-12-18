@@ -119,6 +119,11 @@ the earliest clips in each track, in track order, up to 256 intervals per
 project. The full count is always available as `clip_count`. A track with
 omitted clips has `clip_intervals_truncated: true`, even with an empty array.
 
+For a missing audio track or an invalid split point, the job reports
+`track_not_found` or `invalid_split_point` and a zero-based `edit_index`.
+See [how to correct a project edit](batch-outcomes.md#correct-a-project-edit)
+for retry steps and older worker behavior.
+
 The Audacity PCM exporter produces 16-bit WAV at the project rate. When no
 audio tracks enter the mix and the project has a positive duration, it writes
 silence through the end of the project. The default is two processes per

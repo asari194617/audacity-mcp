@@ -65,9 +65,31 @@ an empty `jobs` array.
 | `publication_failed` | Staging or publishing an artifact failed. |
 | `processing_failed` | Audio rendering or other job setup failed. |
 | `worker_unavailable` | The project worker could not start or uses an incompatible protocol. |
-| `worker_failed` | The project worker rejected the job or returned an invalid response. |
+| `track_not_found` | The selected audio track does not exist in the opened project. |
+| `invalid_split_point` | The split falls in a gap, outside the track, or on a clip boundary. |
+| `worker_failed` | The project worker crashed, returned an invalid response, or failed without a recognized reason. |
 | `canceled` | The manifest read or job was canceled. |
 | `deadline_exceeded` | The job ran out of time. |
+
+### Correct a project edit
+
+Read each job's `error_code` from the `projects` CLI result or the
+`audacity_process_projects` MCP result, including in partial batches.
+`track_not_found` and `invalid_split_point` include a zero-based `edit_index`
+in that job's `edits` array. No output was published for that job. These
+codes apply after opening the project. An omitted track index or a negative
+split time still fails job or schema validation.
+
+Inspect the same source using a CLI job with no edits or outputs, or call
+`audacity_inspect_projects` over MCP. For `track_not_found`, set `track`
+to the intended audio track's returned `index`. For `invalid_split_point`,
+request `include_clip_intervals: true` and choose a time strictly inside a
+clip on that track. Allow for sample rounding and earlier splits in the job.
+Retry the corrected job with its full edit list.
+
+Older workers can report `worker_failed` for either edit problem. This
+generic code gives no edit index. Check [local worker diagnostics](headless-projects.md#local-worker-diagnostics)
+before deciding whether to retry.
 
 ## Resume a batch
 

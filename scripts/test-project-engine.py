@@ -112,13 +112,15 @@ def check_clip_intervals(cli, environment, legacy, folder):
         }
         for index, time in enumerate(positions)
     ]})
-    assert split["tracks"][0]["clip_count"] == 3, split
+    assert split["tracks"][0]["clip_count"] == 3 and "edit_index" not in split, split
     _, left, right = split["tracks"][0]["clip_intervals"]
     assert math.isclose(left["end_seconds"], interior, abs_tol=1 / split["sample_rate"]), split
     assert left["end_seconds"] == right["start_seconds"], split
     for job in (in_gap, on_edge):
-        assert job["status"] == "failed" and job["error_code"] == "worker_failed", job
-        assert job["error"] == "Audacity project worker failed" and job["published"] == {}, job
+        assert job["status"] == "failed" and job["error_code"] == "invalid_split_point", job
+        assert job["edit_index"] == 0 and job["published"] == {}, job
+        assert "split position must be inside an audio clip" not in json.dumps(job), job
+        assert not Path(job["requested"]["project"]).exists(), job
     logs = list(debug_dir.glob("audacity-project-worker-*.log"))
     assert len(logs) == 2, logs
     assert all(b"split position must be inside an audio clip" in path.read_bytes() for path in logs), logs
@@ -308,14 +310,16 @@ def check_edit_boundaries(cli, environment, source, tracks, folder):
         for result, job, (name, edit, expected_error) in zip(results, jobs, cases):
             assert result["input"] == str(source), result
             if expected_error is not None:
-                assert result["status"] == "failed" and result["error_code"] == "worker_failed", (name, result)
-                assert result["error"] == "Audacity project worker failed" and result["published"] == {}, result
+                code = "invalid_split_point" if "split_at_seconds" in edit else "track_not_found"
+                assert result["status"] == "failed" and result["error_code"] == code, (name, result)
+                assert result["edit_index"] == 1 and result["published"] == {}, result
+                assert expected_error not in json.dumps(result), result
                 assert "saved_project" not in result and "exported_wav" not in result, result
                 assert not Path(job["output_project"]).exists(), job
                 assert not Path(job["output_wav"]).exists(), job
                 continue
 
-            assert "error" not in result, result
+            assert "error" not in result and "edit_index" not in result, result
             assert result["saved_project"] == job["output_project"], result
             assert result["exported_wav"] == job["output_wav"], result
             assert peak(result["exported_wav"]) > 0, result
@@ -407,7 +411,11 @@ def check_worker_contract(worker, legacy, folder):
         response = case / "response.json"
         if "error" in fixture:
             assert result.returncode == 1 and fixture["error"] in result.stderr, (fixture["name"], result)
-            assert not response.exists() and not (case / "snapshot.aup4").exists(), fixture["name"]
+            if "failure" in fixture:
+                assert json.loads(response.read_text()) == fixture["failure"], fixture["name"]
+                assert not (case / "preview.wav").exists(), fixture["name"]
+            else:
+                assert not response.exists() and not (case / "snapshot.aup4").exists(), fixture["name"]
             continue
         assert result.returncode == 0, (fixture["name"], result)
         actual = json.loads(response.read_text())

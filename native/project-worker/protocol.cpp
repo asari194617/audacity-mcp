@@ -124,6 +124,18 @@ QJsonObject encodeEligibility(const std::optional<OutputBlocker>& blocker)
     }
     return result;
 }
+
+void writeDocument(const QString& path, const QJsonDocument& document)
+{
+    const auto bytes = document.toJson(QJsonDocument::Compact);
+    if (bytes.size() > maxResponseBytes) {
+        throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
+    }
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
+        throw std::runtime_error("cannot write worker response");
+    }
+}
 } // namespace
 
 Request readRequest(const QString& path)
@@ -185,13 +197,15 @@ void writeResponse(const QString& path, const Response& response)
         {"label_count", response.labelCount},
         {"eligibility", eligibility},
     });
-    const auto bytes = document.toJson(QJsonDocument::Compact);
-    if (bytes.size() > maxResponseBytes) {
-        throw std::runtime_error("Audacity worker response exceeds 256 KiB; use a less complex project");
-    }
-    QSaveFile output(path);
-    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
-        throw std::runtime_error("cannot write worker response");
-    }
+    writeDocument(path, document);
+}
+
+void writeEditError(const QString& path, const EditError& error)
+{
+    const QJsonObject detail{
+        {"reason", QString::fromLatin1(error.reason)},
+        {"edit_index", static_cast<int>(error.index)},
+    };
+    writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
 }
 } // namespace project_worker

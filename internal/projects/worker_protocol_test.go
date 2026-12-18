@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 type workerContractFixtures struct {
@@ -16,6 +18,7 @@ type workerContractFixtures struct {
 		Request  json.RawMessage `json:"request"`
 		Job      *Job            `json:"job"`
 		Response json.RawMessage `json:"response"`
+		Failure  json.RawMessage `json:"failure"`
 	} `json:"requests"`
 }
 
@@ -73,6 +76,47 @@ func TestWorkerContractFixtures(t *testing.T) {
 				t.Fatalf("public result %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestWorkerEditFailures(t *testing.T) {
+	for _, fixture := range loadWorkerContract(t).Requests {
+		if fixture.Failure == nil {
+			continue
+		}
+		t.Run(fixture.Name, func(t *testing.T) {
+			var request workerRequest
+			if err := json.Unmarshal(fixture.Request, &request); err != nil {
+				t.Fatal(err)
+			}
+			index, err := decodeWorkerEditError(fixture.Failure, request.Edits)
+			last := len(request.Edits) - 1
+			code := jobs.TrackNotFound
+			if request.Edits[last].SplitAtSeconds != nil {
+				code = jobs.InvalidSplitPoint
+			}
+			if index == nil || *index != last || jobs.NewOutcome(err).ErrorCode != code {
+				t.Fatalf("unexpected edit failure: %v, %v", index, err)
+			}
+		})
+	}
+}
+
+func TestWorkerEditErrorRequiresKnownReasonAndMatchingEdit(t *testing.T) {
+	edits := []workerEdit{{Track: 0, Mute: new(bool)}}
+	for _, data := range []string{
+		`{"error":{"reason":"track_not_found","edit_index":0}`,
+		`{"error":{"reason":"private detail","edit_index":0}}`,
+		`{"error":{"reason":"track_not_found"}}`,
+		`{"error":{"reason":"track_not_found","edit_index":null}}`,
+		`{"error":{"reason":"track_not_found","edit_index":-1}}`,
+		`{"error":{"reason":"track_not_found","edit_index":1}}`,
+		`{"error":{"reason":"track_not_found","edit_index":0.5}}`,
+		`{"error":{"reason":"invalid_split_point","edit_index":0}}`,
+	} {
+		if index, err := decodeWorkerEditError([]byte(data), edits); index != nil || err != nil {
+			t.Errorf("recognized invalid edit error %s", data)
+		}
 	}
 }
 

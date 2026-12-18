@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
-// The worker exchanges filesystem paths and project descriptions only.
 // See docs/project-worker-protocol.md for the v1 compatibility rules.
 const workerProtocolVersion = "1"
 
@@ -86,6 +87,33 @@ func decodeWorkerResponse(data []byte) (workerResponse, error) {
 		return workerResponse{}, errors.New("Audacity worker returned an incomplete project description")
 	}
 	return response, nil
+}
+
+// Only recognize errors tied to an edit in this request. A nil error leaves
+// the generic worker failure in place. Never forward worker-supplied messages.
+func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
+	var response struct {
+		Error struct {
+			Reason    jobs.Code `json:"reason"`
+			EditIndex *int      `json:"edit_index"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(data, &response) != nil {
+		return nil, nil
+	}
+	index := response.Error.EditIndex
+	if index == nil || *index < 0 || *index >= len(edits) {
+		return nil, nil
+	}
+	switch response.Error.Reason {
+	case jobs.TrackNotFound:
+		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.InvalidSplitPoint:
+		if edits[*index].SplitAtSeconds != nil {
+			return index, jobs.WithCode(jobs.InvalidSplitPoint, errors.New("choose a split point strictly inside a clip on the selected audio track"))
+		}
+	}
+	return nil, nil
 }
 
 func (response workerResponse) jobResult() JobResult {

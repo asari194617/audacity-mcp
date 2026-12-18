@@ -3,7 +3,9 @@
 
 #include <QString>
 
+#include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -18,6 +20,14 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+};
+
+struct EditError final : std::runtime_error {
+    EditError(const char* reason, std::size_t index, const char* diagnostic)
+        : std::runtime_error(diagnostic), reason{reason}, index{index} {}
+
+    const char* reason;
+    std::size_t index;
 };
 
 struct Request {
@@ -70,4 +80,5 @@ struct Response {
 Request readRequest(const QString& path);
 void writeExportProgress(int percent);
 void writeResponse(const QString& path, const Response& response);
+void writeEditError(const QString& path, const EditError& error);
 } // namespace project_worker

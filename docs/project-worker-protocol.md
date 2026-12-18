@@ -88,3 +88,27 @@ Eligibility reasons are `unavailable_master_realtime_effect`,
 `unavailable_track_realtime_effect`, and `no_audio` (export only). Older v1
 workers may omit the interval and eligibility fields and ignore the optional
 progress request.
+
+### Edit failures
+
+When an edit fails on the opened snapshot, the worker can write an optional
+error object to the response file and still exit with code 1. For example,
+the second edit selected an audio track that the project does not contain.
+
+```json
+{"error":{"reason":"track_not_found","edit_index":1}}
+```
+
+`edit_index` is the zero-based position of the first rejected edit in the
+request. The coordinator accepts `track_not_found` for a missing audio track
+and `invalid_split_point` for a split outside a clip or on its boundary. The
+latter requires a `split_at_seconds` operation at that index. Both reasons
+require an in-range integer index. The coordinator supplies the public error
+message and never publishes staged files after a failed exit.
+
+This optional v1 response keeps the invocation and exit codes unchanged.
+Older coordinators ignore the file on failure. Older workers may omit it.
+The coordinator uses `worker_failed` for absent, oversized, malformed or
+unrecognized failure responses, and ignores any file left by a crash.
+Cancellation and timeouts retain their own outcomes. Stderr is only used
+for [local diagnostics](headless-projects.md#local-worker-diagnostics).

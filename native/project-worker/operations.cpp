@@ -90,9 +90,10 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
 
 void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
 {
-    for (const auto& edit : edits) {
+    for (size_t index = 0; index < edits.size(); ++index) {
+        const auto& edit = edits[index];
         if (static_cast<size_t>(edit.track) >= tracks.size()) {
-            throw std::runtime_error("edit track index is outside the project's audio tracks");
+            throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
         }
         auto& track = *tracks[edit.track];
         if (edit.name) {
@@ -110,11 +111,11 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
         if (edit.splitAtSeconds) {
             const auto time = *edit.splitAtSeconds;
             if (time < track.GetStartTime() || time > track.GetEndTime()) {
-                throw std::runtime_error("invalid numeric edit parameter split_at_seconds");
+                throw EditError{"invalid_split_point", index, "invalid numeric edit parameter split_at_seconds"};
             }
             const auto [left, right] = track.SplitAt(time);
             if (!left || !right) {
-                throw std::runtime_error("split position must be inside an audio clip");
+                throw EditError{"invalid_split_point", index, "split position must be inside an audio clip"};
             }
         }
     }

@@ -104,6 +104,28 @@
       }
     },
     {
+      "name": "edit references a missing audio track",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "save_project": true,
+        "edits": [{"track": 0, "name": "First edit"}, {"track": 1, "mute": true}]
+      },
+      "error": "edit track index is outside the project's audio tracks",
+      "failure": {"error": {"reason": "track_not_found", "edit_index": 1}}
+    },
+    {
+      "name": "split after the last clip",
+      "request": {
+        "input": "source.aup3",
+        "staged_project": "snapshot.aup4",
+        "staged_wave": "preview.wav",
+        "edits": [{"track": 0, "split_at_seconds": 1}]
+      },
+      "error": "invalid numeric edit parameter split_at_seconds",
+      "failure": {"error": {"reason": "invalid_split_point", "edit_index": 0}}
+    },
+    {
       "name": "missing input",
       "request": {"staged_project": "snapshot.aup4"},
       "error": "invalid worker path field input"

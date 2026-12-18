@@ -31,6 +31,8 @@ const (
 	ProcessingFailed   Code = "processing_failed"
 	WorkerUnavailable  Code = "worker_unavailable"
 	WorkerFailed       Code = "worker_failed"
+	TrackNotFound      Code = "track_not_found"
+	InvalidSplitPoint  Code = "invalid_split_point"
 	RequestCanceled    Code = "canceled"
 	DeadlineExceeded   Code = "deadline_exceeded"
 )
