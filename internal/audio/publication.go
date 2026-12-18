@@ -20,9 +20,7 @@ func publishWAV(ctx context.Context, path string, build func(io.Writer) error) e
 	}
 	// Avoid rendering for an occupied name. The final link still arbitrates
 	// races with writers that arrive after this check.
-	if _, err := os.Lstat(path); err == nil {
-		return wavPublicationError(os.ErrExist)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := filescope.CheckNewLocal(path); err != nil {
 		return wavPublicationError(err)
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".audacity-mcp-*.wav")
