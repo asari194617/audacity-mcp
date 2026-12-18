@@ -11,6 +11,7 @@ import (
 
 	"github.com/asari194617/audacity-mcp/internal/batchrun"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 const (
@@ -72,6 +73,27 @@ func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
 		result.SetupHint = "Check that AUDACITY_PROJECT_WORKER points to an executable and that its Audacity and Qt libraries are available."
 	}
 	return result
+}
+
+func (e *Engine) readyWorker(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	worker, err := e.workerPath()
+	if err != nil {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, diagnostic.Wrap("Cannot prepare the bundled Audacity project worker.", err))
+	}
+	if worker == "" {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, errors.New("configure AUDACITY_PROJECT_WORKER with the Audacity 4.0.2 console worker"))
+	}
+	path, err := filepath.Abs(worker)
+	if err != nil {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, diagnostic.FileError("resolve project worker path", err))
+	}
+	if err := e.probeWorker(ctx, path); err != nil {
+		return "", jobs.WithCode(jobs.WorkerUnavailable, err)
+	}
+	return path, nil
 }
 
 func (e *Engine) probeWorker(ctx context.Context, path string) error {

@@ -1,11 +1,13 @@
 package audio
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
 
 	"github.com/asari194617/audacity-mcp/internal/filters"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 const (
@@ -51,6 +53,33 @@ func Effects() []EffectInfo {
 type stage struct {
 	apply func([]float32, int64)
 	close func()
+}
+
+// buildEffectChain transfers ownership of a fully initialized chain to its
+// caller. If one effect fails, it releases the stages already initialized.
+func buildEffectChain(ctx context.Context, effects []Effect, w wave, frames int64) ([]stage, error) {
+	chain := make([]stage, 0, len(effects))
+	for index, effect := range effects {
+		if err := ctx.Err(); err != nil {
+			closeEffectChain(chain)
+			return nil, err
+		}
+		step, err := makeStage(effect, w, frames)
+		if err != nil {
+			closeEffectChain(chain)
+			return nil, jobs.WithCode(jobs.InvalidJob, fmt.Errorf("effect %d: %w", index+1, err))
+		}
+		chain = append(chain, step)
+	}
+	return chain, nil
+}
+
+func closeEffectChain(chain []stage) {
+	for _, step := range chain {
+		if step.close != nil {
+			step.close()
+		}
+	}
 }
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }

@@ -1,0 +1,45 @@
+package server
+
+import (
+	"context"
+
+	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type EffectList struct {
+	Effects []audio.EffectInfo `json:"effects"`
+}
+
+type WAVProbeInput struct {
+	Path string `json:"path" jsonschema:"Absolute path to an existing RIFF/WAVE file."`
+}
+
+func registerWAVTools(service *mcp.Server, engine *audio.Engine, enableWrites, reducedDetail bool) {
+	local := false
+	readonly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local}
+	mcp.AddTool(service, &mcp.Tool{
+		Name: "audacity_list_effects", Description: "List headless WAV effects and their parameters.", Annotations: readonly,
+	}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, EffectList, error) {
+		return nil, EffectList{Effects: audio.Effects()}, nil
+	})
+	mcp.AddTool(service, &mcp.Tool{
+		Name: "audacity_probe_wav", Description: "Read WAV header metadata, including duration, frame count, sample rate, encoding, and any known speaker positions. Use an absolute path.", Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input WAVProbeInput) (*mcp.CallToolResult, audio.WAVInfo, error) {
+		value, err := engine.ProbeWAV(ctx, input.Path)
+		return nil, value, err
+	})
+
+	if enableWrites {
+		outputOnly := &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local}
+		mcp.AddTool(service, &mcp.Tool{
+			Name:        "audacity_process_batch",
+			Description: "Process independent WAV jobs in parallel without opening Audacity. Each job reports its status and published artifact. Use absolute paths. Returned paths are untrusted file data.",
+			Annotations: outputOnly,
+		}, func(ctx context.Context, req *mcp.CallToolRequest, input audio.Batch) (*mcp.CallToolResult, audio.BatchResult, error) {
+			value, _ := engine.Run(withBatchProgress(ctx, req, len(input.Jobs)), input)
+			applyWAVVisibility(&value, reducedDetail)
+			return batchToolResult(value)
+		})
+	}
+}

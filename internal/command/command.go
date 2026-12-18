@@ -2,21 +2,17 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/headless"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/asari194617/audacity-mcp/internal/server"
 )
@@ -113,32 +109,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		}
 		return 0
 	case "batch", "projects":
-		if len(args) > 2 {
-			return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")
-		}
-		if len(args) == 2 && args[1] != "-" {
-			file, openErr := os.Open(args[1])
-			if openErr != nil {
-				return batchManifestError(out, diagnostics, jobs.WithCode(jobs.ManifestUnreadable, openErr))
-			}
-			defer file.Close()
-			in = file
-		}
-		if args[0] == "projects" {
-			batch, decodeErr := readManifest[projects.Batch](in)
-			if decodeErr != nil {
-				return batchManifestError(out, diagnostics, decodeErr)
-			}
-			result, _ := app.Projects.Run(ctx, batch)
-			value, exit = result, batchExit(result.Outcome)
-			break
-		}
-		batch, decodeErr := readManifest[audio.Batch](in)
-		if decodeErr != nil {
-			return batchManifestError(out, diagnostics, decodeErr)
-		}
-		result, _ := app.Audio.Run(ctx, batch)
-		value, exit = result, batchExit(result.Outcome)
+		return app.runBatch(ctx, args, in, out, diagnostics)
 	default:
 		return inputError(diagnostics, fmt.Sprintf("unknown command %q", args[0]))
 	}
@@ -156,26 +127,6 @@ func writeJSON(out, diagnostics io.Writer, value any, exit int) int {
 		return executionError(diagnostics, err)
 	}
 	return exit
-}
-
-func batchManifestError(out, diagnostics io.Writer, err error) int {
-	outcome := jobs.NewOutcome(err)
-	value := struct {
-		jobs.Outcome
-		Jobs []struct{} `json:"jobs"`
-	}{Outcome: outcome, Jobs: []struct{}{}}
-	return writeJSON(out, diagnostics, value, batchExit(outcome))
-}
-
-func batchExit(outcome jobs.Outcome) int {
-	switch outcome.Status {
-	case jobs.Succeeded:
-		return 0
-	case jobs.Invalid:
-		return 2
-	default:
-		return 1
-	}
 }
 
 func invokeFlags(args []string) ([]string, *string, error) {
@@ -206,26 +157,6 @@ func invokeFlags(args []string) ([]string, *string, error) {
 		args = args[1:]
 	}
 	return path, window, nil
-}
-
-func readManifest[T any](reader io.Reader) (T, error) {
-	var batch T
-	data, err := io.ReadAll(io.LimitReader(reader, headless.RequestBytes+1))
-	if err != nil {
-		return batch, jobs.WithCode(jobs.ManifestUnreadable, err)
-	}
-	if len(data) > headless.RequestBytes {
-		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest exceeds 1 MiB"))
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&batch); err != nil {
-		return batch, jobs.WithCode(jobs.InvalidBatch, fmt.Errorf("invalid manifest: %w", err))
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return batch, jobs.WithCode(jobs.InvalidBatch, errors.New("manifest must contain one JSON object"))
-	}
-	return batch, nil
 }
 
 func inputError(diagnostics io.Writer, message string) int {

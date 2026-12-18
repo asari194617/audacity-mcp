@@ -2,11 +2,8 @@
 package filescope
 
 import (
-	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,61 +154,6 @@ func (p *Policy) PathForComparison(path string, output bool) (ComparisonRoot, st
 	return locate(p.read, path, "read")
 }
 
-// OpenInput opens an existing regular file. The caller owns the returned file.
-func (p *Policy) OpenInput(path string) (*os.File, os.FileInfo, error) {
-	if p == nil {
-		file, info, err := OpenRegular(nil, path)
-		if err != nil {
-			return nil, nil, pathError{"cannot open a regular input file", err}
-		}
-		return file, info, nil
-	}
-	root, name, err := locate(p.read, path, "read")
-	if err != nil {
-		return nil, nil, err
-	}
-	file, info, err := OpenRegular(root, name)
-	if err != nil {
-		return nil, nil, pathError{"filesystem scope: cannot open a regular input file within the read root", err}
-	}
-	return file, info, nil
-}
-
-// OpenRegular checks the opened descriptor as well as the initial metadata.
-// A nil root selects the unrestricted host filesystem.
-func OpenRegular(root *os.Root, path string) (*os.File, os.FileInfo, error) {
-	stat, open := os.Stat, os.OpenFile
-	if root != nil {
-		stat, open = root.Stat, root.OpenFile
-	}
-	info, err := stat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("input must be a regular file")
-	}
-	file, err := open(path, regularReadFlags, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err = file.Stat()
-	if err == nil && info.Mode().IsRegular() {
-		return file, info, nil
-	}
-	file.Close()
-	if err == nil {
-		err = errors.New("input must be a regular file")
-	}
-	return nil, nil, err
-}
-
-// OpenInputDirectory returns a scoped parent for operations that must see an
-// input and adjacent files together. The caller owns the returned handle.
-func (p *Policy) OpenInputDirectory(path string) (*os.Root, string, error) {
-	return openParent(p.read, path, "read")
-}
-
 func openParent(roots []allowedRoot, path, operation string) (*os.Root, string, error) {
 	root, name, err := locate(roots, path, operation)
 	if err != nil {
@@ -225,89 +167,4 @@ func openParent(roots []allowedRoot, path, operation string) (*os.Root, string, 
 		return nil, "", pathError{fmt.Sprintf("filesystem scope: cannot open the %s directory within a configured root", operation), err}
 	}
 	return parent, filepath.Base(name), nil
-}
-
-// Output pins the parent of a destination. Staging and publication share it.
-type Output struct {
-	parent *os.Root
-	name   string
-}
-
-// OpenOutput requires an existing parent. The caller owns the returned handle.
-func (p *Policy) OpenOutput(path string) (*Output, error) {
-	parent, name, err := openParent(p.output, path, "output")
-	if err != nil {
-		return nil, err
-	}
-	return &Output{parent, name}, nil
-}
-
-func (o *Output) Close() {
-	o.parent.Close()
-}
-
-// CheckNew also checks any names the caller reserves next to its destination.
-func (o *Output) CheckNew(suffixes ...string) error {
-	for _, suffix := range append([]string{""}, suffixes...) {
-		if _, err := o.parent.Lstat(o.name + suffix); err == nil {
-			if suffix != "" {
-				return pathError{"a SQLite sidecar for the output already exists", os.ErrExist}
-			}
-			return pathError{"output already exists", os.ErrExist}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return pathError{"cannot check the output destination", err}
-		}
-	}
-	return nil
-}
-
-func (o *Output) Publish(ctx context.Context, build func(io.Writer) error, companionSuffixes ...string) error {
-	return o.PublishWithHook(ctx, build, nil, companionSuffixes...)
-}
-
-// PublishWithHook runs beforeLink after staging and destination companion
-// checks, immediately before the final cancellation check and publication.
-func (o *Output) PublishWithHook(ctx context.Context, build func(io.Writer) error, beforeLink func(), companionSuffixes ...string) error {
-	dir := ".audacity-mcp-" + rand.Text()
-	if err := o.parent.Mkdir(dir, 0700); err != nil {
-		return pathError{"cannot create an output staging directory", err}
-	}
-	defer o.parent.RemoveAll(dir)
-	staged := filepath.Join(dir, "staged")
-	file, err := o.parent.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return pathError{"cannot open the output staging file", err}
-	}
-	defer file.Close()
-	if err := build(file); err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			return pathError{"cannot build the staged output", err}
-		}
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return pathError{"cannot close the staged output", err}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if len(companionSuffixes) != 0 {
-		if err := o.CheckNew(companionSuffixes...); err != nil {
-			return err
-		}
-	}
-	if beforeLink != nil {
-		beforeLink()
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := o.parent.Link(staged, o.name); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return pathError{"output already exists", err}
-		}
-		return pathError{"cannot publish the staged output", err}
-	}
-	return nil
 }
