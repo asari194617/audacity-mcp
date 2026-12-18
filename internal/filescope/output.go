@@ -28,10 +28,19 @@ func (o *Output) Close() {
 	o.parent.Close()
 }
 
-// CheckNew also checks any names the caller reserves next to its destination.
+// CheckNew checks that the destination and its companion names are unoccupied.
 func (o *Output) CheckNew(suffixes ...string) error {
+	return checkNew(o.parent.Lstat, o.name, suffixes)
+}
+
+// CheckNewLocal performs the same check for an unrestricted destination.
+func CheckNewLocal(path string, suffixes ...string) error {
+	return checkNew(os.Lstat, path, suffixes)
+}
+
+func checkNew(lstat func(string) (os.FileInfo, error), name string, suffixes []string) error {
 	for _, suffix := range append([]string{""}, suffixes...) {
-		if _, err := o.parent.Lstat(o.name + suffix); err == nil {
+		if _, err := lstat(name + suffix); err == nil {
 			if suffix != "" {
 				return pathError{"a SQLite sidecar for the output already exists", os.ErrExist}
 			}

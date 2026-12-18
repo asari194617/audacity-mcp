@@ -139,13 +139,18 @@ each job. Scoped jobs need enough temporary space for the private input copy,
 the worker's snapshot and any WAV export, plus staging space on each
 destination filesystem.
 
-Outputs must use new paths. SQLite projects are saved by Audacity as `.aup4`
-and closed before publication. The launcher stages each file on the destination
-filesystem and publishes using a no-overwrite hard link. With scope enabled,
-a new project destination also requires the absence of any existing SQLite
-sidecar entries for that filename. If publication stops after
-one output was linked, the result reports the published artifact and the later
-error. See [batch outcomes and retries](batch-outcomes.md).
+Outputs must use new paths. For both CLI and MCP saves, the launcher checks
+the destination and its SQLite sidecars (`-wal`, `-shm`, `-journal`) before
+starting the job's worker and again just before publication. Any existing
+entry, including a dangling symlink, causes `output_exists`. Choose a fresh
+project name so SQLite cannot replay another project's journal.
+
+Audacity closes the saved `.aup4` before publication. The launcher stages each
+file on the destination filesystem and publishes using a no-overwrite hard
+link. The link protects the destination itself. The sidecar checks do not
+reserve those names, so avoid concurrent writes to them. If publication stops
+after one output was linked, the result reports the published artifact and
+the later error. See [batch outcomes and retries](batch-outcomes.md).
 
 WAV export renders Audacity's built-in Bass and Treble, Compressor, Limiter,
 and Reverb using the project's saved track and master effect chains. Export

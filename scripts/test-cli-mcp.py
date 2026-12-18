@@ -1,11 +1,13 @@
-"""Exercise CLI validation and compare headless WAV jobs through CLI and MCP."""
+"""Exercise CLI validation and compare headless WAV and project jobs through CLI and MCP."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import math
 import os
 from pathlib import Path
+import sqlite3
 import struct
 import tempfile
 import wave
@@ -130,6 +132,77 @@ def check_wav_batch(cli, folder):
     assert existing.read_bytes() == sentinel and source.read_bytes() == original
 
 
+def check_project_destinations(cli, folder):
+    # Keep a committed WAL from a different version of the same database.
+    seed = folder / "seed.aup4"
+    with closing(sqlite3.connect(seed)) as db:
+        db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE project(value); INSERT INTO project VALUES ('new');")
+    fresh = seed.read_bytes()
+    with closing(sqlite3.connect(seed)) as db:
+        db.executescript("UPDATE project SET value = 'old';")
+        old_wal = (folder / "seed.aup4-wal").read_bytes()
+
+    # The worker stages a closed database and simulates a competing writer
+    # before returning, without relying on timing or the native runtime.
+    worker = folder / "worker"
+    worker.write_text("""#!/usr/bin/env python3
+import json, shutil, sys
+from pathlib import Path
+
+if sys.argv[1] == "--protocol-version":
+    print(1)
+    sys.exit()
+request = json.loads(Path(sys.argv[1]).read_text())
+source = Path(request["input"])
+source.with_suffix(".started").touch()
+shutil.copyfile(source, request["staged_project"])
+if source.stem == "late":
+    source.with_suffix(".aup4-wal").write_bytes(b"other writer")
+Path(sys.argv[2]).write_text('{"sample_rate":48000,"tracks":[]}')
+""")
+    worker.chmod(0o700)
+    environment = dict(os.environ, AUDACITY_PROJECT_WORKER=str(worker), AUDACITY_MCP_REDUCED_DETAIL="0")
+    conflicts = {
+        "existing": ("", b"existing project"), "wal": ("-wal", old_wal), "shm": ("-shm", b""),
+        "journal": ("-journal", b"old journal"), "late": ("-wal", b"other writer"),
+    }
+    with mcp_client(cli, environment, "--enable-file-output", name="project-outputs") as client:
+        for entry_point in ("cli", "mcp"):
+            directory = folder / entry_point
+            directory.mkdir()
+            jobs = []
+            for name in [*conflicts, "clean"]:
+                source = directory / f"{name}.aup3"
+                source.write_bytes(fresh)
+                output = source.with_suffix(".aup4")
+                jobs.append({"input": str(source), "output_project": str(output)})
+                if name in conflicts and name != "late":
+                    suffix, contents = conflicts[name]
+                    Path(str(output) + suffix).write_bytes(contents)
+            manifest = {"jobs": jobs}
+            if entry_point == "cli":
+                result = cli_call(cli, "projects", "-", stdin=json.dumps(manifest), environment=environment, status=1)
+            else:
+                reply = client.call("audacity_process_projects", manifest)
+                assert not reply.get("isError"), reply
+                result = reply["structuredContent"]
+            assert result["status"] == "partial" and len(result["jobs"]) == len(jobs), result
+            for job, (name, (suffix, contents)) in zip(result["jobs"], conflicts.items()):
+                output = directory / f"{name}.aup4"
+                assert job["requested"] == {"project": str(output)}, job
+                assert job["status"] == "failed" and job["error_code"] == "output_exists", job
+                assert job["published"] == {} and "saved_project" not in job, job
+                assert output.with_suffix(".started").exists() == (name == "late"), job
+                assert Path(str(output) + suffix).read_bytes() == contents, job
+                assert output.exists() == (name == "existing"), job
+            clean = directory / "clean.aup4"
+            saved = result["jobs"][-1]
+            assert saved["status"] == "succeeded" and saved["published"] == {"project": str(clean)}, saved
+            with closing(sqlite3.connect(clean)) as db:
+                assert db.execute("SELECT value FROM project").fetchone() == ("new",)
+            assert not list(directory.glob(".audacity-project-*"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", required=True, type=Path)
@@ -137,7 +210,8 @@ def main():
     check_cli_errors(cli)
     with tempfile.TemporaryDirectory(prefix="audacity-cli-mcp-") as directory:
         check_wav_batch(cli, Path(directory).resolve())
-    print("CLI validation, CLI/MCP WAV parity, partial failures, and output collisions passed.")
+        check_project_destinations(cli, Path(directory).resolve())
+    print("CLI validation, CLI/MCP WAV parity, output collisions, and project sidecar checks passed.")
 
 
 if __name__ == "__main__":
