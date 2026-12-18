@@ -1,0 +1,114 @@
+package audio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-mcp/internal/jobs"
+)
+
+// openWAV gives the batch and probe paths the same file policy and chunk scan.
+func (e *Engine) openWAV(ctx context.Context, path string) (*os.File, wave, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, wave{}, err
+	}
+	in, info, err := e.policy.OpenInput(path)
+	if err != nil {
+		if e.policy == nil {
+			err = diagnostic.FileError("inspect WAV input", err)
+		}
+		return nil, wave{}, jobs.InputError(err)
+	}
+	w, err := readWaveContext(ctx, in, info.Size())
+	if err != nil {
+		in.Close()
+		return nil, wave{}, jobs.WithCode(jobs.InvalidWAV, wavReadWriteError(err))
+	}
+	return in, w, nil
+}
+
+func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
+	if err := ctx.Err(); err != nil {
+		return JobResult{}, err
+	}
+	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a new .wav output path"))
+	}
+	if len(job.Effects) > MaxEffects {
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
+	}
+	var output *filescope.Output
+	if e.policy != nil {
+		var err error
+		output, err = e.policy.OpenOutput(job.Output)
+		if err != nil {
+			return JobResult{}, jobs.WithCode(jobs.PublicationFailed, err)
+		}
+		defer output.Close()
+	}
+	in, w, err := e.openWAV(ctx, job.Input)
+	if err != nil {
+		return JobResult{}, err
+	}
+	defer in.Close()
+	start, end, err := frameRange(w, job)
+	if err != nil {
+		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+	}
+	frames := end - start
+	chain, err := buildEffectChain(ctx, job.Effects, w, frames)
+	if err != nil {
+		return JobResult{}, err
+	}
+	defer closeEffectChain(chain)
+	if _, err := in.Seek(w.dataOffset+start*int64(w.frameBytes()), io.SeekStart); err != nil {
+		return JobResult{}, jobs.WithCode(jobs.InputUnreadable, diagnostic.FileError("seek WAV input", err))
+	}
+	build := func(out io.Writer) error { return wavReadWriteError(render(ctx, in, out, w, frames, chain)) }
+	if output == nil {
+		err = publishWAV(ctx, job.Output, build)
+	} else {
+		err = publishScopedWAV(ctx, output, build)
+	}
+	if err != nil {
+		return JobResult{}, err
+	}
+	return JobResult{Input: job.Input, Output: job.Output, Frames: frames, Channels: w.channels, SampleRate: w.rate}, nil
+}
+
+func wavReadWriteError(err error) error {
+	var pathError *os.PathError
+	if errors.As(err, &pathError) {
+		return diagnostic.FileError("read or write WAV", err)
+	}
+	return err
+}
+
+func frameRange(w wave, job Job) (int64, int64, error) {
+	start, end := int64(0), w.frames()
+	for _, bound := range []struct {
+		seconds *float64
+		frame   *int64
+	}{{job.StartSeconds, &start}, {job.EndSeconds, &end}} {
+		if bound.seconds == nil {
+			continue
+		}
+		s := *bound.seconds
+		if !finite(s) || s < 0 || s > float64(w.frames())/float64(w.rate) {
+			return 0, 0, errors.New("trim bounds must be finite and within the input")
+		}
+		*bound.frame = int64(math.Round(s * float64(w.rate)))
+	}
+	if start >= end {
+		return 0, 0, errors.New("trim start must precede end by at least one frame")
+	}
+	return start, end, nil
+}

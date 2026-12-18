@@ -21,6 +21,16 @@ type WorkerRuntime struct {
 	dir    string
 }
 
+func DefaultWorker() string {
+	if worker := os.Getenv("AUDACITY_PROJECT_WORKER"); worker != "" {
+		return worker
+	}
+	if executable, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(executable), workerName)
+	}
+	return workerName
+}
+
 func NewWorkerRuntime() *WorkerRuntime {
 	override := os.Getenv("AUDACITY_PROJECT_WORKER")
 	if override == "" && runtimeArchive == "" {
