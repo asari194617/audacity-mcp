@@ -1,0 +1,123 @@
+name: Native and toolchain dependency updates
+
+on:
+  schedule:
+    - cron: '37 23 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Prepare updates without pushing a branch or creating a pull request
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: native-dependency-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'asari194617/audacity-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [go, audacity, qt]
+    env:
+      COMPONENT: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find a newer stable release
+        id: discover
+        run: |
+          version="$(python3 scripts/update_dependencies.py "$COMPONENT" --check)"
+          if [[ -n "$version" ]]; then
+            printf 'version=%s\nbranch=automation/update-%s-%s\n' "$version" "$COMPONENT" "$version" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s is up to date\n' "$COMPONENT"
+          fi
+      - name: Check if this version already has a pull request
+        if: steps.discover.outputs.version != '' && !inputs.dry_run
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.discover.outputs.branch }}
+        run: |
+          count="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --state all \
+            --json isCrossRepository --jq 'map(select(.isCrossRepository == false)) | length')"
+          if [[ "$count" != 0 ]]; then
+            printf 'exists=true\n' >> "$GITHUB_OUTPUT"
+            printf 'Updates for %s have already been proposed\n' "$BRANCH"
+          fi
+      - name: Prepare updated pins and provenance
+        if: steps.discover.outputs.version != '' && steps.existing.outputs.exists != 'true'
+        id: prepare
+        env:
+          VERSION: ${{ steps.discover.outputs.version }}
+        run: |
+          python3 scripts/update_dependencies.py "$COMPONENT" --version "$VERSION"
+          git diff --check
+          git diff --stat
+          test -n "$(git status --porcelain)"
+          printf 'changed=true\n' >> "$GITHUB_OUTPUT"
+      - name: Sign and publish the update pull request
+        if: steps.prepare.outputs.changed == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDENCY_UPDATE_TOKEN }}
+          GPG_PRIVATE_KEY: ${{ secrets.DEPENDENCY_UPDATE_GPG_PRIVATE_KEY }}
+          GPG_EMAIL: ${{ vars.DEPENDENCY_UPDATE_GPG_EMAIL }}
+          VERSION: ${{ steps.discover.outputs.version }}
+          BRANCH: ${{ steps.discover.outputs.branch }}
+        run: |
+          : "${GH_TOKEN:?Configure DEPENDENCY_UPDATE_TOKEN}"
+          : "${GPG_PRIVATE_KEY:?Configure DEPENDENCY_UPDATE_GPG_PRIVATE_KEY}"
+          : "${GPG_EMAIL:?Configure DEPENDENCY_UPDATE_GPG_EMAIL}"
+          export GNUPGHOME="$RUNNER_TEMP/dependency-update-gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          unset GPG_PRIVATE_KEY
+          fingerprint="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$fingerprint"
+          gh auth setup-git
+          git config user.name "Dependency updates"
+          git config user.email "$GPG_EMAIL"
+          git config gpg.program gpg
+          git config gpg.format openpgp
+          # Recover if a previous run pushed the branch but failed to create
+          # its PR. Check the signed proposal even if main has advanced.
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git fetch origin "refs/heads/$BRANCH"
+            git verify-commit FETCH_HEAD
+            test "$(git show -s --format=%s FETCH_HEAD)" = "Update $COMPONENT to $VERSION"
+            if [[ "$COMPONENT" == go ]]; then
+              test "$(git show FETCH_HEAD:.go-version)" = "$VERSION"
+            else
+              git show FETCH_HEAD:scripts/native-dependencies.json | python3 -c \
+                'import json, sys; sys.exit(json.load(sys.stdin)[sys.argv[1]]["version"] != sys.argv[2])' \
+                "$COMPONENT" "$VERSION"
+            fi
+          else
+            status=$?
+            test "$status" -eq 2
+            git switch -c "$BRANCH"
+            git add -- .go-version scripts/native-dependencies.json LICENSES/NativeRuntime.txt \
+              LICENSES/Distribution.txt README.md docs/architecture.md docs/headless-projects.md docs/mcp-setup.md \
+              internal/filters/Biquad.cpp internal/filters/Biquad.h internal/filters/UPSTREAM.md \
+              internal/projects/worker_probe.go
+            git commit -S"$fingerprint" -m "Update $COMPONENT to $VERSION"
+            git verify-commit HEAD
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Update $COMPONENT to $VERSION" \
+            --body "Automated stable release update for $COMPONENT. Review upstream changes and the regular CI results before merging."

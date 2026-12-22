@@ -1,8 +1,9 @@
 The complete audacity-desktop-mcp executable and its combined source are
 distributed under the GNU General Public License, version 3 (GPLv3).
 
-Audacity 4.0.2's Biquad.cpp and Biquad.h, credited upstream to Norm C and
-Max Maisel, were incorporated on 2026-12-17. This project includes those
-files verbatim and adds a C wrapper, Go bindings, and compatibility headers.
+Audacity's Biquad.cpp and Biquad.h, credited upstream to Norm C and
+Max Maisel, were first incorporated on 2026-12-17. This distribution includes
+the Audacity 4.0.2 versions of those files verbatim and adds a C wrapper,
+Go bindings, and compatibility headers.
 The original project code is also available under the MIT license. Included
 third-party components retain their respective license notices.

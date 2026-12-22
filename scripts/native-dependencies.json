@@ -1,0 +1,19 @@
+{
+  "audacity": {
+    "version": "4.0.2",
+    "revision": "7472497768314bcd4c641ef6dc91e366d92b2fcc",
+    "submodules": {
+      "muse": "dc29e8c4dde7bb7de379f74f19a71034e889099f",
+      "muse_deps": "bf433c8f4f6f9d9897aa78d9fddcb2bbd02e42dc"
+    },
+    "tree_sha256": "808c30d7f75b1137414e934d0cec9ba9b87259ff6f9c049bdf95de48e8c31aaf",
+    "desktop_sha256": "fd462da6204cbf9758b44c7ce1c29d5fe5cab4f31ba308d33c125f1b170401c3"
+  },
+  "qt": {
+    "version": "6.10.1",
+    "source_sha256": {
+      "qtbase": "5a6226f7e23db51fdc3223121eba53f3f5447cf0cc4d6cb82a3a2df7a65d265d",
+      "qtdeclarative": "4fb4efb894e0b96288543505d69794d684bcfbe4940ce181d3e6817bda54843e"
+    }
+  }
+}
