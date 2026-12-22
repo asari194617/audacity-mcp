@@ -10,10 +10,10 @@
     "desktop_sha256": "fd462da6204cbf9758b44c7ce1c29d5fe5cab4f31ba308d33c125f1b170401c3"
   },
   "qt": {
-    "version": "6.10.1",
+    "version": "6.12.1",
     "source_sha256": {
-      "qtbase": "5a6226f7e23db51fdc3223121eba53f3f5447cf0cc4d6cb82a3a2df7a65d265d",
-      "qtdeclarative": "4fb4efb894e0b96288543505d69794d684bcfbe4940ce181d3e6817bda54843e"
+      "qtbase": "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53",
+      "qtdeclarative": "91853e52d7ba958bfd85ea46b5efcf4a3b28b02e7bcd0e7c97a7b797ed6d1ecc"
     }
   }
 }
