@@ -36,9 +36,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.5'
+          go-version-file: '.go-version'
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Test dependency update logic
+        run: python3 -m unittest discover -s scripts -p test_dependency_updates.py
       - name: Install govulncheck
-        run: GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+        run: GOBIN="$RUNNER_TEMP/bin" go -C tools install golang.org/x/vuln/cmd/govulncheck
       - name: Scan both macOS build configurations
         run: |
           status=0
@@ -64,24 +69,22 @@ jobs:
             build_jobs: 4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    env:
-      CMAKE_VERSION: '4.3.4'
-      NINJA_VERSION: '1.13.2'
-      AQT_VERSION: '3.3.0'
-      QT_VERSION: '6.10.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.5'
+          go-version-file: '.go-version'
           cache: true
+      - name: Read native dependency pins
+        id: pins
+        run: python3 scripts/native_pins.py github-outputs >> "$GITHUB_OUTPUT"
       - name: Check out the pinned Audacity project engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: audacity/audacity
-          ref: '7472497768314bcd4c641ef6dc91e366d92b2fcc'
+          ref: ${{ steps.pins.outputs.audacity_revision }}
           submodules: recursive
           path: .audacity-source
           persist-credentials: false
@@ -100,15 +103,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/audacity-runtime
           key: >-
-            ${{ format('portable-runtime-v1-{0}-{1}-{2}-{3}-{4}-{5}-{6}',
-              matrix.arch, steps.runtime-inputs.outputs.toolchain, env.QT_VERSION,
-              env.CMAKE_VERSION, env.NINJA_VERSION, env.AQT_VERSION,
+            ${{ format('portable-runtime-v2-{0}-{1}-{2}',
+              matrix.arch, steps.runtime-inputs.outputs.toolchain,
               hashFiles('native/project-worker/**', 'scripts/build-project-worker.sh',
+              'scripts/native-dependencies.json', 'scripts/native_pins.py', 'scripts/requirements.txt',
               'scripts/audacity_source.py', 'scripts/package-native-source.sh',
               'scripts/package-macos-runtime.sh', 'scripts/package-project-runtime.py', 'scripts/native-worker-inventory.py',
               'scripts/fetch-qt-source.sh', 'LICENSES/NativeRuntime.txt', 'LICENSES/Audacity.txt')) }}
       - name: Archive and verify the Audacity and Qt sources outside Git
         if: matrix.arch == 'arm64'
+        env:
+          AUDACITY_VERSION: ${{ steps.pins.outputs.audacity_version }}
         run: |
           qt_source="$RUNNER_TEMP/audacity-runtime/qt-source"
           if [[ ! -d "$qt_source" ]]; then
@@ -118,15 +123,17 @@ jobs:
           (cd dist/native-source && shasum -a 256 -c NATIVE-SHA256SUMS)
           extracted="$RUNNER_TEMP/audacity-extracted"
           mkdir "$extracted"
-          tar -xzf dist/native-source/audacity-4.0.2-source.tar.gz -C "$extracted"
+          tar -xzf "dist/native-source/audacity-$AUDACITY_VERSION-source.tar.gz" -C "$extracted"
           scripts/test-audacity-source.sh "$extracted"
       - name: Install Audacity build tools and Qt
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
         working-directory: ${{ runner.temp }}
+        env:
+          QT_VERSION: ${{ steps.pins.outputs.qt_version }}
         run: |
           python3 -m venv "$RUNNER_TEMP/audacity-tools"
-          "$RUNNER_TEMP/audacity-tools/bin/pip" install "cmake==$CMAKE_VERSION" "ninja==$NINJA_VERSION" "aqtinstall==$AQT_VERSION"
+          "$RUNNER_TEMP/audacity-tools/bin/pip" install -r "$GITHUB_WORKSPACE/scripts/requirements.txt"
           "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 \
             --outputdir "$RUNNER_TEMP/audacity-qt" \
             -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
@@ -135,6 +142,7 @@ jobs:
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         env:
           AUDACITY_BUILD_JOBS: ${{ matrix.build_jobs }}
+          QT_VERSION: ${{ steps.pins.outputs.qt_version }}
         run: |
           qt="$RUNNER_TEMP/audacity-qt/$QT_VERSION/macos"
           upstream=.audacity-source
@@ -198,7 +206,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.5'
+          go-version-file: '.go-version'
           cache: true
       - name: Check Go formatting
         run: |
@@ -286,20 +294,25 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
 
+      - name: Read native dependency pins
+        id: pins
+        run: python3 scripts/native_pins.py github-outputs >> "$GITHUB_OUTPUT"
       - name: Check out the pinned Audacity project engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: audacity/audacity
-          ref: '7472497768314bcd4c641ef6dc91e366d92b2fcc'
+          ref: ${{ steps.pins.outputs.audacity_revision }}
           submodules: recursive
           path: .audacity-source
           persist-credentials: false
       - name: Install pinned Audacity desktop for E2E
+        env:
+          AUDACITY_DESKTOP_URL: ${{ steps.pins.outputs.desktop_url }}
+          AUDACITY_DESKTOP_SHA256: ${{ steps.pins.outputs.desktop_sha256 }}
         run: |
-          dmg="$RUNNER_TEMP/audacity-4.0.2.dmg"
-          curl --fail --location --retry 3 --output "$dmg" \
-            https://github.com/audacity/audacity/releases/download/Audacity-4.0.2/audacity-macOS-4.0.2-arm64.dmg
-          printf '%s  %s\n' fd462da6204cbf9758b44c7ce1c29d5fe5cab4f31ba308d33c125f1b170401c3 "$dmg" \
+          dmg="$RUNNER_TEMP/audacity.dmg"
+          curl --fail --location --retry 3 --output "$dmg" "$AUDACITY_DESKTOP_URL"
+          printf '%s  %s\n' "$AUDACITY_DESKTOP_SHA256" "$dmg" \
             | shasum -a 256 -c
           mount="$RUNNER_TEMP/audacity-dmg"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"

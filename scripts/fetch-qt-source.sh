@@ -6,8 +6,10 @@ if [[ $# -ne 2 ]]; then
     exit 2
 fi
 
-version=6.10.1
-base="https://download.qt.io/archive/qt/6.10/$version/submodules"
+pins="$(dirname "$0")/native_pins.py"
+version="$(python3 "$pins" qt-version)"
+base="$(python3 "$pins" qt-source-url)"
+checksums="$(python3 "$pins" qt-checksums)"
 mkdir -p "$1" "$2"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -24,7 +26,4 @@ while read -r module checksum; do
     for license in "$scratch/$prefix"/LICENSES/*; do
         [[ -f "$license" ]] && cp "$license" "$2/$module-$(basename "$license")"
     done
-done <<'PINS'
-qtbase 5a6226f7e23db51fdc3223121eba53f3f5447cf0cc4d6cb82a3a2df7a65d265d
-qtdeclarative 4fb4efb894e0b96288543505d69794d684bcfbe4940ce181d3e6817bda54843e
-PINS
+done <<< "$checksums"

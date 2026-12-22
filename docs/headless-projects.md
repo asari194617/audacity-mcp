@@ -1,7 +1,7 @@
 # Headless Audacity projects
 
-Homebrew and the portable `v0.3.0` release include the Audacity 4.0.2
-console worker and Qt 6.10.1. The worker opens, edits and exports saved
+Homebrew and the portable release include the pinned Audacity
+console worker and Qt runtime. The worker opens, edits and exports saved
 projects without the Audacity desktop app or macOS Accessibility permission.
 
 Run `audacity-desktop-mcp projects manifest.json` or register the executable
@@ -44,8 +44,8 @@ scripts/build-project-worker.sh ../audacity-upstream ../audacity-build "$qt"
 
 The worker should print `1`. The build checks the extracted file names,
 executable bits and contents against a SHA-256 digest pinned in
-`scripts/audacity_source.py` for the Audacity revision in `README.txt` and its
-two submodules. Keep the extraction separate from the build directory. If the
+`scripts/native-dependencies.json` for the Audacity revision in `README.txt` and its
+recursive submodules. Keep the extraction separate from the build directory. If the
 check fails, verify the downloads and extract into a new empty directory.
 
 To rebuild the portable launcher too, stay in `audacity-mcp-source` and pass

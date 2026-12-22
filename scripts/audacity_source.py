@@ -1,4 +1,4 @@
-"""Verify the Audacity 4.0.2 checkout or its extracted recursive source archive."""
+"""Verify the pinned Audacity checkout or its extracted recursive source archive."""
 
 import argparse
 import hashlib
@@ -7,13 +7,12 @@ import stat
 import subprocess
 import sys
 
+from native_pins import AUDACITY
 
-REVISION = "7472497768314bcd4c641ef6dc91e366d92b2fcc"
-SUBMODULES = {
-    "muse": "dc29e8c4dde7bb7de379f74f19a71034e889099f",
-    "muse_deps": "bf433c8f4f6f9d9897aa78d9fddcb2bbd02e42dc",
-}
-TREE_SHA256 = "808c30d7f75b1137414e934d0cec9ba9b87259ff6f9c049bdf95de48e8c31aaf"
+
+REVISION = AUDACITY["revision"]
+SUBMODULES = AUDACITY["submodules"]
+TREE_SHA256 = AUDACITY["tree_sha256"]
 
 
 def tree_digest(root, paths):
@@ -47,7 +46,7 @@ def verify(root, *, packaging=False):
 
         top = Path(git("rev-parse", "--show-toplevel")).resolve()
         if top != root or git("rev-parse", "--verify", "HEAD^{commit}") != REVISION:
-            raise ValueError(f"Expected Audacity 4.0.2 at {REVISION}.")
+            raise ValueError(f"Expected Audacity {AUDACITY['version']} at {REVISION}.")
         if not packaging:
             return
         status = git("submodule", "status", "--recursive").splitlines()

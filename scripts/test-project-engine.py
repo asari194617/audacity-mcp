@@ -16,6 +16,7 @@ import wave
 
 from e2e_support import cli_call
 from mcp_test_client import mcp_client
+from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
 from stem_checks import check_stems
 
@@ -515,7 +516,7 @@ def main():
             temporary.mkdir()
             environment.update(PATH="/usr/bin:/bin", TMPDIR=str(temporary))
             notices = subprocess.check_output([cli, "project-licenses"], env=environment, text=True, timeout=30)
-            assert "Qt 6.10.1" in notices and "GNU GENERAL PUBLIC LICENSE" in notices
+            assert f"Qt {QT['version']}" in notices and "GNU GENERAL PUBLIC LICENSE" in notices
             assert list(isolated.iterdir()) == [cli]
         exercise(str(cli), environment, legacy, upstream_modern, contract_worker)
         if not args.worker:

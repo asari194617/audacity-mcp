@@ -27,7 +27,7 @@ expect_rejected() {
 
 # The MCP repository has a real, different HEAD. A directory within that
 # repository must be treated as an archive, without inheriting that HEAD.
-expect_rejected "$root" 'Expected Audacity 4.0.2'
+expect_rejected "$root" "Expected Audacity $(python3 "$root/scripts/native_pins.py" audacity-version)"
 expect_rejected "$root/native" 'Audacity source SHA-256 mismatch'
 
 recipe="$source_dir/muse_deps/prebuilt.lock"

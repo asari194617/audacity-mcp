@@ -66,6 +66,50 @@ scripts/package-release.sh
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
+## Automated dependency updates
+
+Dependabot updates the root Go modules, the Go vulnerability scanner in
+`tools/go.mod`, the build tools in `scripts/requirements.txt`, and GitHub
+Actions. The workflow installs the tools from those files and includes the
+native build requirements in the runtime cache key.
+
+The [native and toolchain dependency updates workflow](../.github/workflows/dependency-updates.yml)
+checks for new stable Go, Audacity and Qt 6 releases every day at 08:37 JST.
+It opens a separate pull request for each newer version. The Audacity update
+resolves the release tag, recursively checks out its submodules, computes
+the source tree digest, reads the released desktop DMG's SHA-256 from GitHub,
+and refreshes the vendored Biquad files and their provenance. The Qt update
+uses the published SHA-256 files for both source archives. Both update
+`scripts/native-dependencies.json`, which is consumed by the build and
+release verification scripts. Go updates `.go-version`.
+
+A successful proposal still requires the regular macOS CI runs and review
+of upstream changes and the generated dependency inventory. A new upstream
+release may require changes to the worker or its filters before it can pass.
+The native runtime's indirect dependencies are selected by the pinned
+Audacity recipes and Qt distribution; review their advisories as described
+below.
+
+### Enable automatic pull requests
+
+Set the following GitHub Actions repository secrets and variable.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `DEPENDENCY_UPDATE_TOKEN` | Secret | Fine-grained personal access token with Contents and Pull requests write access to this repository |
+| `DEPENDENCY_UPDATE_GPG_PRIVATE_KEY` | Secret | ASCII-armored private key dedicated to automated signing, without a passphrase for noninteractive use |
+| `DEPENDENCY_UPDATE_GPG_EMAIL` | Variable | Verified GitHub email associated with the signing key and token account |
+
+Register the signing key's public key with GitHub. The workflow makes and
+verifies each commit using GPG, pushes a version-specific branch, and creates
+a normal pull request that triggers CI. It skips releases already proposed
+and never force-pushes an existing branch.
+
+Use the workflow's **Run workflow** button with **dry_run** enabled to
+exercise release discovery, pin generation and validation without creating
+branches or pull requests. Once the credentials are configured, dispatch
+with **dry_run** disabled to exercise publication.
+
 ## Review dependency findings
 
 The **Go vulnerabilities** job runs source analysis with `govulncheck` against
@@ -105,8 +149,8 @@ Record each applicable or uncertain advisory with its ID, affected revisions,
 reachability, decision, and follow-up. Keep unpublished findings private under
 the [security policy](../SECURITY.md). For an affected artifact, update the pin
 or apply the upstream fix, rebuild, rerun integration and review the new
-inventory before distribution. Dependabot handles proposed Go module and
-Actions version updates separately from this review. [Dependabot update work](https://github.com/asari194617/audacity-mcp/pull/7)
+inventory before distribution. Automated update pull requests support this
+review. [Dependabot update work](https://github.com/asari194617/audacity-mcp/pull/7)
 
 The native inventory describes the CI development worker. When publishing a
 bundled native runtime, generate this evidence for both architecture builds

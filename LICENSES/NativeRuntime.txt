@@ -1,8 +1,9 @@
 Audacity project runtime
 
 The console worker is part of the GPLv3 distribution described in Distribution.txt.
-It uses the Audacity 4.0.2 project engine and Qt 6.10.1. Qt libraries remain
-dynamically linked and are included under their open-source terms.
+It uses the Audacity 4.0.2 project engine.
+Qt 6.10.1 libraries remain dynamically linked and are included under their
+open-source terms.
 
 Corresponding source and build instructions are provided with each portable
 build. The packages also identify the upstream sources and build recipes.
