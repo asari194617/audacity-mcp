@@ -2,6 +2,7 @@
 """Find stable releases and prepare reviewable, pinned dependency updates."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -21,6 +22,11 @@ VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 def fetch(url):
     request = Request(url, headers={"User-Agent": "audacity-mcp-dependency-updater"})
+    token = os.environ.get("UPSTREAM_GITHUB_TOKEN")
+    if token and url.startswith(AUDACITY_RELEASES + "/"):
+        # Authenticate release queries to avoid the shared runner IP's rate
+        # limit. Never forward this header to redirects or other distributors.
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urlopen(request, timeout=90) as response:
         return response.read().decode("utf-8")
 

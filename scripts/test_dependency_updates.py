@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +11,21 @@ from audacity_source import tree_digest
 
 
 class DependencyUpdatesTest(unittest.TestCase):
+    def test_release_lookup_authenticates_only_github_release_queries(self):
+        with patch.dict(os.environ, {"UPSTREAM_GITHUB_TOKEN": "unit-test-token"}), patch.object(
+            updater, "urlopen"
+        ) as open_url:
+            open_url.return_value.__enter__.return_value.read.return_value = b"{}"
+            updater.fetch(updater.AUDACITY_RELEASES + "/latest")
+            request = open_url.call_args.args[0]
+            self.assertEqual(request.unredirected_hdrs["Authorization"], "Bearer unit-test-token")
+            self.assertNotIn("Authorization", request.headers)
+
+            updater.fetch(updater.QT_ARCHIVE + "/")
+            self.assertIsNone(open_url.call_args.args[0].get_header("Authorization"))
+            updater.fetch("https://go.dev/dl/?mode=json")
+            self.assertIsNone(open_url.call_args.args[0].get_header("Authorization"))
+
     def test_go_selects_newest_stable_version_without_downgrading(self):
         with patch.object(updater, "current_version", return_value="1.27.5"), patch.object(
             updater, "fetch", return_value=json.dumps([
