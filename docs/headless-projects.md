@@ -19,7 +19,7 @@ codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serv
 
 Install Git, CMake, Ninja, Python 3.9 or newer, and the Xcode command line
 tools. The launcher also requires Go. Both worker builds below use the official
-Qt 6.10.1 macOS development distribution with Qt5Compat, NetworkAuth,
+Qt 6.12.1 macOS development distribution with Qt5Compat, NetworkAuth,
 ShaderTools, WebSockets, Graphs and Quick3D. Audacity downloads additional
 dependencies during configuration.
 
@@ -37,7 +37,7 @@ tar -xzf audacity-mcp-source.tar.gz
 mkdir audacity-upstream
 tar -xzf audacity-4.0.2-source.tar.gz -C audacity-upstream
 cd audacity-mcp-source
-qt=/absolute/path/to/Qt/6.10.1/macos
+qt=/absolute/path/to/Qt/6.12.1/macos
 scripts/build-project-worker.sh ../audacity-upstream ../audacity-build "$qt"
 ../audacity-build/project-worker/audacity-project-worker --protocol-version
 ```
@@ -65,7 +65,7 @@ submodules. The build checks the checkout's own Git revision.
 ```sh
 git clone --branch Audacity-4.0.2 --depth 1 https://github.com/audacity/audacity.git audacity-upstream
 git -C audacity-upstream submodule update --init --recursive --depth 1
-qt=/absolute/path/to/Qt/6.10.1/macos
+qt=/absolute/path/to/Qt/6.12.1/macos
 scripts/build-project-worker.sh audacity-upstream audacity-build "$qt"
 scripts/build-macos-portable.sh audacity-build/project-worker/audacity-project-worker \
   "$qt" dist/qt-source dist/audacity-desktop-mcp
