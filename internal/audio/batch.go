@@ -43,7 +43,7 @@ type JobResult struct {
 	jobs.JobOutcome
 	Checks        []jobs.Check         `json:"checks,omitempty"`
 	Input         string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	Output        string               `json:"output,omitempty" jsonschema:"Legacy requested WAV path. Read published.wav for the path this job published. Omitted in reduced-detail mode."`
+	Output        string               `json:"output,omitempty" jsonschema:"Requested audio path. Read published.wav or published.audio for the path this job published. Omitted in reduced-detail mode."`
 	Frames        int64                `json:"frames,omitempty"`
 	Channels      int                  `json:"channels,omitempty"`
 	SampleRate    int                  `json:"sample_rate,omitempty"`
@@ -59,7 +59,7 @@ type BatchResult struct {
 }
 
 func (out *JobResult) complete(index int, job Job, err error) {
-	out.JobOutcome = jobs.Complete(index, job.ID, jobs.Artifacts{WAV: job.Output}, jobs.Artifacts{WAV: out.Output}, err)
+	out.JobOutcome = jobs.Complete(index, job.ID, audioArtifact(job.Output), audioArtifact(out.Output), err)
 	out.Input, out.Output = job.Input, job.Output
 }
 

@@ -14,13 +14,13 @@ separate batch. The coordinator rejects dependent paths before any job starts.
 
 Each job has a `requested` object for the supplied destinations and a
 `published` object for files made visible by that attempt. The keys are
-`wav` and `project` and are present only for the applicable paths. A job that
+`wav`, `audio` (compressed audio) and `project` and are present only for the applicable paths. A job that
 published nothing has `"published": {}`. Read-only inspection succeeds
 without publishing a file. The legacy WAV `output` field echoes the
 requested path. The legacy project fields `saved_project` and `exported_wav`
 continue to report published artifacts. In reduced-detail MCP mode, paths
 are omitted. Job IDs, indices and statuses still identify results, and project
-results use `project_saved` and `wav_exported` to mark published artifacts.
+results use `project_saved`, `wav_exported` and `audio_exported` to mark published artifacts.
 [Text and visibility](architecture.md#text-and-visibility)
 
 ## Status and errors
@@ -62,6 +62,8 @@ an empty `jobs` array.
 | `input_not_found` | The source path is missing. |
 | `input_unreadable` | The engine could not access a regular input file. |
 | `invalid_wav` | The WAV header or format could not be read. |
+| `invalid_audio` | The compressed audio could not be decoded within the supported audio limits. |
+| `codec_unavailable` | The optional FFmpeg installation or the required codec is unavailable. |
 | `output_exists` | The destination or one of its SQLite project sidecar paths (`-wal`, `-shm`, `-journal`) is occupied. |
 | `publication_failed` | Staging or publishing an artifact failed. |
 | `processing_failed` | Audio rendering or other job setup failed. |

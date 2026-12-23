@@ -64,13 +64,13 @@ func wavBatchSchema() *jsonschema.Schema {
 	schema := schemaFor[audio.Batch]()
 	describeWorkers(schema.Properties["workers"], audio.MaxWorkers, audio.DefaultWorkers)
 	jobs := schema.Properties["jobs"]
-	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent WAV jobs. Output paths must be unique within the batch.")
+	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent audio jobs. Output paths must be unique within the batch.")
 
 	job := jobs.Items.Properties
 	job["input"].MinLength = jsonschema.Ptr(1)
-	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP."
+	job["input"].Description = "Path to RIFF/WAVE PCM16, PCM24, PCM32 or float32, or MP3, FLAC, Ogg Vorbis/Opus, AAC or M4A when the required codec is available. Processing supports 1–8 channels. Use an absolute path for MCP."
 	job["output"].MinLength = jsonschema.Ptr(1)
-	job["output"].Description = "New .wav path, with a case-insensitive extension. Emits 32-bit float audio at the source sample rate. Use an absolute path for MCP."
+	job["output"].Description = "New audio path with a case-insensitive .wav, .mp3, .flac, .ogg, .oga, .opus, .aac or .m4a extension. WAV defaults to 32-bit float audio; other formats use an available FFmpeg encoder. Use an absolute path for MCP."
 	job["start_seconds"].Minimum = jsonschema.Ptr(0.)
 	job["start_seconds"].Description = "Trim start in seconds from the source beginning. Omit or use null to begin at zero. Both bounds must be within the source duration and round to frames at least one frame apart, with start before end."
 	job["end_seconds"].Minimum = jsonschema.Ptr(0.)
@@ -173,7 +173,7 @@ func projectBatchSchema() *jsonschema.Schema {
 	job.Properties["output_wav"].Description = "New .wav path, with a case-insensitive extension. Exports the mixed project as 16-bit PCM at the project rate. Omit or use an empty string to skip export. Use an absolute path for MCP."
 	job.Properties["recover_autosave"].Description = recoveryDescription
 	edits := job.Properties["edits"]
-	edits.Description = "Apply audio track edits in order. A nonempty list requires output_project or output_wav. With both outputs omitted, the job inspects the project."
+	edits.Description = "Apply audio track edits in order. A nonempty list requires output_project, output_wav or output_audio. With all outputs omitted, the job inspects the project."
 	edits.MaxItems = jsonschema.Ptr(projects.MaxEdits)
 	job.If = &jsonschema.Schema{
 		Required: []string{"edits"},
@@ -184,6 +184,7 @@ func projectBatchSchema() *jsonschema.Schema {
 	job.Then = &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
 		{Required: []string{"output_project"}, Properties: map[string]*jsonschema.Schema{"output_project": {MinLength: jsonschema.Ptr(1)}}},
 		{Required: []string{"output_wav"}, Properties: map[string]*jsonschema.Schema{"output_wav": {MinLength: jsonschema.Ptr(1)}}},
+		{Required: []string{"output_audio"}, Properties: map[string]*jsonschema.Schema{"output_audio": {MinLength: jsonschema.Ptr(1)}}},
 	}}
 	describeProjectEdit(edits.Items)
 	return schema

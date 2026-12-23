@@ -140,6 +140,14 @@ with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
 and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
 
+### Optional compressed audio formats
+
+MP3, FLAC, Ogg Vorbis/Opus and AAC/M4A processing and project mix export
+are available with an optional FFmpeg installation. Run
+`audacity-desktop-mcp formats` or inspect `audio_codecs` in MCP capabilities
+to discover supported codec combinations. See [audio formats](docs/audio-formats.md)
+for installation, examples, defaults and format limitations.
+
 ### WAV inspection and output in v0.3.0
 
 Check the format, [measure levels](docs/audio-analysis.md)

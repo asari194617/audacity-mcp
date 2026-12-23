@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -71,7 +72,12 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputAudio != "" {
+		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
+		validation.Destination("audio_destination", e.policy.CheckDestination(job.OutputAudio))
+		validation.Record("codec_output", codecs.ValidateOutput(ctx, job.OutputAudio))
+	}
+	if job.OutputProject != "" || job.audioDestination() != "" {
 		validation.Skip("publication", "execution_only")
 	}
 	result.Checks = validation.Checks

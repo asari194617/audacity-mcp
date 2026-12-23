@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
@@ -24,7 +25,8 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
-  batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
+  formats                              List optional compressed audio codec availability
+  batch [MANIFEST.json|-]              Process independent audio jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
   project-licenses                    Print embedded project runtime notices
@@ -106,6 +108,11 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "formats":
+		if len(args) != 1 {
+			return inputError(diagnostics, "formats takes no arguments")
+		}
+		value = codecs.Discover(ctx)
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")

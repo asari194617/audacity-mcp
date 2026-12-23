@@ -7,9 +7,8 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
-	"strings"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
@@ -36,8 +35,8 @@ func (e *Engine) openWAV(ctx context.Context, path string) (*os.File, wave, erro
 }
 
 func validateJob(job Job) error {
-	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
-		return jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a new .wav output path"))
+	if job.Input == "" || (!isWAVOutput(job.Output) && !codecs.IsCompressedOutput(job.Output)) {
+		return jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a supported new audio output path (.wav, .mp3, .flac, .ogg, .oga, .opus, .aac or .m4a)"))
 	}
 	if len(job.Effects) > MaxEffects {
 		return jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
@@ -55,6 +54,11 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err := validateJob(job); err != nil {
 		return JobResult{}, err
 	}
+	if codecs.IsCompressedOutput(job.Output) {
+		if err := codecs.ValidateOutput(ctx, job.Output); err != nil {
+			return JobResult{}, err
+		}
+	}
 	var output *filescope.Output
 	if e.policy != nil {
 		var err error
@@ -64,11 +68,11 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		}
 		defer output.Close()
 	}
-	in, w, err := e.openWAV(ctx, job.Input)
+	in, w, closeInput, err := e.openAudio(ctx, job.Input)
 	if err != nil {
 		return JobResult{}, err
 	}
-	defer in.Close()
+	defer closeInput()
 	start, end, err := frameRange(w, job)
 	if err != nil {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
@@ -85,6 +89,7 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization)
 		return wavReadWriteError(err)
 	}
+	build = audioOutputBuilder(ctx, job.Output, build)
 	if output == nil {
 		err = publishWAV(ctx, job.Output, build)
 	} else {

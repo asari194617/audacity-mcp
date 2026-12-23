@@ -50,6 +50,7 @@ func (out Outcome) Failed() bool { return out.Status != "" && out.Status != Succ
 type Artifacts struct {
 	Project string `json:"project,omitempty"`
 	WAV     string `json:"wav,omitempty"`
+	Audio   string `json:"audio,omitempty"`
 }
 
 type JobOutcome struct {

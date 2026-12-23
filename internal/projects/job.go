@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/progress"
@@ -26,7 +27,12 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if dryRun {
 		// Only stage a private inspection snapshot. Keep caller destinations
 		// out of both output preparation and the worker request.
-		job.OutputProject, job.OutputWAV = "", ""
+		job.OutputProject, job.OutputWAV, job.OutputAudio = "", "", ""
+	}
+	if job.OutputAudio != "" {
+		if err := codecs.ValidateOutput(ctx, job.OutputAudio); err != nil {
+			return result, err
+		}
 	}
 	var source string
 	if e.policy == nil {
@@ -48,8 +54,8 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	defer project.close()
 
 	var wav stagedOutput
-	if job.OutputWAV != "" {
-		wav, err = prepareOutput(e.policy, scratch, job.OutputWAV, "staged.wav", "stage scoped WAV output")
+	if job.audioDestination() != "" {
+		wav, err = prepareOutput(e.policy, scratch, job.audioDestination(), "staged.wav", "stage scoped audio output")
 		if err != nil {
 			return result, publicationError(err)
 		}
@@ -65,7 +71,7 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if dryRun {
 		request.PreflightEdits, request.Edits = request.Edits, nil
 	}
-	request.ReportExport = job.OutputWAV != "" && progress.Enabled(ctx)
+	request.ReportExport = job.audioDestination() != "" && progress.Enabled(ctx)
 	result, err = e.executeWorker(ctx, worker, scratch, responseBytes, request)
 	if err != nil {
 		return result, err
@@ -76,7 +82,13 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if dryRun {
 		return result, nil
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputAudio != "" {
+		wav.path, err = encodeProjectAudio(ctx, wav.path, job.OutputAudio)
+		if err != nil {
+			return result, err
+		}
+	}
+	if job.OutputProject != "" || job.audioDestination() != "" {
 		progress.Report(ctx, progress.Publishing, 0)
 	}
 	if job.OutputProject != "" {
@@ -89,11 +101,11 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		// Report the visible project even if WAV publication fails.
 		result.SavedProject = job.OutputProject
 	}
-	if job.OutputWAV != "" {
-		if err := publishWorkerOutput(ctx, wav.path, job.OutputWAV, wav.scope); err != nil {
+	if job.audioDestination() != "" {
+		if err := publishWorkerOutput(ctx, wav.path, job.audioDestination(), wav.scope); err != nil {
 			return result, publicationError(err)
 		}
-		result.ExportedWAV = job.OutputWAV
+		result.ExportedWAV, result.ExportedAudio = job.OutputWAV, job.OutputAudio
 	}
 	return result, nil
 }
@@ -109,7 +121,10 @@ func validateJob(job Job) error {
 	if job.OutputWAV != "" && !strings.EqualFold(filepath.Ext(job.OutputWAV), ".wav") {
 		return errors.New("audio output must have a .wav extension")
 	}
-	if len(job.Edits) > MaxEdits || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
+	if job.OutputAudio != "" && (job.OutputWAV != "" || !codecs.IsCompressedOutput(job.OutputAudio)) {
+		return errors.New("output_audio requires a supported compressed extension and excludes output_wav")
+	}
+	if len(job.Edits) > MaxEdits || (len(job.Edits) != 0 && job.OutputProject == "" && job.audioDestination() == "") {
 		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)
 	}
 	for _, edit := range job.Edits {
