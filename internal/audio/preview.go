@@ -12,8 +12,8 @@ type Preview struct {
 }
 
 type PreviewResult struct {
-	StartFrame int64 `json:"start_frame" jsonschema:"First included frame, counting from zero on the trimmed timeline."`
-	EndFrame   int64 `json:"end_frame" jsonschema:"First excluded frame on the trimmed timeline."`
+	StartFrame int64 `json:"start_frame" jsonschema:"First included frame, counting from zero on the trimmed and range-edited timeline."`
+	EndFrame   int64 `json:"end_frame" jsonschema:"First excluded frame on the trimmed and range-edited timeline."`
 }
 
 func previewRange(rate int, frames int64, preview *Preview) (int64, int64, error) {

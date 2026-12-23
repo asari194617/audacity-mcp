@@ -89,7 +89,7 @@ func validateGeneratorJob(job Job) (wave, int64, error) {
 	if job.Input != "" || !isWAVOutput(job.Output) && !codecs.IsCompressedOutput(job.Output) {
 		return wave{}, 0, jobs.WithCode(jobs.InvalidJob, errors.New("generator jobs require a supported new audio output path and no input file"))
 	}
-	if job.StartSeconds != nil || job.EndSeconds != nil || job.Preview != nil || len(job.Effects) != 0 || job.Normalization != nil {
+	if job.StartSeconds != nil || job.EndSeconds != nil || job.Preview != nil || len(job.Effects) != 0 || len(job.RangeEdits) != 0 || job.Normalization != nil {
 		return wave{}, 0, jobs.WithCode(jobs.InvalidJob, errors.New("generator jobs create the complete source; process its published WAV in a subsequent batch"))
 	}
 	if err := ValidateExport(job.Export, EncodingFloat32, codecs.IsCompressedOutput(job.Output)); err != nil {

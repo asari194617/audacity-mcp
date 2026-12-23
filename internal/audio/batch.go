@@ -12,6 +12,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/headless"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-mcp/internal/timeline"
 )
 
 const (
@@ -30,6 +31,7 @@ type Job struct {
 	StartSeconds  *float64        `json:"start_seconds,omitempty"`
 	EndSeconds    *float64        `json:"end_seconds,omitempty"`
 	Preview       *Preview        `json:"preview,omitempty"`
+	RangeEdits    []timeline.Edit `json:"range_edits,omitempty" jsonschema:"Apply ordered range edits after trimming and before effects."`
 	Effects       []Effect        `json:"effects,omitempty"`
 	Normalization *Normalization  `json:"normalization,omitempty"`
 	Export        *ExportSettings `json:"export,omitempty"`
@@ -50,7 +52,7 @@ type JobResult struct {
 	Channels      int                  `json:"channels,omitempty"`
 	SampleRate    int                  `json:"sample_rate,omitempty"`
 	Export        *ExportInfo          `json:"export,omitempty"`
-	Preview       *PreviewResult       `json:"preview,omitempty" jsonschema:"Actual interval written for a successful preview. The frame count is end_frame minus start_frame."`
+	Preview       *PreviewResult       `json:"preview,omitempty" jsonschema:"Actual selected interval on the edited timeline before export resampling."`
 	Normalization *NormalizationResult `json:"normalization,omitempty" jsonschema:"Measured levels and gain for a successfully normalized WAV."`
 }
 
@@ -82,6 +84,7 @@ type Limits struct {
 	MaxSpectrogramWindows   int   `json:"max_spectrogram_windows"`
 	MaxSpectrogramHopFrames int   `json:"max_spectrogram_hop_frames"`
 	MaxEffectsPerJob        int   `json:"max_effects_per_job"`
+	MaxRangeEditsPerJob     int   `json:"max_range_edits_per_job"`
 	MaxChannels             int   `json:"max_channels"`
 	MaxSampleRateHz         int   `json:"max_sample_rate_hz"`
 	JobTimeoutMS            int64 `json:"job_timeout_ms"`
@@ -127,7 +130,7 @@ func NewEngineWithOptions(options Options) *Engine {
 func (e *Engine) Limits() Limits {
 	return Limits{
 		MaxJobsPerBatch: MaxJobs, MaxWorkersPerBatch: MaxWorkers, DefaultWorkers: DefaultWorkers,
-		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: MaxEffects,
+		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: MaxEffects, MaxRangeEditsPerJob: timeline.MaxEdits,
 		MaxWaveformBins: MaxWaveformBins, MaxSpectrogramValues: MaxSpectrogramValues,
 		MaxSpectrogramFFTSize: MaxSpectrogramFFTSize, MaxSpectrogramWindows: MaxSpectrogramWindows, MaxSpectrogramHopFrames: MaxSpectrogramHopFrames,
 		MaxChannels: maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate, JobTimeoutMS: e.jobTimeout.Milliseconds(),

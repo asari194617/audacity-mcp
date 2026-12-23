@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/codecs"
@@ -10,6 +11,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/headless"
 	"github.com/asari194617/audacity-mcp/internal/plugins"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/timeline"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -20,6 +22,7 @@ type availability struct {
 }
 
 type wavCapabilities struct {
+	RangeEdits     []string     `json:"range_edits"`
 	Generate       availability `json:"generate"`
 	GeneratorTypes []string     `json:"generator_types"`
 	Inspect        availability `json:"inspect"`
@@ -31,6 +34,7 @@ type wavCapabilities struct {
 }
 
 type projectCapabilities struct {
+	Create              availability         `json:"create"`
 	History             availability         `json:"history"`
 	MaxHistorySnapshots int                  `json:"max_history_snapshots"`
 	Inspect             availability         `json:"inspect"`
@@ -80,6 +84,13 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 		worker := projectEngine.ProbeWorker(ctx)
 		projectInspect := availability{Available: worker.ProtocolVersion != "", Reason: worker.Reason, SetupHint: worker.SetupHint}
 		scope := engine.FilesystemScope()
+		projectCreate := projectInspect
+		if projectCreate.Available && !slices.Contains(worker.Features, "create_import") {
+			projectCreate = availability{Reason: "worker_unsupported", SetupHint: "Update the Audacity project worker for project creation."}
+		}
+		if projectCreate.Available && scope.Mode == "restricted" && len(scope.OutputRoots) == 0 {
+			projectCreate = availability{Reason: "output_roots_required", SetupHint: "Configure MCP output roots to create artifacts."}
+		}
 		wavInspect := availability{Available: true}
 		if scope.Mode == "restricted" && len(scope.ReadRoots) == 0 {
 			wavInspect = availability{Reason: "read_roots_required", SetupHint: "Configure MCP read roots to inspect inputs."}
@@ -124,13 +135,15 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				OutputFormats:  []string{"RIFF/WAVE IEEE float 32-bit", "RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit"},
 				Limits:         engine.Limits(),
 				Effects:        effectNames(),
+				RangeEdits:     timeline.Types(),
 			},
 			Projects: projectCapabilities{
 				History: projectHistory, MaxHistorySnapshots: projects.MaxHistorySnapshots,
+				Create:        writeAvailability(projectCreate, options.FileOutput, fileSetup),
 				Inspect:       projectInspect,
 				Process:       writeAvailability(projectProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{".aup3", ".aup4"},
-				OutputFormats: []string{".aup4", ".wav (PCM 16-bit default; configurable with a compatible worker)"},
+				OutputFormats: []string{".aup4", ".wav (PCM 16-bit default; configurable with a compatible worker)", ".txt (label text with a compatible worker)"},
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},

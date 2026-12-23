@@ -55,14 +55,18 @@ type HistoryRequest struct {
 	RecoverAutosave       bool          `json:"recover_autosave,omitempty" jsonschema:"Recover autosave contents when beginning a history."`
 	Description           string        `json:"description,omitempty" jsonschema:"Optional description of the initial snapshot or edits."`
 	Edits                 []Edit        `json:"edits,omitempty" jsonschema:"Ordered project edits for apply."`
+	LabelEdits            []LabelEdit   `json:"label_edits,omitempty" jsonschema:"Ordered label edits for apply, after audio edits."`
 	IncludeProjectDetails bool          `json:"include_project_details,omitempty" jsonschema:"Inspect the selected snapshot privately and return its project details."`
 	IncludeClipIntervals  bool          `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals when requesting project details."`
+	IncludeLabels         bool          `json:"include_labels,omitempty" jsonschema:"Include bounded label tracks when requesting project details."`
 }
 
 type HistoryProjectDetails struct {
-	SampleRate float64 `json:"sample_rate"`
-	LabelCount int     `json:"label_count"`
-	Tracks     []Track `json:"tracks"`
+	SampleRate           float64       `json:"sample_rate"`
+	LabelCount           int           `json:"label_count"`
+	LabelTracks          *[]LabelTrack `json:"label_tracks,omitempty"`
+	LabelTracksTruncated bool          `json:"label_tracks_truncated,omitempty"`
+	Tracks               []Track       `json:"tracks"`
 }
 
 type HistoryResult struct {
@@ -129,7 +133,7 @@ func (e *Engine) saveHistorySnapshot(ctx context.Context, request HistoryRequest
 		}
 		parent.Close()
 	}
-	job := Job{OutputProject: request.OutputProject, historyOutput: true, IncludeClipIntervals: request.IncludeClipIntervals}
+	job := Job{OutputProject: request.OutputProject, historyOutput: true, IncludeClipIntervals: request.IncludeClipIntervals, IncludeLabels: request.IncludeLabels}
 	if request.Action == "begin" {
 		job.Input, job.RecoverAutosave = request.Input, request.RecoverAutosave
 	} else {
@@ -142,7 +146,7 @@ func (e *Engine) saveHistorySnapshot(ctx context.Context, request HistoryRequest
 			}
 		}
 		current := state.Snapshots[state.CurrentIndex]
-		job.Input, job.historyInputSHA, job.Edits = current.Project, current.SHA256, request.Edits
+		job.Input, job.historyInputSHA, job.Edits, job.LabelEdits = current.Project, current.SHA256, request.Edits, request.LabelEdits
 	}
 	batch, err := e.Run(ctx, Batch{Workers: 1, Jobs: []Job{job}})
 	if batch.Status != jobs.Succeeded {
@@ -179,7 +183,7 @@ func (e *Engine) historySelectionResult(ctx context.Context, state HistoryState,
 	response := historySuccess(state, "")
 	if request.IncludeProjectDetails {
 		selected := state.Snapshots[state.CurrentIndex]
-		job := Job{Input: selected.Project, historyInputSHA: selected.SHA256, IncludeClipIntervals: request.IncludeClipIntervals}
+		job := Job{Input: selected.Project, historyInputSHA: selected.SHA256, IncludeClipIntervals: request.IncludeClipIntervals, IncludeLabels: request.IncludeLabels}
 		batch, err := e.Run(ctx, Batch{Workers: 1, Jobs: []Job{job}})
 		if batch.Status != jobs.Succeeded {
 			return historyBatchFailure(batch), err
@@ -190,7 +194,7 @@ func (e *Engine) historySelectionResult(ctx context.Context, state HistoryState,
 }
 
 func historyDetails(job JobResult) *HistoryProjectDetails {
-	return &HistoryProjectDetails{SampleRate: job.SampleRate, LabelCount: job.LabelCount, Tracks: job.Tracks}
+	return &HistoryProjectDetails{SampleRate: job.SampleRate, LabelCount: job.LabelCount, Tracks: job.Tracks, LabelTracks: job.LabelTracks, LabelTracksTruncated: job.LabelTracksTruncated}
 }
 
 func historyBatchFailure(batch BatchResult) HistoryResult {
@@ -205,6 +209,9 @@ func validateHistoryRequest(request HistoryRequest) error {
 	if request.IncludeClipIntervals && !request.IncludeProjectDetails {
 		return invalidHistory(errors.New("include_clip_intervals requires include_project_details"))
 	}
+	if request.IncludeLabels && !request.IncludeProjectDetails {
+		return invalidHistory(errors.New("include_labels requires include_project_details"))
+	}
 	if request.Action == "begin" || request.Action == "apply" {
 		if !validHistoryPath(request.OutputProject) || !strings.EqualFold(filepath.Ext(request.OutputProject), ".aup4") {
 			return invalidHistory(errors.New("begin and apply require a new absolute .aup4 output_project path"))
@@ -216,7 +223,7 @@ func validateHistoryRequest(request HistoryRequest) error {
 		return invalidHistory(errors.New("output_project and description are only valid for begin and apply"))
 	}
 	if request.Action == "begin" {
-		if !validHistoryPath(request.Input) || request.State != nil || request.ExpectedObservationID != "" || len(request.Edits) != 0 {
+		if !validHistoryPath(request.Input) || request.State != nil || request.ExpectedObservationID != "" || len(request.Edits) != 0 || len(request.LabelEdits) != 0 {
 			return invalidHistory(errors.New("begin requires an absolute input project and no prior state, observation or edits"))
 		}
 		return nil
@@ -226,12 +233,12 @@ func validateHistoryRequest(request HistoryRequest) error {
 	}
 	switch request.Action {
 	case "status", "undo", "redo":
-		if len(request.Edits) != 0 {
+		if len(request.Edits) != 0 || len(request.LabelEdits) != 0 {
 			return invalidHistory(errors.New("only apply accepts edits"))
 		}
 	case "apply":
-		if len(request.Edits) == 0 || len(request.Edits) > MaxEdits {
-			return invalidHistory(fmt.Errorf("apply requires 1–%d edits", MaxEdits))
+		if len(request.Edits)+len(request.LabelEdits) == 0 || len(request.Edits) > MaxEdits || len(request.LabelEdits) > MaxLabelEdits {
+			return invalidHistory(fmt.Errorf("apply requires edits, with up to %d audio edits and %d label edits", MaxEdits, MaxLabelEdits))
 		}
 	default:
 		return invalidHistory(errors.New("unknown history action; use begin, status, apply, undo or redo"))

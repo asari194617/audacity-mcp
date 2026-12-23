@@ -49,6 +49,7 @@ func describeGenerator(job *jsonschema.Schema) {
 				"start_seconds": {Type: "null"},
 				"end_seconds":   {Type: "null"},
 				"effects":       {MaxItems: jsonschema.Ptr(0)},
+				"range_edits":   {MaxItems: jsonschema.Ptr(0)},
 				"preview":       {Type: "null"},
 				"normalization": {Type: "null"},
 			},

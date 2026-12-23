@@ -39,6 +39,16 @@ def check_history(cli, environment, legacy, folder):
     assert redone["project_details"]["tracks"][0]["name"] == "History edit", redone
     assert redone["state"]["observation_id"] != second["state"]["observation_id"], redone
 
+    labels_project = folder / "history-labels.aup4"
+    labeled = history(transition(redone, "apply", output_project=str(labels_project), include_labels=True,
+                                 label_edits=[{"operation": "create_track", "name": "Markers"},
+                                              {"operation": "add_label", "track": 0, "start_seconds": 0, "end_seconds": 0, "text": "Intro"}]))
+    assert labeled["project_details"]["label_tracks"][0]["labels"][0]["text"] == "Intro", labeled
+    labels_undone = history(transition(labeled, "undo", include_labels=True))
+    assert labels_undone["project_details"]["label_tracks"] == [], labels_undone
+    labels_redone = history(transition(labels_undone, "redo", include_labels=True))
+    assert labels_redone["project_details"]["label_count"] == 1, labels_redone
+
     with mcp_client(cli, environment, "--enable-file-output", "--read-root", str(folder),
                     "--output-root", str(folder), name="project-history", timeout=90) as client:
         result = client.call("audacity_project_history", transition(undone, "apply",

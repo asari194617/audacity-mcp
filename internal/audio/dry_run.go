@@ -32,8 +32,11 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 	}
 	if err != nil {
 		validation.Skip("trim", "prerequisite_failed")
+		if len(job.RangeEdits) > 0 {
+			validation.Skip("range_edits", "prerequisite_failed")
+		}
 		validation.Skip("effects", "prerequisite_failed")
-		skipWAVOutput(&validation, job.Preview)
+		skipWAVOutput(&validation, job.Preview, job.Export)
 	} else {
 		closeInput()
 		result.SampleRate, result.Channels = w.rate, w.channels
@@ -43,11 +46,30 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 		start, end, trimErr := frameRange(w, job)
 		if trimErr != nil {
 			validation.Record("trim", jobs.WithCode(jobs.InvalidJob, trimErr))
-			skipWAVOutput(&validation, job.Preview)
+			if len(job.RangeEdits) > 0 {
+				validation.Skip("range_edits", "prerequisite_failed")
+			}
+			skipWAVOutput(&validation, job.Preview, job.Export)
 		} else {
 			effectFrames = end - start
 			validation.Record("trim", nil)
-			result.Frames = validateExportWAVOutput(&validation, w, effectFrames, job.Preview, job.Export, job.Output, &result)
+			var rangeErr error
+			if len(job.RangeEdits) > 0 {
+				var editedFrames int64
+				_, editedFrames, rangeErr = buildTimeline(w, start, end, job.RangeEdits)
+				if rangeErr != nil {
+					rangeErr = jobs.WithCode(jobs.InvalidJob, rangeErr)
+				}
+				validation.Record("range_edits", rangeErr)
+				if rangeErr == nil {
+					effectFrames = editedFrames
+				}
+			}
+			if rangeErr != nil {
+				skipWAVOutput(&validation, job.Preview, job.Export)
+			} else {
+				result.Frames = validateExportWAVOutput(&validation, w, effectFrames, job.Preview, job.Export, job.Output, &result)
+			}
 		}
 		if len(job.Effects) > MaxEffects {
 			validation.Skip("effects", "prerequisite_failed")
@@ -66,9 +88,12 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 	return result, validation.Err
 }
 
-func skipWAVOutput(validation *jobs.Validation, preview *Preview) {
+func skipWAVOutput(validation *jobs.Validation, preview *Preview, settings *ExportSettings) {
 	if preview != nil {
 		validation.Skip("preview", "prerequisite_failed")
+	}
+	if settings != nil {
+		validation.Skip("export", "prerequisite_failed")
 	}
 	validation.Skip("wav_size", "prerequisite_failed")
 }
@@ -82,6 +107,9 @@ func validateExportWAVOutput(validation *jobs.Validation, w wave, trimmedFrames 
 	start, end, err := previewRange(w.rate, trimmedFrames, preview)
 	if err != nil {
 		validation.Record("preview", jobs.WithCode(jobs.InvalidJob, err))
+		if settings != nil {
+			validation.Skip("export", "prerequisite_failed")
+		}
 		validation.Skip("wav_size", "prerequisite_failed")
 		return 0
 	}

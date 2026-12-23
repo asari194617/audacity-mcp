@@ -20,12 +20,12 @@ func validateTrackEdit(edit Edit) error {
 		}
 	}
 	properties := edit.Name != nil || edit.GainDB != nil || edit.Pan != nil ||
-		edit.Mute != nil || edit.SplitAtSeconds != nil || edit.Solo != nil
+		edit.Mute != nil || edit.SplitAtSeconds != nil || edit.Solo != nil || edit.ClipEdit != nil || edit.ClipPitch != nil || edit.EnvelopeEdit != nil
 	if edit.CreateChannels != nil {
 		if *edit.CreateChannels < 1 || *edit.CreateChannels > 2 {
 			return errors.New("create_channels must be 1 or 2")
 		}
-		if edit.Track != nil || indexed != 0 || edit.SplitAtSeconds != nil {
+		if edit.Track != nil || indexed != 0 || edit.SplitAtSeconds != nil || edit.ClipEdit != nil || edit.ClipPitch != nil || edit.EnvelopeEdit != nil {
 			return errors.New("create_channels requires no track index and only optional track properties")
 		}
 		return nil

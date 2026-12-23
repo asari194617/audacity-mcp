@@ -83,6 +83,17 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err != nil {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
+	var source io.ReaderAt = in
+	if len(job.RangeEdits) != 0 {
+		pieces, frames, planErr := buildTimeline(w, start, end, job.RangeEdits)
+		if planErr != nil {
+			return JobResult{}, jobs.WithCode(jobs.InvalidJob, planErr)
+		}
+		source = newTimelineReader(in, pieces)
+		w.dataOffset = 0
+		w.dataSize = frames * int64(w.frameBytes())
+		start, end = 0, frames
+	}
 	frames := end - start
 	previewStart, previewEnd, err := previewRange(w.rate, frames, job.Preview)
 	if err != nil {
@@ -96,7 +107,7 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		}
 		export = &plan
 	}
-	clip := wavClip{source: in, format: w, start: start, frames: frames, effects: job.Effects}
+	clip := wavClip{source: source, format: w, start: start, frames: frames, effects: job.Effects}
 	var normalization *NormalizationResult
 	build := func(out io.Writer) error {
 		var err error

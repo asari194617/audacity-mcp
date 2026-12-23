@@ -14,14 +14,20 @@ import subprocess
 import tempfile
 import wave
 
+from clip_edit_checks import check_clip_edits
+from clip_pitch_checks import check_clip_pitch
+from envelope_checks import check_envelopes
 from e2e_support import cli_call
 from export_checks import check_configurable_export
+from label_checks import check_labels
 from history_checks import check_history
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
 from project_creation_checks import check_project_creation
 from stem_checks import check_stems
+from range_edit_checks import check_range_edits
+from realtime_effect_checks import check_realtime_effect_edits
 from track_edit_checks import check_track_edits
 
 
@@ -644,7 +650,13 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_realtime_effect_edits(cli, environment, legacy, originals[0]["exported_wav"], folder, manifest, mcp_call, peak)
         check_clip_intervals(cli, environment, legacy, folder)
+        check_labels(cli, environment, legacy, folder, manifest, mcp_call)
+        check_range_edits(cli, environment, legacy, folder, manifest, mcp_call)
+        check_clip_edits(cli, environment, legacy, folder, manifest, mcp_call)
+        check_clip_pitch(cli, environment, legacy, folder)
+        check_envelopes(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         check_dry_run(cli, environment, legacy, folder)
         check_project_creation(cli, environment, folder, manifest, mcp_call)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)

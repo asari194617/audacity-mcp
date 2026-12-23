@@ -40,10 +40,13 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
-		if len(request.Imports) > 0 && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 {
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && (len(request.Imports) > 0 || len(request.LabelEdits) > 0 || request.ExportLabelTrack != nil) {
 			if response, readErr := readWorkerResponse(responsePath, responseBytes); readErr == nil {
 				if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
 					return JobResult{ImportIndex: index}, importErr
+				}
+				if index, labelErr := decodeLabelError(response, request); labelErr != nil {
+					return JobResult{LabelEditIndex: index}, labelErr
 				}
 			}
 		}
@@ -66,12 +69,46 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if (request.CreateSampleRate != nil || len(request.Imports) > 0) && !decoded.SupportsProjectImports {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("upgrade the Audacity project worker for project creation and audio import"))
 	}
+	if !decoded.SupportsRangeEdits {
+		for _, edit := range request.Edits {
+			if edit.RangeEdit != nil {
+				return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support range edits; update the worker"))
+			}
+		}
+		for _, edit := range request.PreflightEdits {
+			if edit.RangeEdit != nil {
+				decoded.SupportsPreflightEdits = false
+			}
+		}
+	}
+	if request.requiresEnvelopeSupport() && !decoded.SupportsEnvelopeEdits {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("update the Audacity project worker for envelope inspection or editing"))
+	}
+	if !decoded.SupportsClipPitchSpeed && (containsClipPitchEdit(request.Edits) || containsClipPitchEdit(request.PreflightEdits)) {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("worker does not support clip pitch and speed edits; install the current worker"))
+	}
+	if !decoded.SupportsClipEdits && request.requiresClipEdits() {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the configured project worker does not support clip editing or detailed clip inspection"))
+	}
 	if !decoded.SupportsTrackEdits {
 		if requiresTrackEdits(request.Edits) {
 			return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the Audacity project worker does not support track editing; update the worker"))
 		}
 		if requiresTrackEdits(request.PreflightEdits) {
 			decoded.SupportsPreflightEdits = false
+		}
+	}
+	if requiresRealtimeEffects(request) && !decoded.SupportsRealtimeEffects {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support realtime effects; update the worker"))
+	}
+	if request.IncludeRealtimeEffects && decoded.MasterRealtimeEffects == nil {
+		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted the master realtime effect chain"))
+	}
+	if request.IncludeRealtimeEffects {
+		for _, track := range decoded.Tracks {
+			if track.RealtimeEffects == nil {
+				return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted a track realtime effect chain"))
+			}
 		}
 	}
 	return decoded.jobResult(), nil

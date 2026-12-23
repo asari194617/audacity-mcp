@@ -158,6 +158,7 @@ for installation, examples, defaults and format limitations.
 
 Check the format, [measure levels](docs/audio-analysis.md)
 and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
+Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
 audacity-desktop-mcp probe source.wav

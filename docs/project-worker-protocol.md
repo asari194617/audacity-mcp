@@ -16,8 +16,8 @@ The coordinator uses private staging paths and runs the worker with a private
 working directory.
 
 A compatible worker also accepts the optional `--features` invocation. It
-prints whitespace-separated capability tokens (including `track_edits` and `create_import`)
-and exits successfully. The coordinator reports recognized tokens in
+prints whitespace-separated capability tokens (including `track_edits`,
+`create_import`, and `realtime_effects`) and exits successfully. The coordinator reports recognized tokens in
 `audacity_capabilities`. A worker that does not implement this invocation
 remains usable for its existing v1 features.
 
@@ -28,6 +28,22 @@ fields from older workers. A required new behavior needs an explicit capability
 or a new version. The compatibility test uses
 [`contract-v1.json`](../testdata/project-worker/contract-v1.json) from both the Go
 tests and the real worker smoke test.
+
+## Envelope extension
+
+The optional `include_envelopes` request flag implies `include_clip_intervals` and `include_clip_details`.
+It adds up to 512 native envelope control points in clip order along with
+the sequence duration, default gain, interpolation and truncation fields.
+The optional edit field `envelope_edit` uses the clip index, operation,
+sequence-local time and operation-specific parameters described in the
+[envelope manifest](project-envelopes.md).
+
+A responding worker advertises `supports_envelope_edits: true` and the
+`envelope_edits` feature token. The coordinator requires the acknowledgement
+when the request includes envelope inspection or edits, including preflight
+edits. An old v1 worker can ignore the fields, so a missing acknowledgement
+prevents publication. A rejected envelope operation on a loaded snapshot
+returns `invalid_envelope_point` with an edit index.
 
 ## Stem export extension
 
@@ -48,6 +64,19 @@ Neither operation accepts saves or edits.
 
 An older v1 worker can ignore these requests. Missing acknowledgement
 prevents a mixed render from appearing at a stem destination.
+
+## Clip edit extension
+
+The optional `include_clip_details` request field enables detailed clip
+intervals, including ordinal `index`, runtime `clip_id`, underlying sequence
+bounds and an optional native `group_id`. The `clip_edit` edit object supports
+structured movement, trim, duplicate, join, delete and grouping, with the
+[field and operation rules](clip-edits.md) used by the public manifest. These
+operations apply to regular or preflight edit requests. A compatible response
+contains `supports_clip_edits: true`, required by the coordinator before
+accepting detailed inspection or publishing any edited artifacts. The worker
+can return `clip_not_found`, `invalid_clip_edit` or `clip_overlap` with an
+edit index; these errors are recognized only for a matching clip edit.
 
 ## Request
 
@@ -85,6 +114,14 @@ value. Deletion, duplication and reordering are separate operations.
 | `duplicate` | True, duplicates an indexed audio track immediately after the original. |
 | `move_to` | Nonnegative integer, the final position among audio tracks. |
 | `split_at_seconds` | Finite nonnegative number. The position must be inside a clip on the selected track. |
+| `range_edit` | An ordered [time-range operation](range-editing.md#saved-projects), supplied separately from other operations. |
+| `clip_pitch` | Object with nonnegative integer `index` and optional finite `pitch_semitones`, `tempo_ratio` or `speed_ratio`. See [clip pitch, tempo and speed](clip-pitch.md) for accepted values. |
+
+A worker supporting `clip_pitch` advertises `clip_pitch_speed` in its features
+and returns `supports_clip_pitch_speed: true`. The coordinator requires this
+acknowledgement for a regular or preflight pitch edit. A failed clip pitch
+operation returns `invalid_clip_pitch` with its `edit_index`. The optional clip
+interval descriptions report nondefault `pitch_semitones` and `stretch_ratio`.
 
 The worker validates the request before opening a snapshot. Track existence and
 whether a split is inside a clip are checked against the opened project.
@@ -111,6 +148,7 @@ response file supplies the authoritative result.
 | `supports_project_imports` | Optional boolean | True when the worker understands project creation and ordered imports. For these requests the coordinator requires this acknowledgment before publication. |
 | `export_source` | Optional object | Mix dimensions after edits and before realtime tails. Contains `sample_rate`, `channels`, `frames` and `encoding: "float32"`. Its presence acknowledges support for float32 intermediate renders. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
+| `supports_range_edits` | Optional boolean | True when the worker understands `range_edit`. The coordinator requires this acknowledgement before publication and skips range preflight findings without it. |
 | `supports_track_edits` | Optional boolean | True when the worker understands track lifecycle and solo edits. The coordinator requires this acknowledgement for extended edits before publication. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
@@ -180,3 +218,35 @@ The coordinator uses `worker_failed` for absent, oversized, malformed or
 unrecognized failure responses, and ignores any file left by a crash.
 Cancellation and timeouts retain their own outcomes. Stderr is only used
 for [local diagnostics](headless-projects.md#local-worker-diagnostics).
+
+## Realtime effect extension
+
+A request may set `include_realtime_effects: true` to inspect the track and
+master chains. An ordered edit may supply a `realtime_effect` object (see
+[realtime effects](realtime-effects.md)) as its sole operation. Master edits
+use `track: -1` in the internal worker protocol. A compatible worker returns
+`supports_realtime_effects: true`. The coordinator requires this acknowledgement
+for inspection and edits before publishing any outputs. When requested, the
+response also contains `master_realtime_effects` and per-track
+`realtime_effects`, with a chain-active flag, ordered effect IDs, settings,
+availability and enable flags. The worker caps the total returned effects
+at 128 and marks truncated chains. It returns `invalid_realtime_effect_edit`
+or `unsupported_realtime_effect` with the rejected edit index on failure.
+
+The worker returns `invalid_range_edit` with the edit index for invalid timeline bounds or incompatible or grouped audio tracks. The coordinator accepts this reason only for a requested `range_edit`.
+
+## Label extension
+
+A worker with the `labels` feature acknowledges support with
+`supports_labels: true`. The coordinator requires this acknowledgement before
+reporting label operations or publishing requested artifacts. The optional v1
+fields `include_labels`, `label_edits`, `staged_labels`, `export_label_track`,
+and `label_dry_run` extend ordinary project requests. Label edits run after
+audio edits; import operations carry parsed `records` instead of source file
+paths. The label section of the response is bounded independently of the
+existing project response limits and omitted unless requested. In a dry-run
+request `export_label_track` validates the selected track and its serializable
+label data without a `staged_labels` path. Missing references report
+`label_track_not_found` or `label_not_found` with `label_edit_index` for the
+failed edit; the coordinator validates the index before exposing it. See
+[Project labels](labels.md) for the public operation fields and format.

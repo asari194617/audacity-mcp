@@ -153,6 +153,7 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"output_project":"new.aup4","imports":[{"input":"tone.wav","start_seconds":0.5}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"input":"old.aup3","output_project":"new.aup4"}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"output_labels":"new.txt","label_edits":[{"operation":"create_track","name":"Markers"}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","imports":[{"input":"tone.wav"}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_project":"y.AUP4","edits":[{"track":0,"mute":false,"pan":null,"gain_db":36}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":null,"mute":true}]}]}`, false},

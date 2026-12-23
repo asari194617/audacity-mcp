@@ -116,8 +116,9 @@ all inputs to the inspection tool.
 ### Create a new project and import audio
 
 An updated worker advertises `create_import` in `audacity_capabilities` under
-`projects.worker.features`. Use this feature with the `projects` command or
-`audacity_process_projects` (file output must be enabled for MCP).
+`projects.worker.features`. The `projects.create` capability reports whether
+creation and file output are available. Use this feature with the `projects`
+command or `audacity_process_projects` (file output must be enabled for MCP).
 
 ```json
 {
@@ -142,8 +143,9 @@ Set `create_sample_rate` to an integer from 1000 to 768000 Hz to create a
 project. Omit `input` and `recover_autosave`. A new `.aup4` can contain no
 tracks. An empty project has `no_audio` export eligibility until audio is added.
 Alternatively, specify `input` instead of `create_sample_rate` to import clips
-into a saved project's snapshot. Creation and import jobs require a project, WAV or compressed audio output,
-even during dry runs.
+into a saved project's snapshot. Creation jobs require a new project, audio
+or label text output. Audio imports require a project or audio output, even
+during dry runs.
 
 Up to 128 `imports` run in array order before all `edits`. An import without
 `track` appends a mono or stereo track at the source sample rate. To insert a
@@ -237,6 +239,9 @@ coordinator requires acknowledgement of these edits before publishing any
 output; a worker without support returns `worker_unavailable` or marks
 the edits skipped during a dry run.
 
+Use `include_envelopes` and `envelope_edit` to [inspect and edit clip gain
+automation](project-envelopes.md) on a saved project.
+
 For a missing audio track, invalid destination index or invalid split point,
 the job reports `track_not_found`, `invalid_track_position` or
 `invalid_split_point` and a zero-based `edit_index`.
@@ -281,6 +286,12 @@ and its equal share of 4 MiB across the batch. An oversized description
 appears as a job error, and that job publishes no outputs. Retrying in a
 smaller batch can give the project a larger share, up to 256 KiB. A description
 that exceeds the single-job limit requires a less complex project.
+
+## Clip editing
+
+Use [headless clip editing](clip-edits.md) to inspect detailed clip intervals
+and move, trim, duplicate, join, delete, group, or ungroup clips in saved projects.
+See [clip pitch, tempo and speed](clip-pitch.md) for playback-rate and pitch edits.
 
 ## File handling and scope
 
@@ -356,3 +367,13 @@ paths, project contents or terminal control sequences. Keep them local and
 delete them when finished troubleshooting.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)
+
+## Realtime effect chain editing
+
+See [Headless realtime effect chains](realtime-effects.md) for inspecting and
+editing native track and master effect settings, ordering and bypass state.
+
+## Label tracks
+
+See [Project labels](labels.md) for label-track inspection, point and range
+label editing, and Audacity-compatible label text import and export.

@@ -3,15 +3,46 @@
 
 #include <QString>
 
+#include "labels.h"
+
+#include "realtime-effects.h"
+
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "clip_edits.h"
+
 namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
 inline constexpr int protocolVersion = 1;
+
+struct EnvelopeEdit {
+    int clipIndex;
+    QString operation;
+    double timeSeconds;
+    std::optional<double> gainLinear;
+    std::optional<double> toTimeSeconds;
+};
+
+struct ClipPitchEdit {
+    int index;
+    std::optional<double> pitchSemitones;
+    std::optional<double> tempoRatio;
+    std::optional<double> speedRatio;
+};
+
+struct RangeEdit {
+    QString type;
+    std::optional<double> start;
+    std::optional<double> end;
+    std::optional<double> at;
+    std::optional<double> duration;
+    std::vector<int> additionalTracks;
+    std::optional<int> sourceTrack;
+};
 
 struct Edit {
     int track;
@@ -25,6 +56,11 @@ struct Edit {
     bool deleteTrack = false;
     bool duplicateTrack = false;
     std::optional<int> moveTo;
+    std::optional<RealtimeEffectEdit> realtimeEffect;
+    std::optional<ClipEdit> clipEdit;
+    std::optional<ClipPitchEdit> clipPitch;
+    std::optional<EnvelopeEdit> envelopeEdit;
+    std::optional<RangeEdit> rangeEdit;
 };
 
 struct EditError final : std::runtime_error {
@@ -64,11 +100,40 @@ struct Request {
     std::optional<int> createSampleRate;
     std::vector<AudioImport> imports;
     bool floatWave = false;
+    bool includeRealtimeEffects = false;
+    bool includeClipDetails = false;
+    bool includeEnvelopes = false;
+    bool includeLabels = false;
+    bool labelDryRun = false;
+    std::vector<LabelEdit> labelEdits{};
+    QString stagedLabels{};
+    std::optional<int> exportLabelTrack = std::nullopt;
+};
+
+struct EnvelopePoint {
+    double timeSeconds;
+    double gainLinear;
+};
+
+struct EnvelopeDescription {
+    std::vector<EnvelopePoint> points;
+    bool truncated;
+    double durationSeconds;
+    double defaultGain;
+    bool exponential;
 };
 
 struct ClipInterval {
     double startSeconds;
     double endSeconds;
+    std::optional<int> index;
+    QString clipId;
+    std::optional<double> sequenceStartSeconds;
+    std::optional<double> sequenceEndSeconds;
+    QString groupId;
+    double pitchSemitones = 0;
+    double stretchRatio = 1;
+    std::optional<EnvelopeDescription> envelope;
 };
 
 struct Track {
@@ -84,6 +149,7 @@ struct Track {
     std::optional<std::vector<ClipInterval>> clipIntervals;
     bool clipIntervalsTruncated = false;
     bool solo = false;
+    std::optional<QJsonObject> realtimeEffects;
 };
 
 struct OutputBlocker {
@@ -109,6 +175,9 @@ struct Response {
     Eligibility eligibility;
     std::optional<StemFormat> stem;
     std::optional<StemFormat> exportSource;
+    std::optional<QJsonObject> masterRealtimeEffects;
+    std::optional<std::vector<LabelTrackDescription>> labelTracks = std::nullopt;
+    bool labelTracksTruncated = false;
 };
 
 Request readRequest(const QString& path);
