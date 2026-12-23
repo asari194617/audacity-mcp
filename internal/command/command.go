@@ -27,6 +27,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
+  transport                           Control headless playback over JSON lines
   project-licenses                    Print embedded project runtime notices
   status [--request-access]            Report desktop status and Accessibility access
   menu [TITLE ...]                     Inspect desktop menus
@@ -113,6 +114,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value = audio.Effects()
 	case "detect-silence":
 		return app.detectSilence(ctx, args[1:], out, diagnostics)
+	case "transport":
+		return app.runTransport(ctx, args[1:], in, out, diagnostics)
 	case "project-licenses":
 		if len(args) != 1 {
 			return inputError(diagnostics, "project-licenses takes no arguments")

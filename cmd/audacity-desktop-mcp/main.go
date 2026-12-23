@@ -14,6 +14,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/headless"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/asari194617/audacity-mcp/internal/server"
+	"github.com/asari194617/audacity-mcp/internal/transport"
 )
 
 func main() {
@@ -29,7 +30,7 @@ func run() int {
 	timeout := headless.DefaultJobTimeout
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "analyze", "batch", "detect-silence", "projects", "stems", "serve":
+		case "analyze", "batch", "detect-silence", "projects", "stems", "transport", "serve":
 			var err error
 			timeout, err = headless.ParseJobTimeout(os.Getenv(headless.JobTimeoutEnv))
 			if err != nil {
@@ -51,6 +52,8 @@ func run() int {
 			scopedProjectOptions := projectOptions
 			scopedProjectOptions.Scope = policy
 			scopedProjects := projects.NewEngineWithOptions("", scopedProjectOptions)
+			options.Transport = transport.New(scopedAudio, scopedProjects)
+			defer options.Transport.Close()
 			return server.RunStdio(ctx, server.NewWithOptions(controller, scopedAudio, scopedProjects, options))
 		},
 	}
