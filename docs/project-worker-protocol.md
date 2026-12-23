@@ -23,6 +23,22 @@ or a new version. The compatibility test uses
 [`contract-v1.json`](../testdata/project-worker/contract-v1.json) from both the Go
 tests and the real worker smoke test.
 
+## Envelope extension
+
+The optional `include_envelopes` request flag implies `include_clip_intervals`.
+It adds up to 512 native envelope control points in clip order along with
+the sequence duration, default gain, interpolation and truncation fields.
+The optional edit field `envelope_edit` uses the clip index, operation,
+sequence-local time and operation-specific parameters described in the
+[envelope manifest](project-envelopes.md).
+
+A responding worker advertises `supports_envelope_edits: true` and the
+`envelope_edits` feature token. The coordinator requires the acknowledgement
+when the request includes envelope inspection or edits, including preflight
+edits. An old v1 worker can ignore the fields, so a missing acknowledgement
+prevents publication. A rejected envelope operation on a loaded snapshot
+returns `invalid_envelope_point` with an edit index.
+
 ## Stem export extension
 
 The [stem coordinator](stems.md) uses two optional v1 request fields.

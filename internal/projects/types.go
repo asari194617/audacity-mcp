@@ -21,12 +21,13 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          *int          `json:"track"`
+	Name           *string       `json:"name,omitempty"`
+	GainDB         *float64      `json:"gain_db,omitempty"`
+	Pan            *float64      `json:"pan,omitempty"`
+	Mute           *bool         `json:"mute,omitempty"`
+	SplitAtSeconds *float64      `json:"split_at_seconds,omitempty"`
+	EnvelopeEdit   *EnvelopeEdit `json:"envelope_edit,omitempty" jsonschema:"Edit an envelope control point on a clip. Times are relative to the full clip sequence."`
 }
 
 type Job struct {
@@ -37,6 +38,7 @@ type Job struct {
 	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
 	Edits                []Edit `json:"edits,omitempty"`
 	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	IncludeEnvelopes     bool   `json:"include_envelopes,omitempty" jsonschema:"Include clip intervals and up to 512 envelope control points per project."`
 }
 
 type Batch struct {
@@ -60,8 +62,13 @@ type Track struct {
 }
 
 type ClipInterval struct {
-	StartSeconds float64 `json:"start_seconds"`
-	EndSeconds   float64 `json:"end_seconds"`
+	StartSeconds            float64          `json:"start_seconds"`
+	EndSeconds              float64          `json:"end_seconds"`
+	EnvelopePoints          *[]EnvelopePoint `json:"envelope_points,omitempty"`
+	EnvelopePointsTruncated bool             `json:"envelope_points_truncated,omitempty"`
+	EnvelopeDurationSeconds *float64         `json:"envelope_duration_seconds,omitempty"`
+	EnvelopeDefaultGain     *float64         `json:"envelope_default_gain,omitempty"`
+	EnvelopeInterpolation   string           `json:"envelope_interpolation,omitempty"`
 }
 
 type OutputEligibility struct {

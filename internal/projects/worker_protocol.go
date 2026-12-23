@@ -22,16 +22,18 @@ type workerRequest struct {
 	Edits                []workerEdit `json:"edits"`
 	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
 	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
+	IncludeEnvelopes     bool         `json:"include_envelopes,omitempty"`
 	ReportExport         bool         `json:"report_export_progress,omitempty"`
 }
 
 type workerEdit struct {
-	Track          int      `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          int           `json:"track"`
+	Name           *string       `json:"name,omitempty"`
+	GainDB         *float64      `json:"gain_db,omitempty"`
+	Pan            *float64      `json:"pan,omitempty"`
+	Mute           *bool         `json:"mute,omitempty"`
+	SplitAtSeconds *float64      `json:"split_at_seconds,omitempty"`
+	EnvelopeEdit   *EnvelopeEdit `json:"envelope_edit,omitempty"`
 }
 
 // makeWorkerRequest takes a Job that has passed validateJob.
@@ -42,7 +44,8 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 		StagedWAV:            wav,
 		SaveProject:          job.OutputProject != "",
 		RecoverAutosave:      job.RecoverAutosave,
-		IncludeClipIntervals: job.IncludeClipIntervals,
+		IncludeClipIntervals: job.IncludeClipIntervals || job.IncludeEnvelopes,
+		IncludeEnvelopes:     job.IncludeEnvelopes,
 	}
 	if job.Edits != nil {
 		request.Edits = make([]workerEdit, len(job.Edits))
@@ -54,6 +57,7 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 				Pan:            edit.Pan,
 				Mute:           edit.Mute,
 				SplitAtSeconds: edit.SplitAtSeconds,
+				EnvelopeEdit:   edit.EnvelopeEdit,
 			}
 		}
 	}
@@ -68,6 +72,7 @@ type workerStem struct {
 
 type workerResponse struct {
 	Stem                   *workerStem   `json:"stem,omitempty"`
+	SupportsEnvelopeEdits  bool          `json:"supports_envelope_edits,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`
 	Tracks                 []workerTrack `json:"tracks"`
@@ -119,6 +124,10 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 	switch response.Error.Reason {
 	case jobs.TrackNotFound:
 		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.InvalidEnvelopePoint:
+		if edits[*index].EnvelopeEdit != nil {
+			return index, jobs.WithCode(jobs.InvalidEnvelopePoint, errors.New("choose an existing clip and valid envelope point times; moves must target an unoccupied time"))
+		}
 	case jobs.InvalidSplitPoint:
 		if edits[*index].SplitAtSeconds != nil {
 			return index, jobs.WithCode(jobs.InvalidSplitPoint, errors.New("choose a split point strictly inside a clip on the selected audio track"))

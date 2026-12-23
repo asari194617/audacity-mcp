@@ -120,6 +120,9 @@ the earliest clips in each track, in track order, up to 256 intervals per
 project. The full count is always available as `clip_count`. A track with
 omitted clips has `clip_intervals_truncated: true`, even with an empty array.
 
+Use `include_envelopes` and `envelope_edit` to [inspect and edit clip gain
+automation](project-envelopes.md) on a saved project.
+
 For a missing audio track or an invalid split point, the job reports
 `track_not_found` or `invalid_split_point` and a zero-based `edit_index`.
 See [how to correct a project edit](batch-outcomes.md#correct-a-project-edit)

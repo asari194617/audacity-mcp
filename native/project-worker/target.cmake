@@ -1,6 +1,7 @@
 set(builtin_effects "${CMAKE_SOURCE_DIR}/src/effects/builtin_collection")
 add_executable(audacity-project-worker
     "${AUDACITY_PROJECT_WORKER_DIR}/main.cpp"
+    "${AUDACITY_PROJECT_WORKER_DIR}/envelope.cpp"
     "${AUDACITY_PROJECT_WORKER_DIR}/operations.cpp"
     "${AUDACITY_PROJECT_WORKER_DIR}/protocol.cpp"
     "${AUDACITY_PROJECT_WORKER_DIR}/runtime.cpp"
@@ -22,7 +23,7 @@ target_include_directories(audacity-project-worker PRIVATE
     "${builtin_effects}"
 )
 target_link_libraries(audacity-project-worker PRIVATE
-    au3wrap au3-builtin-effects au3-project-rate au3-project-file-io
+    au3wrap au3-builtin-effects au3-project-rate au3-project-file-io au3-mixer
     muse::global Qt::Core sqlite SndFile::sndfile
 )
 set_target_properties(audacity-project-worker PROPERTIES

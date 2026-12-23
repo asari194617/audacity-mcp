@@ -58,6 +58,30 @@ std::optional<double> numericEditField(const QJsonObject& object, const char* ke
     return value;
 }
 
+std::optional<EnvelopeEdit> parseEnvelopeEdit(const QJsonObject& edit)
+{
+    if (!edit.contains("envelope_edit")) {
+        return std::nullopt;
+    }
+    const auto field = edit.value("envelope_edit");
+    if (!field.isObject()) {
+        throw std::runtime_error("envelope_edit must be an object");
+    }
+    const auto object = field.toObject();
+    const auto clipIndex = object.value("clip_index").toInt(-1);
+    const auto operation = object.value("operation").toString();
+    const auto time = numericEditField(object, "time_seconds", 0, std::numeric_limits<double>::max());
+    const auto gain = numericEditField(object, "gain_linear", 1e-7, 4.0);
+    const auto destination = numericEditField(object, "to_time_seconds", 0, std::numeric_limits<double>::max());
+    if (clipIndex < 0 || !time
+        || !((operation == "set" && gain && !destination)
+            || (operation == "remove" && !gain && !destination)
+            || (operation == "move" && !gain && destination))) {
+        throw std::runtime_error("invalid envelope_edit operation or parameters");
+    }
+    return EnvelopeEdit{clipIndex, operation, *time, gain, destination};
+}
+
 Edit parseEdit(const QJsonValue& field)
 {
     if (!field.isObject()) {
@@ -79,10 +103,11 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
-    if (!name && !gain && !pan && !mute && !split) {
+    const auto envelope = parseEnvelopeEdit(object);
+    if (!name && !gain && !pan && !mute && !split && !envelope) {
         throw std::runtime_error("each edit requires at least one operation");
     }
-    return {track, name, gain, pan, mute, split};
+    return {track, name, gain, pan, mute, split, envelope};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -99,6 +124,8 @@ Request parseRequest(const QJsonObject& object)
         pathField(object, "stem_snapshot", false),
         std::nullopt,
     };
+    request.includeEnvelopes = booleanField(object, "include_envelopes").value_or(false);
+    request.includeClipIntervals = request.includeClipIntervals || request.includeEnvelopes;
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -202,8 +229,26 @@ void writeResponse(const QString& path, const Response& response)
         };
         if (track.clipIntervals) {
             QJsonArray intervals;
-            for (const auto& [start, end] : *track.clipIntervals) {
-                intervals.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+            for (const auto& clip : *track.clipIntervals) {
+                QJsonObject interval{{"start_seconds", clip.startSeconds}, {"end_seconds", clip.endSeconds}};
+                if (clip.envelope) {
+                    const auto& envelope = *clip.envelope;
+                    QJsonArray points;
+                    for (const auto& point : envelope.points) {
+                        points.append(QJsonObject{
+                            {"time_seconds", point.timeSeconds},
+                            {"gain_linear", point.gainLinear},
+                        });
+                    }
+                    interval.insert("envelope_points", points);
+                    interval.insert("envelope_duration_seconds", envelope.durationSeconds);
+                    interval.insert("envelope_default_gain", envelope.defaultGain);
+                    interval.insert("envelope_interpolation", envelope.exponential ? "exponential" : "linear");
+                    if (envelope.truncated) {
+                        interval.insert("envelope_points_truncated", true);
+                    }
+                }
+                intervals.append(interval);
             }
             description.insert("clip_intervals", intervals);
             if (track.clipIntervalsTruncated) {
@@ -215,6 +260,7 @@ void writeResponse(const QString& path, const Response& response)
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_envelope_edits", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {

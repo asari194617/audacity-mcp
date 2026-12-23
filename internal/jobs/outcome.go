@@ -20,21 +20,22 @@ const (
 type Code string
 
 const (
-	InvalidBatch       Code = "invalid_batch"
-	ManifestUnreadable Code = "manifest_unreadable"
-	InvalidJob         Code = "invalid_job"
-	InputNotFound      Code = "input_not_found"
-	InputUnreadable    Code = "input_unreadable"
-	InvalidWAV         Code = "invalid_wav"
-	OutputExists       Code = "output_exists"
-	PublicationFailed  Code = "publication_failed"
-	ProcessingFailed   Code = "processing_failed"
-	WorkerUnavailable  Code = "worker_unavailable"
-	WorkerFailed       Code = "worker_failed"
-	TrackNotFound      Code = "track_not_found"
-	InvalidSplitPoint  Code = "invalid_split_point"
-	RequestCanceled    Code = "canceled"
-	DeadlineExceeded   Code = "deadline_exceeded"
+	InvalidBatch         Code = "invalid_batch"
+	ManifestUnreadable   Code = "manifest_unreadable"
+	InvalidJob           Code = "invalid_job"
+	InputNotFound        Code = "input_not_found"
+	InputUnreadable      Code = "input_unreadable"
+	InvalidWAV           Code = "invalid_wav"
+	OutputExists         Code = "output_exists"
+	PublicationFailed    Code = "publication_failed"
+	ProcessingFailed     Code = "processing_failed"
+	WorkerUnavailable    Code = "worker_unavailable"
+	WorkerFailed         Code = "worker_failed"
+	TrackNotFound        Code = "track_not_found"
+	InvalidSplitPoint    Code = "invalid_split_point"
+	InvalidEnvelopePoint Code = "invalid_envelope_point"
+	RequestCanceled      Code = "canceled"
+	DeadlineExceeded     Code = "deadline_exceeded"
 )
 
 type Outcome struct {

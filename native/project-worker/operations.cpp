@@ -27,6 +27,7 @@
 #include "framework/global/modularity/ioc.h"
 #include "mod-pcm/ExportPCM.h"
 
+#include "envelope.h"
 #include "runtime.h"
 #include "snapshot.h"
 
@@ -124,6 +125,9 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
             if (!left || !right) {
                 throw EditError{"invalid_split_point", index, "split position must be inside an audio clip"};
             }
+        }
+        if (edit.envelopeEdit) {
+            applyEnvelopeEdit(track, *edit.envelopeEdit, index);
         }
     }
 }
@@ -228,41 +232,33 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
     throw std::runtime_error("Audacity has no WAV exporter");
 }
 
-std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit)
+std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit,
+                                                bool includeEnvelopes, size_t& remainingPoints)
 {
     std::vector<ClipInterval> result;
     if (limit == 0) {
         return result;
     }
-
-    // A max heap retains only the earliest intervals that fit in the response.
-    std::vector<std::array<double, 2>> earliest;
-    earliest.reserve(limit);
-    for (const auto& clip : track.Intervals()) {
-        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime()};
-        if (earliest.size() < limit) {
-            earliest.push_back(bounds);
-        } else if (bounds < earliest.front()) {
-            std::pop_heap(earliest.begin(), earliest.end());
-            earliest.back() = bounds;
-        } else {
-            continue;
+    const auto clips = track.SortedIntervalArray();
+    result.reserve(std::min(limit, clips.size()));
+    for (size_t index = 0; index < std::min(limit, clips.size()); ++index) {
+        const auto& clip = *clips[index];
+        ClipInterval interval{clip.GetPlayStartTime(), clip.GetPlayEndTime(), std::nullopt};
+        if (includeEnvelopes) {
+            interval.envelope = describeEnvelope(clip, remainingPoints);
+            remainingPoints -= interval.envelope->points.size();
         }
-        std::push_heap(earliest.begin(), earliest.end());
-    }
-    std::sort_heap(earliest.begin(), earliest.end());
-    result.reserve(earliest.size());
-    for (const auto& [start, end] : earliest) {
-        result.push_back({start, end});
+        result.push_back(std::move(interval));
     }
     return result;
 }
 
-std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals)
+std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals, bool includeEnvelopes)
 {
     std::vector<Track> result;
     result.reserve(tracks.size());
     size_t remaining = 256;
+    size_t remainingPoints = 512;
     for (const auto* track : tracks) {
         const auto clipCount = track->GetNumClips();
         Track description{
@@ -280,7 +276,7 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
         };
         if (includeClipIntervals) {
             auto& clips = description.clipIntervals.emplace(
-                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount))));
+                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount)), includeEnvelopes, remainingPoints));
             remaining -= clips.size();
             description.clipIntervalsTruncated = clips.size() < static_cast<size_t>(clipCount);
         }
@@ -360,7 +356,7 @@ Response runProject(const Request& request)
     }
     return {
         ProjectRate::Get(project).GetRate(),
-        describe(tracks, request.includeClipIntervals),
+        describe(tracks, request.includeClipIntervals, request.includeEnvelopes),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,

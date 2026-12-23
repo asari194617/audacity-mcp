@@ -13,6 +13,14 @@ namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
 inline constexpr int protocolVersion = 1;
 
+struct EnvelopeEdit {
+    int clipIndex;
+    QString operation;
+    double timeSeconds;
+    std::optional<double> gainLinear;
+    std::optional<double> toTimeSeconds;
+};
+
 struct Edit {
     int track;
     std::optional<QString> name;
@@ -20,6 +28,7 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<EnvelopeEdit> envelopeEdit;
 };
 
 struct EditError final : std::runtime_error {
@@ -41,11 +50,26 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    bool includeEnvelopes = false;
+};
+
+struct EnvelopePoint {
+    double timeSeconds;
+    double gainLinear;
+};
+
+struct EnvelopeDescription {
+    std::vector<EnvelopePoint> points;
+    bool truncated;
+    double durationSeconds;
+    double defaultGain;
+    bool exponential;
 };
 
 struct ClipInterval {
     double startSeconds;
     double endSeconds;
+    std::optional<EnvelopeDescription> envelope;
 };
 
 struct Track {
