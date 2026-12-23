@@ -4,26 +4,38 @@ import (
 	"context"
 	"io"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 // validateWAV uses the same header scan, frame rounding, effect constructors and
-// RIFF size limit as processing. No samples are decoded and no file is staged.
+// RIFF size limit as processing. Compressed inputs require private decoding
+// to obtain an accurate frame count; no caller output is staged.
 func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
+	if job.Generator != nil {
+		return e.validateGeneration(ctx, job)
+	}
 	var result JobResult
 	var validation jobs.Validation
 	validation.Record("parameters", validateJob(job))
 	if job.Output != "" {
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.Output))
 	}
-	input, w, err := e.openWAV(ctx, job.Input)
-	validation.Record("wav_header", err)
+	if codecs.IsCompressedOutput(job.Output) {
+		validation.Record("codec_output", codecs.ValidateOutput(ctx, job.Output))
+	}
+	_, w, closeInput, err := e.openAudio(ctx, job.Input)
+	if codecs.IsCompressedInput(job.Input) {
+		validation.Record("audio_decode", err)
+	} else {
+		validation.Record("wav_header", err)
+	}
 	if err != nil {
 		validation.Skip("trim", "prerequisite_failed")
 		validation.Skip("effects", "prerequisite_failed")
 		skipWAVOutput(&validation, job.Preview)
 	} else {
-		input.Close()
+		closeInput()
 		result.SampleRate, result.Channels = w.rate, w.channels
 		// Effect parameters can still be checked with the source duration
 		// if the requested trim or output path is invalid.

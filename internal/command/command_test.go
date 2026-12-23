@@ -21,7 +21,7 @@ import (
 )
 
 func TestHeadlessCLI(t *testing.T) {
-	app := App{Audio: audio.NewEngine()}
+	app := App{Audio: audio.NewEngine(), Projects: projects.NewEngine("missing-worker")}
 	for _, test := range []struct {
 		args     []string
 		manifest string
@@ -37,6 +37,8 @@ func TestHeadlessCLI(t *testing.T) {
 		{[]string{"batch"}, "{} {}", 2, "one JSON object"},
 		{[]string{"batch"}, "{\"jobs\":[{\"input\":\"missing.wav\",\"output\":\"never-created.wav\"}]}", 1, "missing.wav"},
 		{[]string{"batch", "-", "-"}, "", 2, "one manifest"},
+		{[]string{"project-history", "-"}, `{"action":"status"}`, 2, "invalid history state"},
+		{[]string{"project-history", "-", "-"}, "", 2, "one manifest"},
 		{[]string{"batch", "missing-manifest.json"}, "", 1, "missing-manifest"},
 		{[]string{"other"}, "", 2, "unknown command"},
 		{[]string{"status", "extra"}, "", 2, "unexpected"},

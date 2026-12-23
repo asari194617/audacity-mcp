@@ -59,13 +59,17 @@ func TestWorkerProcess(t *testing.T) {
 	}
 	base := filepath.Base(request.Input)
 	if (base == "source.aup3" || base == "source.aup4") && strings.HasPrefix(filepath.Base(filepath.Dir(request.Input)), "audacity-project-") {
-		if filepath.Dir(request.Input) != filepath.Dir(args[0]) || filepath.Dir(request.StagedProject) != filepath.Dir(args[0]) ||
+		// Unrestricted history copies its input into worker scratch but uses
+		// the existing same-directory publication stage for project outputs.
+		projectDir := filepath.Dir(request.StagedProject)
+		if filepath.Dir(request.Input) != filepath.Dir(args[0]) ||
+			(projectDir != filepath.Dir(args[0]) && !strings.HasPrefix(filepath.Base(projectDir), ".audacity-project-")) ||
 			(request.StagedWAV != "" && filepath.Dir(request.StagedWAV) != filepath.Dir(args[0])) {
 			t.Fatal("expected private worker paths", request)
 		}
 		data, err := os.ReadFile(request.Input)
-		if err != nil || string(data) != "untouched input" {
-			t.Fatal("expected a copy of the fixture", err, string(data))
+		if err != nil || (string(data) != "untouched input" && string(data) != "saved project") {
+			t.Fatal("expected a copy of the fixture or saved snapshot", err, string(data))
 		}
 	}
 	if strings.HasPrefix(base, "parallel-") {
