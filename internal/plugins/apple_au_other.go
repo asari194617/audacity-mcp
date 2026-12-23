@@ -10,6 +10,6 @@ import (
 
 const nativeAudioUnitSupported = false
 
-func newNativeAudioUnit(_ uint32, _, _ int) (AudioUnit, error) {
+func newNativeAudioUnit(_, _ uint32, _, _ int) (AudioUnit, error) {
 	return nil, jobs.WithCode(AudioUnitUnavailable, errors.New("the standalone Audio Unit host requires macOS and cgo"))
 }

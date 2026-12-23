@@ -49,9 +49,10 @@ through AudioToolbox, using offline rendering with no input or playback device.
 Currently supported `aufx` effect subtypes from manufacturer `appl` are
 `lpas` (low-pass), `hpas` (high-pass), `bpas` (band-pass), `hshf` (high shelf),
 `lshf` (low shelf), `pmeq` (parametric EQ), and `dely` (delay).
-Audacity registry entries may include `standalone_audio_unit` to identify the
+Audacity registry entries may include `standalone_audio_unit` and `audio_unit_manufacturer` to identify the
 corresponding standalone effect. This identifies support in the host; actual
-availability depends on the installed system component and source format.
+availability depends on the installed system component and source format. The Apple subtypes above use the
+default manufacturer `appl`.
 
 Call discovery to explicitly initialize the component and inspect its global
 parameter IDs, names, native AudioUnitParameterUnit codes, ranges, defaults,
@@ -62,6 +63,28 @@ sample rate and channel count, so use the same settings when rendering.
 ```sh
 audacity-desktop-mcp audio-unit-info --sample-rate 48000 --channels 2 lpas
 ```
+
+For an explicitly selected third-party `aufx` Audio Unit, specify both the
+manufacturer and subtype as case-sensitive four-character component codes.
+Audacity's registry may report `audio_unit_manufacturer` and
+`standalone_audio_unit` values for compatible component identities. These are
+lookup keys, not a load or validation result. The host resolves the exact
+identity through AudioComponent, rejects missing or ambiguous matches, and
+attempts to initialize the unit with matching mono or stereo input and output
+streams. This command illustrates a hypothetical installed effect:
+
+```sh
+audacity-desktop-mcp audio-unit-info --manufacturer Tst1 --sample-rate 48000 --channels 2 gain
+```
+
+Third-party effects execute in a disposable child process, with a ten-second
+timeout for each initialization, metadata, parameter, preset or render request
+and the existing job deadline for a render. If the worker crashes, hangs, or
+returns invalid data, it is terminated and the processing request fails without
+publishing an incomplete WAV. The process receives typed settings and PCM
+blocks, while the launcher retains file scope checks and output publication.
+Loading a custom component executes its installed native plug-in code with the
+user process's permissions. Inventory never instantiates plug-ins.
 
 MCP equivalent for `audacity_audio_unit_info`:
 
@@ -90,6 +113,8 @@ audacity-desktop-mcp apply-audio-unit unit.json
 ```
 
 The MCP equivalent is `audacity_apply_audio_unit` with the same JSON object.
+For a third-party effect, include `settings.manufacturer` with its discovered
+four-character code and the matching `settings.subtype`.
 It requires `--enable-file-output`; read and output roots apply to the source
 and destination. One standalone Audio Unit renders each request. The input
 must be a supported WAV with one or two channels at 8–192 kHz. The bounds
@@ -115,8 +140,9 @@ The bundled Audacity console project worker currently instantiates its supported
 built-in effects only. `project_hosting` is false for third-party plug-ins,
 even if the Audacity desktop cache reports them enabled or a similar system
 Audio Unit is supported by the standalone host. The standalone host cannot
-load VST3 libraries, arbitrary Audio Unit manufacturers or custom plug-in
-editors, and it does not read, apply, or alter saved third-party project state.
+load VST3 libraries or custom plug-in editors. Third-party Audio Units must expose
+compatible offline render streams and global parameter/preset properties. The
+standalone host cannot read, apply, or alter saved third-party project state.
 It leaves Audacity's desktop activation settings untouched. Unsupported active
 effects prevent affected headless mix/stem renders. Unresolved saved effects
 also block project save operations so their original settings are not lost.

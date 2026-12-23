@@ -28,6 +28,7 @@ func (app App) audioUnitInfo(ctx context.Context, args []string, out, diagnostic
 	flags := flag.NewFlagSet("audio-unit-info", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
 	query := plugins.AudioUnitQuery{}
+	flags.StringVar(&query.Manufacturer, "manufacturer", "appl", "four-character Audio Unit manufacturer code")
 	flags.IntVar(&query.SampleRate, "sample-rate", 44100, "source sample rate in Hz")
 	flags.IntVar(&query.Channels, "channels", 2, "number of source channels (1 or 2)")
 	if err := flags.Parse(args); err != nil {
@@ -37,7 +38,7 @@ func (app App) audioUnitInfo(ctx context.Context, args []string, out, diagnostic
 		return 2
 	}
 	if flags.NArg() != 1 {
-		return inputError(diagnostics, "audio-unit-info requires one supported Audio Unit subtype")
+		return inputError(diagnostics, "audio-unit-info requires one Audio Unit effect subtype")
 	}
 	query.Subtype = flags.Arg(0)
 	result, _ := plugins.DiscoverAudioUnit(ctx, query)

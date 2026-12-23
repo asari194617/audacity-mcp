@@ -25,14 +25,15 @@ type AudioUnitJob struct {
 
 type AudioUnitResult struct {
 	jobs.Outcome
-	Requested   jobs.Artifacts `json:"requested"`
-	Published   jobs.Artifacts `json:"published"`
-	WAVExported bool           `json:"wav_exported,omitempty"`
-	Subtype     string         `json:"subtype,omitempty"`
-	Frames      int64          `json:"frames,omitempty"`
-	SampleRate  int            `json:"sample_rate,omitempty"`
-	Channels    int            `json:"channels,omitempty"`
-	DryRun      bool           `json:"dry_run,omitempty"`
+	Requested    jobs.Artifacts `json:"requested"`
+	Published    jobs.Artifacts `json:"published"`
+	WAVExported  bool           `json:"wav_exported,omitempty"`
+	Subtype      string         `json:"subtype,omitempty"`
+	Manufacturer string         `json:"manufacturer,omitempty"`
+	Frames       int64          `json:"frames,omitempty"`
+	SampleRate   int            `json:"sample_rate,omitempty"`
+	Channels     int            `json:"channels,omitempty"`
+	DryRun       bool           `json:"dry_run,omitempty"`
 }
 
 // PluginInventory applies the same read policy as WAV and project file tools.
@@ -53,6 +54,10 @@ func (e *Engine) ApplyAudioUnit(ctx context.Context, job AudioUnitJob) (AudioUni
 	result.Requested.WAV = job.Output
 	result.DryRun = job.DryRun
 	result.Subtype = job.Settings.Subtype
+	result.Manufacturer = job.Settings.Manufacturer
+	if result.Manufacturer == "" {
+		result.Manufacturer = "appl"
+	}
 	return result, err
 }
 

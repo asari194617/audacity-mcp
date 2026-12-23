@@ -51,12 +51,14 @@ static OSStatus inputCallback(void *context, AudioUnitRenderActionFlags *flags,
     return noErr;
 }
 
-int32_t mcp_au_open(uint32_t subtype, double rate, uint32_t channels, MCPAU **out) {
+int32_t mcp_au_open(uint32_t manufacturer, uint32_t subtype, double rate, uint32_t channels, MCPAU **out) {
     *out = NULL;
     if (channels < 1 || channels > MAX_CHANNELS) return kAudio_ParamError;
-    AudioComponentDescription description = {kAudioUnitType_Effect, subtype, kAudioUnitManufacturer_Apple, 0, 0};
+    AudioComponentDescription description = {kAudioUnitType_Effect, subtype, manufacturer, 0, 0};
     AudioComponent component = AudioComponentFindNext(NULL, &description);
     if (!component) return kAudioUnitErr_InvalidProperty;
+    // Avoid silently selecting one of multiple installed custom components.
+    if (manufacturer != kAudioUnitManufacturer_Apple && AudioComponentFindNext(component, &description)) return kAudio_ParamError;
     MCPAU *host = calloc(1, sizeof(*host));
     if (!host) return kAudio_ParamError;
     host->channels = channels;

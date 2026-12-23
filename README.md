@@ -312,8 +312,8 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_capabilities` | Reports workflow availability, formats, limits, Accessibility, worker compatibility, and the active filesystem scope |
 | `audacity_list_effects` | Lists available headless effects |
 | `audacity_list_plugins` | [Inspects VST3 and Audio Unit plug-in inventory](docs/plugins.md) |
-| `audacity_audio_unit_info` | Discovers parameters and factory presets for a supported Apple Audio Unit |
-| `audacity_apply_audio_unit` | Applies a supported Apple Audio Unit to a new WAV with file output enabled |
+| `audacity_audio_unit_info` | Discovers parameters and factory presets for a selected installed Audio Unit |
+| `audacity_apply_audio_unit` | Applies a selected installed Audio Unit to a new WAV with file output enabled |
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
 | `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
