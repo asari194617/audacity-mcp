@@ -69,6 +69,13 @@ and at least one operation.
 | `pan` | Finite number from −1 to 1, inclusive. |
 | `mute` | Boolean, including explicit false. |
 | `split_at_seconds` | Finite nonnegative number. The position must be inside a clip on the selected track. |
+| `clip_pitch` | Object with nonnegative integer `index` and optional finite `pitch_semitones`, `tempo_ratio` or `speed_ratio`. See [clip pitch, tempo and speed](clip-pitch.md) for accepted values. |
+
+A worker supporting `clip_pitch` advertises `clip_pitch_speed` in its features
+and returns `supports_clip_pitch_speed: true`. The coordinator requires this
+acknowledgement for a regular or preflight pitch edit. A failed clip pitch
+operation returns `invalid_clip_pitch` with its `edit_index`. The optional clip
+interval descriptions report nondefault `pitch_semitones` and `stretch_ratio`.
 
 The worker validates the request before opening a snapshot. Track existence and
 whether a split is inside a clip are checked against the opened project.

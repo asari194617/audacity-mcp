@@ -21,12 +21,13 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          *int           `json:"track"`
+	Name           *string        `json:"name,omitempty"`
+	GainDB         *float64       `json:"gain_db,omitempty"`
+	Pan            *float64       `json:"pan,omitempty"`
+	Mute           *bool          `json:"mute,omitempty"`
+	SplitAtSeconds *float64       `json:"split_at_seconds,omitempty"`
+	ClipPitch      *ClipPitchEdit `json:"clip_pitch,omitempty"`
 }
 
 type Job struct {
@@ -60,8 +61,10 @@ type Track struct {
 }
 
 type ClipInterval struct {
-	StartSeconds float64 `json:"start_seconds"`
-	EndSeconds   float64 `json:"end_seconds"`
+	StartSeconds   float64 `json:"start_seconds"`
+	EndSeconds     float64 `json:"end_seconds"`
+	PitchSemitones float64 `json:"pitch_semitones,omitempty"`
+	StretchRatio   float64 `json:"stretch_ratio,omitempty"`
 }
 
 type OutputEligibility struct {

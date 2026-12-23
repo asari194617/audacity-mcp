@@ -203,6 +203,7 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["mute"].Description = "Set the track mute state. Use false to unmute."
 	fields["split_at_seconds"].Description = "Time in seconds on the project timeline. The point must be inside a clip on the selected audio track."
 	fields["split_at_seconds"].Minimum = jsonschema.Ptr(0.)
+	describeClipPitch(fields["clip_pitch"])
 	edit.Description = "Supply a track index and at least one non-null operation."
 	for _, field := range edit.PropertyOrder {
 		if field != "track" {

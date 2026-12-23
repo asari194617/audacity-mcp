@@ -95,6 +95,38 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
     return result;
 }
 
+void applyClipPitch(WaveTrack& track, const ClipPitchEdit& edit, size_t index)
+{
+    const auto clips = track.SortedIntervalArray();
+    if (static_cast<size_t>(edit.index) >= clips.size()) {
+        throw EditError{"invalid_clip_pitch", index, "clip_pitch index is outside the selected track"};
+    }
+    auto& clip = *clips[edit.index];
+    const auto factor = edit.speedRatio.value_or(edit.tempoRatio.value_or(1.0));
+    // StretchBy changes the duration without altering the pitch. Recreate
+    // ordinary speed changes by adding the matching pitch shift in cents.
+    if (edit.pitchSemitones || edit.speedRatio) {
+        int cents = edit.pitchSemitones
+            ? static_cast<int>(std::lround(*edit.pitchSemitones * 100))
+            : clip.GetCentShift() + static_cast<int>(std::lround(1200 * std::log2(factor)));
+        if (cents < -1200 || cents > 1200 || !clip.SetCentShift(cents)) {
+            throw EditError{"invalid_clip_pitch", index, "resulting pitch must be within +/- 12 semitones"};
+        }
+    }
+    if (factor != 1) {
+        const auto stretch = clip.GetStretchRatio() / factor;
+        if (!std::isfinite(stretch) || stretch < 0.125 || stretch > 8) {
+            throw EditError{"invalid_clip_pitch", index, "resulting stretch ratio is outside 0.125 to 8"};
+        }
+        clip.StretchBy(1 / factor);
+        // Native clip times snap to sample boundaries. Reject a rounded-away
+        // interval or any overlap before the private snapshot can be saved.
+        if (clip.GetPlayDuration() <= 0 || !track.NoPlayRegionsOverlap()) {
+            throw EditError{"invalid_clip_pitch", index, "stretch would remove the clip duration or overlap another clip"};
+        }
+    }
+}
+
 void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
 {
     for (size_t index = 0; index < edits.size(); ++index) {
@@ -114,6 +146,9 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
         }
         if (edit.mute) {
             track.SetMute(*edit.mute);
+        }
+        if (edit.clipPitch) {
+            applyClipPitch(track, *edit.clipPitch, index);
         }
         if (edit.splitAtSeconds) {
             const auto time = *edit.splitAtSeconds;
@@ -236,10 +271,11 @@ std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t l
     }
 
     // A max heap retains only the earliest intervals that fit in the response.
-    std::vector<std::array<double, 2>> earliest;
+    std::vector<std::array<double, 4>> earliest;
     earliest.reserve(limit);
     for (const auto& clip : track.Intervals()) {
-        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime()};
+        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime(),
+            clip->GetCentShift() / 100.0, clip->GetStretchRatio()};
         if (earliest.size() < limit) {
             earliest.push_back(bounds);
         } else if (bounds < earliest.front()) {
@@ -252,8 +288,8 @@ std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t l
     }
     std::sort_heap(earliest.begin(), earliest.end());
     result.reserve(earliest.size());
-    for (const auto& [start, end] : earliest) {
-        result.push_back({start, end});
+    for (const auto& [start, end, pitch, stretch] : earliest) {
+        result.push_back({start, end, pitch, stretch});
     }
     return result;
 }

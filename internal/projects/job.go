@@ -114,8 +114,13 @@ func validateJob(job Job) error {
 	}
 	for _, edit := range job.Edits {
 		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
-			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
+			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil && edit.ClipPitch == nil) {
 			return errors.New("each edit requires a nonnegative track index and at least one operation")
+		}
+		if edit.ClipPitch != nil {
+			if err := edit.ClipPitch.validate(); err != nil {
+				return err
+			}
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
 			return fmt.Errorf("a track name must be nonblank and at most %d bytes", MaxTrackNameBytes)

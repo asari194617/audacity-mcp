@@ -13,6 +13,13 @@ namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
 inline constexpr int protocolVersion = 1;
 
+struct ClipPitchEdit {
+    int index;
+    std::optional<double> pitchSemitones;
+    std::optional<double> tempoRatio;
+    std::optional<double> speedRatio;
+};
+
 struct Edit {
     int track;
     std::optional<QString> name;
@@ -20,6 +27,7 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<ClipPitchEdit> clipPitch;
 };
 
 struct EditError final : std::runtime_error {
@@ -46,6 +54,8 @@ struct Request {
 struct ClipInterval {
     double startSeconds;
     double endSeconds;
+    double pitchSemitones = 0;
+    double stretchRatio = 1;
 };
 
 struct Track {

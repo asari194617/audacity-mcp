@@ -58,6 +58,29 @@ std::optional<double> numericEditField(const QJsonObject& object, const char* ke
     return value;
 }
 
+std::optional<ClipPitchEdit> parseClipPitch(const QJsonObject& edit)
+{
+    if (!edit.contains("clip_pitch")) {
+        return std::nullopt;
+    }
+    const auto field = edit.value("clip_pitch");
+    if (!field.isObject()) {
+        throw std::runtime_error("clip_pitch must be an object");
+    }
+    const auto object = field.toObject();
+    const auto index = object.value("index").toInt(-1);
+    if (index < 0) {
+        throw std::runtime_error("clip_pitch requires a nonnegative integer index");
+    }
+    const auto pitch = numericEditField(object, "pitch_semitones", -12, 12);
+    const auto tempo = numericEditField(object, "tempo_ratio", 0.5, 2);
+    const auto speed = numericEditField(object, "speed_ratio", 0.5, 2);
+    if ((!pitch && !tempo && !speed) || (speed && (pitch || tempo))) {
+        throw std::runtime_error("clip_pitch requires a pitch or rate parameter; speed_ratio is exclusive");
+    }
+    return ClipPitchEdit{index, pitch, tempo, speed};
+}
+
 Edit parseEdit(const QJsonValue& field)
 {
     if (!field.isObject()) {
@@ -79,10 +102,11 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
-    if (!name && !gain && !pan && !mute && !split) {
+    const auto clipPitch = parseClipPitch(object);
+    if (!name && !gain && !pan && !mute && !split && !clipPitch) {
         throw std::runtime_error("each edit requires at least one operation");
     }
-    return {track, name, gain, pan, mute, split};
+    return {track, name, gain, pan, mute, split, clipPitch};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -202,8 +226,15 @@ void writeResponse(const QString& path, const Response& response)
         };
         if (track.clipIntervals) {
             QJsonArray intervals;
-            for (const auto& [start, end] : *track.clipIntervals) {
-                intervals.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+            for (const auto& clip : *track.clipIntervals) {
+                QJsonObject interval{{"start_seconds", clip.startSeconds}, {"end_seconds", clip.endSeconds}};
+                if (clip.pitchSemitones != 0) {
+                    interval.insert("pitch_semitones", clip.pitchSemitones);
+                }
+                if (clip.stretchRatio != 1) {
+                    interval.insert("stretch_ratio", clip.stretchRatio);
+                }
+                intervals.append(interval);
             }
             description.insert("clip_intervals", intervals);
             if (track.clipIntervalsTruncated) {
@@ -215,6 +246,7 @@ void writeResponse(const QString& path, const Response& response)
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_clip_pitch_speed", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {

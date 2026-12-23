@@ -26,12 +26,13 @@ type workerRequest struct {
 }
 
 type workerEdit struct {
-	Track          int      `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          int            `json:"track"`
+	Name           *string        `json:"name,omitempty"`
+	GainDB         *float64       `json:"gain_db,omitempty"`
+	Pan            *float64       `json:"pan,omitempty"`
+	Mute           *bool          `json:"mute,omitempty"`
+	SplitAtSeconds *float64       `json:"split_at_seconds,omitempty"`
+	ClipPitch      *ClipPitchEdit `json:"clip_pitch,omitempty"`
 }
 
 // makeWorkerRequest takes a Job that has passed validateJob.
@@ -54,6 +55,7 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 				Pan:            edit.Pan,
 				Mute:           edit.Mute,
 				SplitAtSeconds: edit.SplitAtSeconds,
+				ClipPitch:      edit.ClipPitch,
 			}
 		}
 	}
@@ -69,6 +71,7 @@ type workerStem struct {
 type workerResponse struct {
 	Stem                   *workerStem   `json:"stem,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
+	SupportsClipPitchSpeed bool          `json:"supports_clip_pitch_speed,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`
 	Tracks                 []workerTrack `json:"tracks"`
 	LabelCount             int           `json:"label_count"`
@@ -119,6 +122,10 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 	switch response.Error.Reason {
 	case jobs.TrackNotFound:
 		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.InvalidClipPitch:
+		if edits[*index].ClipPitch != nil {
+			return index, jobs.WithCode(jobs.InvalidClipPitch, errors.New("clip pitch or tempo change would select a missing clip, exceed its supported range, or overlap another clip"))
+		}
 	case jobs.InvalidSplitPoint:
 		if edits[*index].SplitAtSeconds != nil {
 			return index, jobs.WithCode(jobs.InvalidSplitPoint, errors.New("choose a split point strictly inside a clip on the selected audio track"))

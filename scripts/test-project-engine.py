@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import wave
 
+from clip_pitch_checks import check_clip_pitch
 from e2e_support import cli_call
 from mcp_test_client import mcp_client
 from native_pins import QT
@@ -617,6 +618,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_clip_intervals(cli, environment, legacy, folder)
+        check_clip_pitch(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
