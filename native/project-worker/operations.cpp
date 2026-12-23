@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -95,14 +98,108 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
     return result;
 }
 
-void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
+void moveTrack(TrackList& list, std::vector<WaveTrack*> tracks, size_t from, size_t to)
 {
+    const auto track = tracks[from];
+    tracks.erase(tracks.begin() + from);
+    tracks.insert(tracks.begin() + to, track);
+    // Keep each non-audio track in its current slot. TrackList::Permute
+    // expects every leader exactly once, including label tracks.
+    std::vector<::Track*> order;
+    size_t next = 0;
+    for (auto* existing : list.Any<::Track>()) {
+        order.push_back(track_cast<WaveTrack*>(existing) ? tracks[next++] : existing);
+    }
+    list.Permute(order);
+}
+
+void duplicateTrack(TrackList& list, WaveTrack& track, const std::vector<WaveTrack*>& tracks)
+{
+    const auto copy = std::static_pointer_cast<WaveTrack>(track.Duplicate());
+    RealtimeEffectList::Get(*copy).CloneStates();
+
+    // Preserve groups contained entirely in this track with new identities.
+    // Clips from a group spanning multiple tracks are independent in the copy.
+    std::map<int64_t, size_t> originalGroups;
+    std::map<int64_t, size_t> copiedGroups;
+    for (const auto* original : tracks) {
+        for (const auto& clip : original->Intervals()) {
+            if (clip->GetGroupId() >= 0) {
+                ++originalGroups[clip->GetGroupId()];
+            }
+        }
+    }
+    for (const auto& clip : copy->Intervals()) {
+        if (clip->GetGroupId() >= 0) {
+            ++copiedGroups[clip->GetGroupId()];
+        }
+    }
+    std::map<int64_t, int64_t> newGroups;
+    int64_t candidate = 0;
+    for (const auto& clip : copy->Intervals()) {
+        const auto old = clip->GetGroupId();
+        if (old < 0) {
+            continue;
+        }
+        if (originalGroups.at(old) != copiedGroups.at(old)) {
+            clip->SetGroupId(-1);
+            continue;
+        }
+        auto [entry, inserted] = newGroups.try_emplace(old, candidate);
+        if (inserted) {
+            while (originalGroups.count(candidate)) {
+                ++candidate;
+            }
+            entry->second = candidate++;
+        }
+        clip->SetGroupId(entry->second);
+    }
+    auto next = list.Find(&track);
+    ++next;
+    list.Insert(*next, copy, true);
+}
+
+void applyEdits(AudacityProject& project, const std::vector<Edit>& edits)
+{
+    auto& list = TrackList::Get(project);
     for (size_t index = 0; index < edits.size(); ++index) {
         const auto& edit = edits[index];
-        if (static_cast<size_t>(edit.track) >= tracks.size()) {
-            throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
+        if (edit.realtimeEffect && edit.realtimeEffect->master) {
+            editRealtimeEffect(RealtimeEffectList::Get(project), *edit.realtimeEffect, index);
+            continue;
         }
-        auto& track = *tracks[edit.track];
+        const auto tracks = waveTracks(project);
+        WaveTrack* selected = nullptr;
+        if (edit.createChannels) {
+            const auto fresh = WaveTrackFactory::Get(project).Create(*edit.createChannels);
+            fresh->SetName(list.MakeUniqueTrackName(WaveTrack::GetDefaultAudioTrackNamePreference()));
+            selected = list.Add(fresh);
+        } else {
+            if (static_cast<size_t>(edit.track) >= tracks.size()) {
+                throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
+            }
+            selected = tracks[edit.track];
+        }
+        auto& track = *selected;
+        if (edit.realtimeEffect) {
+            editRealtimeEffect(RealtimeEffectList::Get(track), *edit.realtimeEffect, index);
+            continue;
+        }
+        if (edit.deleteTrack) {
+            list.Remove(track);
+            continue;
+        }
+        if (edit.duplicateTrack) {
+            duplicateTrack(list, track, tracks);
+            continue;
+        }
+        if (edit.moveTo) {
+            if (static_cast<size_t>(*edit.moveTo) >= tracks.size()) {
+                throw EditError{"invalid_track_position", index, "move_to is outside the project's audio tracks"};
+            }
+            moveTrack(list, tracks, edit.track, *edit.moveTo);
+            continue;
+        }
         if (edit.name) {
             track.SetName(wxPath(*edit.name));
         }
@@ -114,6 +211,9 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
         }
         if (edit.mute) {
             track.SetMute(*edit.mute);
+        }
+        if (edit.solo) {
+            track.SetSolo(*edit.solo);
         }
         if (edit.splitAtSeconds) {
             const auto time = *edit.splitAtSeconds;
@@ -294,6 +394,7 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
             track->GetEndTime(),
             std::nullopt,
             false,
+            track->GetSolo(),
         };
         if (includeClipIntervals || includeClipDetails) {
             auto& clips = description.clipIntervals.emplace(
@@ -331,13 +432,13 @@ Response runProject(const Request& request)
     if (ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
         throw std::runtime_error("project has no saved document; use recover_autosave for recoverable projects");
     }
-    const auto tracks = waveTracks(project);
     if (request.saveProject) {
-        if (auto blocker = saveBlocker(project, tracks)) {
+        if (auto blocker = saveBlocker(project, waveTracks(project))) {
             throw std::runtime_error(blocker->message);
         }
     }
-    applyEdits(tracks, request.edits);
+    applyEdits(project, request.edits);
+    const auto tracks = waveTracks(project);
     auto saving = request.saveProject || request.stemTrack ? std::nullopt : saveBlocker(project, tracks);
     const auto endTime = TrackList::Get(project).GetEndTime();
     std::optional<StemFormat> stem;
@@ -375,12 +476,22 @@ Response runProject(const Request& request)
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
         labels += track->GetNumLabels();
     }
+    auto descriptions = describe(tracks, request.includeClipIntervals, request.includeClipDetails);
+    std::optional<QJsonObject> masterEffects;
+    if (request.includeRealtimeEffects) {
+        std::size_t remaining = 128;
+        masterEffects = describeRealtimeEffects(RealtimeEffectList::Get(project), remaining);
+        for (std::size_t index = 0; index < tracks.size(); ++index) {
+            descriptions[index].realtimeEffects = describeRealtimeEffects(RealtimeEffectList::Get(*tracks[index]), remaining);
+        }
+    }
     return {
         ProjectRate::Get(project).GetRate(),
-        describe(tracks, request.includeClipIntervals, request.includeClipDetails),
+        std::move(descriptions),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,
+        std::move(masterEffects),
     };
 }
 } // namespace project_worker

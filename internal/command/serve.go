@@ -13,7 +13,7 @@ import (
 func (app App) serve(ctx context.Context, args []string, diagnostics io.Writer) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
-	fileOutput := flags.Bool("enable-file-output", false, "expose headless WAV and project processing tools")
+	fileOutput := flags.Bool("enable-file-output", false, "expose headless processing and playback tools")
 	desktopWrites := flags.Bool("enable-desktop-writes", false, "expose desktop menu dispatch")
 	allWrites := flags.Bool("enable-writes", false, "enable both write permissions (compatibility)")
 	var readRoots, outputRoots []string

@@ -12,50 +12,68 @@ import (
 const workerProtocolVersion = "1"
 
 type workerRequest struct {
-	StemSnapshot         string       `json:"stem_snapshot,omitempty"`
-	StemTrack            *int         `json:"stem_track,omitempty"`
-	Input                string       `json:"input"`
-	StagedProject        string       `json:"staged_project"`
-	StagedWAV            string       `json:"staged_wave,omitempty"`
-	SaveProject          bool         `json:"save_project"`
-	RecoverAutosave      bool         `json:"recover_autosave"`
-	Edits                []workerEdit `json:"edits"`
-	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
-	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
-	IncludeClipDetails   bool         `json:"include_clip_details,omitempty"`
-	ReportExport         bool         `json:"report_export_progress,omitempty"`
+	StemSnapshot           string       `json:"stem_snapshot,omitempty"`
+	StemTrack              *int         `json:"stem_track,omitempty"`
+	Input                  string       `json:"input"`
+	StagedProject          string       `json:"staged_project"`
+	StagedWAV              string       `json:"staged_wave,omitempty"`
+	SaveProject            bool         `json:"save_project"`
+	RecoverAutosave        bool         `json:"recover_autosave"`
+	Edits                  []workerEdit `json:"edits"`
+	PreflightEdits         []workerEdit `json:"preflight_edits,omitempty"`
+	IncludeClipIntervals   bool         `json:"include_clip_intervals,omitempty"`
+	IncludeClipDetails     bool         `json:"include_clip_details,omitempty"`
+	ReportExport           bool         `json:"report_export_progress,omitempty"`
+	IncludeRealtimeEffects bool         `json:"include_realtime_effects,omitempty"`
 }
 
 type workerEdit struct {
-	Track          int       `json:"track"`
-	Name           *string   `json:"name,omitempty"`
-	GainDB         *float64  `json:"gain_db,omitempty"`
-	Pan            *float64  `json:"pan,omitempty"`
-	Mute           *bool     `json:"mute,omitempty"`
-	SplitAtSeconds *float64  `json:"split_at_seconds,omitempty"`
-	ClipEdit       *ClipEdit `json:"clip_edit,omitempty"`
+	Track          int                 `json:"track"`
+	Name           *string             `json:"name,omitempty"`
+	GainDB         *float64            `json:"gain_db,omitempty"`
+	Pan            *float64            `json:"pan,omitempty"`
+	Mute           *bool               `json:"mute,omitempty"`
+	Solo           *bool               `json:"solo,omitempty"`
+	CreateChannels *int                `json:"create_channels,omitempty"`
+	Delete         bool                `json:"delete,omitempty"`
+	Duplicate      bool                `json:"duplicate,omitempty"`
+	MoveTo         *int                `json:"move_to,omitempty"`
+	SplitAtSeconds *float64            `json:"split_at_seconds,omitempty"`
+	RealtimeEffect *RealtimeEffectEdit `json:"realtime_effect,omitempty"`
+	ClipEdit       *ClipEdit           `json:"clip_edit,omitempty"`
 }
 
 // makeWorkerRequest takes a Job that has passed validateJob.
 func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 	request := workerRequest{
-		Input:                source,
-		StagedProject:        project,
-		StagedWAV:            wav,
-		SaveProject:          job.OutputProject != "",
-		RecoverAutosave:      job.RecoverAutosave,
-		IncludeClipIntervals: job.IncludeClipIntervals,
-		IncludeClipDetails:   job.IncludeClipDetails,
+		Input:                  source,
+		StagedProject:          project,
+		StagedWAV:              wav,
+		SaveProject:            job.OutputProject != "",
+		RecoverAutosave:        job.RecoverAutosave,
+		IncludeClipIntervals:   job.IncludeClipIntervals,
+		IncludeRealtimeEffects: job.IncludeRealtimeEffects,
+		IncludeClipDetails:     job.IncludeClipDetails,
 	}
 	if job.Edits != nil {
 		request.Edits = make([]workerEdit, len(job.Edits))
 		for i, edit := range job.Edits {
+			track := -1
+			if edit.Track != nil {
+				track = *edit.Track
+			}
 			request.Edits[i] = workerEdit{
-				Track:          *edit.Track,
+				Track:          track,
+				RealtimeEffect: edit.RealtimeEffect,
 				Name:           edit.Name,
 				GainDB:         edit.GainDB,
 				Pan:            edit.Pan,
 				Mute:           edit.Mute,
+				Solo:           edit.Solo,
+				CreateChannels: edit.CreateChannels,
+				Delete:         edit.Delete,
+				Duplicate:      edit.Duplicate,
+				MoveTo:         edit.MoveTo,
 				SplitAtSeconds: edit.SplitAtSeconds,
 				ClipEdit:       edit.ClipEdit,
 			}
@@ -71,27 +89,32 @@ type workerStem struct {
 }
 
 type workerResponse struct {
-	Stem                   *workerStem   `json:"stem,omitempty"`
-	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
-	SupportsClipEdits      bool          `json:"supports_clip_edits,omitempty"`
-	SampleRate             float64       `json:"sample_rate"`
-	Tracks                 []workerTrack `json:"tracks"`
-	LabelCount             int           `json:"label_count"`
-	Eligibility            *Eligibility  `json:"eligibility,omitempty"`
+	Stem                    *workerStem          `json:"stem,omitempty"`
+	SupportsPreflightEdits  bool                 `json:"supports_preflight_edits,omitempty"`
+	SupportsTrackEdits      bool                 `json:"supports_track_edits,omitempty"`
+	SupportsClipEdits       bool                 `json:"supports_clip_edits,omitempty"`
+	SupportsRealtimeEffects bool                 `json:"supports_realtime_effects,omitempty"`
+	SampleRate              float64              `json:"sample_rate"`
+	Tracks                  []workerTrack        `json:"tracks"`
+	LabelCount              int                  `json:"label_count"`
+	Eligibility             *Eligibility         `json:"eligibility,omitempty"`
+	MasterRealtimeEffects   *RealtimeEffectChain `json:"master_realtime_effects,omitempty"`
 }
 
 type workerTrack struct {
-	Index                  int             `json:"index"`
-	Name                   string          `json:"name"`
-	Channels               int             `json:"channels"`
-	ClipCount              int             `json:"clip_count"`
-	GainLinear             float64         `json:"gain_linear"`
-	Pan                    float64         `json:"pan"`
-	Mute                   bool            `json:"mute"`
-	StartSeconds           float64         `json:"start_seconds"`
-	EndSeconds             float64         `json:"end_seconds"`
-	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
-	ClipIntervalsTruncated bool            `json:"clip_intervals_truncated,omitempty"`
+	Index                  int                  `json:"index"`
+	Name                   string               `json:"name"`
+	Channels               int                  `json:"channels"`
+	ClipCount              int                  `json:"clip_count"`
+	GainLinear             float64              `json:"gain_linear"`
+	Pan                    float64              `json:"pan"`
+	Mute                   bool                 `json:"mute"`
+	Solo                   *bool                `json:"solo,omitempty"`
+	StartSeconds           float64              `json:"start_seconds"`
+	EndSeconds             float64              `json:"end_seconds"`
+	ClipIntervals          *[]ClipInterval      `json:"clip_intervals,omitempty"`
+	ClipIntervalsTruncated bool                 `json:"clip_intervals_truncated,omitempty"`
+	RealtimeEffects        *RealtimeEffectChain `json:"realtime_effects,omitempty"`
 }
 
 func decodeWorkerResponse(data []byte) (workerResponse, error) {
@@ -124,6 +147,17 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 	switch response.Error.Reason {
 	case jobs.TrackNotFound:
 		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.InvalidTrackPosition:
+		if edits[*index].MoveTo != nil {
+			return index, jobs.WithCode(jobs.InvalidTrackPosition, errors.New("choose a destination index among the current audio tracks"))
+		}
+	case jobs.Code("invalid_realtime_effect_edit"), jobs.Code("unsupported_realtime_effect"):
+		if edits[*index].RealtimeEffect != nil {
+			if response.Error.Reason == "unsupported_realtime_effect" {
+				return index, jobs.WithCode(response.Error.Reason, errors.New("the selected realtime effect is unavailable in the headless worker"))
+			}
+			return index, jobs.WithCode(response.Error.Reason, errors.New("invalid realtime effect index, parameters, or effect ID guard"))
+		}
 	case jobs.ClipNotFound, jobs.InvalidClipEdit, jobs.ClipOverlap:
 		if edits[*index].ClipEdit != nil {
 			message := map[jobs.Code]string{
@@ -149,6 +183,7 @@ func (response workerResponse) jobResult() JobResult {
 		Tracks:                 make([]Track, len(response.Tracks)),
 		LabelCount:             response.LabelCount,
 		Eligibility:            response.Eligibility,
+		MasterRealtimeEffects:  response.MasterRealtimeEffects,
 	}
 	for i, track := range response.Tracks {
 		result.Tracks[i] = Track{
@@ -159,10 +194,12 @@ func (response workerResponse) jobResult() JobResult {
 			GainLinear:             track.GainLinear,
 			Pan:                    track.Pan,
 			Mute:                   track.Mute,
+			Solo:                   track.Solo,
 			StartSeconds:           track.StartSeconds,
 			EndSeconds:             track.EndSeconds,
 			ClipIntervals:          track.ClipIntervals,
 			ClipIntervalsTruncated: track.ClipIntervalsTruncated,
+			RealtimeEffects:        track.RealtimeEffects,
 		}
 	}
 	return result
