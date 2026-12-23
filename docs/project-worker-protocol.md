@@ -47,7 +47,9 @@ prevents a mixed render from appearing at a stem destination.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `input` | Required nonempty string | Source Audacity project path. The worker reads it through SQLite. |
+| `input` | String | Source Audacity project path. The worker reads it through SQLite. Required unless `create_sample_rate` is set. |
+| `create_sample_rate` | Optional integer | Create a new temporary project at this sample rate, from 1000 to 768000 Hz. Requires empty or omitted input and no autosave recovery. |
+| `imports` | Optional array | Ordered private audio import plans. Each contains an `input` WAV path, optional zero-based audio `track` index, `start_seconds` position, and nonblank `name`. |
 | `staged_project` | Required nonempty string | Fresh path for the private project snapshot, including inspection jobs. |
 | `staged_wave` | Optional string | Fresh path for WAV export. Defaults to an empty string. |
 | `save_project` | Optional boolean | Save the edited snapshot as an Audacity 4 project. Defaults to false. |
@@ -92,6 +94,7 @@ response file supplies the authoritative result.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `sample_rate` | Required positive number | Project sample rate in Hz. |
+| `supports_project_imports` | Optional boolean | True when the worker understands project creation and ordered imports. For these requests the coordinator requires this acknowledgment before publication. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
@@ -110,6 +113,24 @@ Eligibility reasons are `unavailable_master_realtime_effect`,
 `unavailable_track_realtime_effect`, and `no_audio` (export only). Older v1
 workers may omit the interval and eligibility fields and ignore the optional
 progress request.
+
+### Import failures
+
+When an audio import fails, the worker can write an optional error response
+with `import_index` in place of `edit_index`. The coordinator requires an
+in-range index and one of `invalid_import_audio`, `invalid_import_track` or
+`import_overlap`. For example, the second import conflicted with an existing
+clip.
+
+```json
+{"error":{"reason":"import_overlap","import_index":1}}
+```
+
+The worker receives only private audio copies. Imports run before ordered
+edits. They cannot be combined with stem preparation or render requests.
+During dry runs the worker can execute them in a temporary project without
+saving or exporting. The coordinator rejects a successful legacy response
+that omits `supports_project_imports` for a creation or import request.
 
 ### Edit failures
 

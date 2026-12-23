@@ -110,6 +110,69 @@ tool accepts an `inputs` array and optional `workers`, `recover_autosave` and
 `include_clip_intervals`. Set `include_clip_intervals` per manifest job or for
 all inputs to the inspection tool.
 
+### Create a new project and import audio
+
+An updated worker advertises `create_import` in `audacity_capabilities` under
+`projects.worker.features`. Use this feature with the `projects` command or
+`audacity_process_projects` (file output must be enabled for MCP).
+
+```json
+{
+  "jobs": [
+    {
+      "create_sample_rate": 48000,
+      "output_project": "/audio/new.aup4",
+      "output_wav": "/audio/new.wav",
+      "imports": [
+        {"input": "/audio/dialogue.wav", "name": "Dialogue"},
+        {"input": "/audio/music.wav", "start_seconds": 0.5, "name": "Music"},
+        {"input": "/audio/dialogue-2.wav", "track": 0, "start_seconds": 6}
+      ],
+      "edits": [{"track": 1, "gain_db": -6}],
+      "include_clip_intervals": true
+    }
+  ]
+}
+```
+
+Set `create_sample_rate` to an integer from 1000 to 768000 Hz to create a
+project. Omit `input` and `recover_autosave`. A new `.aup4` can contain no
+tracks. An empty project has `no_audio` export eligibility until audio is added.
+Alternatively, specify `input` instead of `create_sample_rate` to import clips
+into a saved project's snapshot. Creation and import jobs require a project or
+WAV output, even during dry runs.
+
+Up to 128 `imports` run in array order before all `edits`. An import without
+`track` appends a mono or stereo track at the source sample rate. To insert a
+clip into an existing track, use its zero-based audio track index after previous
+imports. The track and source must have matching channel counts. Imported audio
+is resampled to the selected track's rate when necessary. `start_seconds`
+defaults to zero and is rounded to the nearest sample at the destination track
+rate. Playable audio must not overlap existing clips, and later clips are not
+moved. `name` changes the imported clip name and, for a new track, its track
+name. By default, the audio file's basename without its extension is used.
+Project WAV export continues to use the project sample rate.
+
+Imports accept readable mono or stereo WAV audio with finite samples. MP3,
+FLAC, Ogg Vorbis/Opus, AAC and M4A sources can also be imported when the
+optional FFmpeg decoder for their format is available. The coordinator
+decodes those sources into private float32 WAV files before native import. It
+reads each input through the configured read roots if filesystem scope is
+restricted. All audio sources are copied to private staging files before the
+worker opens them. Source project and audio files are preserved. The launcher
+also rejects batch dependencies between import source paths and output paths.
+
+Set `dry_run: true` on the batch to validate import positions, track indices,
+edit eligibility and output destinations on a disposable project. For a failed
+import, the result includes its zero-based `import_index`. `invalid_import_audio`
+identifies an unreadable or unsupported WAV, `invalid_import_track` a missing
+track or incompatible channel count, and `import_overlap` an occupied
+position. Missing or forbidden source paths report the usual input errors.
+A job with a rejected import publishes neither project nor WAV. Fix the source
+or the position and retry the job with a new destination if necessary.
+
+### Edit saved projects
+
 Edits use zero-based audio track indices. Apply a name, absolute gain from
 −60 to 36 dB, pan from −1 to 1, mute, or a split. Choose a nonnegative point
 strictly between a clip's start and end for splitting. Audacity snaps the split

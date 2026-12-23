@@ -12,17 +12,19 @@ import (
 const workerProtocolVersion = "1"
 
 type workerRequest struct {
-	StemSnapshot         string       `json:"stem_snapshot,omitempty"`
-	StemTrack            *int         `json:"stem_track,omitempty"`
-	Input                string       `json:"input"`
-	StagedProject        string       `json:"staged_project"`
-	StagedWAV            string       `json:"staged_wave,omitempty"`
-	SaveProject          bool         `json:"save_project"`
-	RecoverAutosave      bool         `json:"recover_autosave"`
-	Edits                []workerEdit `json:"edits"`
-	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
-	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
-	ReportExport         bool         `json:"report_export_progress,omitempty"`
+	StemSnapshot         string         `json:"stem_snapshot,omitempty"`
+	StemTrack            *int           `json:"stem_track,omitempty"`
+	Input                string         `json:"input"`
+	CreateSampleRate     *int           `json:"create_sample_rate,omitempty"`
+	Imports              []workerImport `json:"imports,omitempty"`
+	StagedProject        string         `json:"staged_project"`
+	StagedWAV            string         `json:"staged_wave,omitempty"`
+	SaveProject          bool           `json:"save_project"`
+	RecoverAutosave      bool           `json:"recover_autosave"`
+	Edits                []workerEdit   `json:"edits"`
+	PreflightEdits       []workerEdit   `json:"preflight_edits,omitempty"`
+	IncludeClipIntervals bool           `json:"include_clip_intervals,omitempty"`
+	ReportExport         bool           `json:"report_export_progress,omitempty"`
 }
 
 type workerEdit struct {
@@ -38,6 +40,7 @@ type workerEdit struct {
 func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 	request := workerRequest{
 		Input:                source,
+		CreateSampleRate:     job.CreateSampleRate,
 		StagedProject:        project,
 		StagedWAV:            wav,
 		SaveProject:          job.OutputProject != "",
@@ -67,6 +70,7 @@ type workerStem struct {
 }
 
 type workerResponse struct {
+	SupportsProjectImports bool          `json:"supports_project_imports,omitempty"`
 	Stem                   *workerStem   `json:"stem,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`

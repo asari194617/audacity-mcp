@@ -29,7 +29,7 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		job.OutputProject, job.OutputWAV = "", ""
 	}
 	var source string
-	if e.policy == nil {
+	if e.policy == nil && job.CreateSampleRate == nil {
 		source, err = localProjectInput(job.Input)
 		if err != nil {
 			return result, jobs.InputError(err)
@@ -55,13 +55,20 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 		defer wav.close()
 	}
-	if e.policy != nil {
+	if e.policy != nil && job.CreateSampleRate == nil {
 		source = filepath.Join(scratch, "source"+strings.ToLower(filepath.Ext(job.Input)))
 		if err := copyScopedProject(ctx, e.policy, job.Input, source); err != nil {
 			return result, jobs.InputError(err)
 		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
+	for index, spec := range job.Imports {
+		staged, err := stageImport(ctx, e.policy, scratch, index, spec)
+		if err != nil {
+			return JobResult{ImportIndex: &index}, err
+		}
+		request.Imports = append(request.Imports, staged)
+	}
 	if dryRun {
 		request.PreflightEdits, request.Edits = request.Edits, nil
 	}
@@ -99,9 +106,24 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 }
 
 func validateJob(job Job) error {
-	extension := strings.ToLower(filepath.Ext(job.Input))
-	if extension != ".aup3" && extension != ".aup4" {
-		return errors.New("input must be an .aup3 or .aup4 project")
+	if job.CreateSampleRate != nil {
+		if job.Input != "" || job.RecoverAutosave {
+			return errors.New("create_sample_rate cannot be combined with input or recover_autosave")
+		}
+		if *job.CreateSampleRate < MinProjectRate || *job.CreateSampleRate > MaxProjectRate {
+			return fmt.Errorf("create_sample_rate must be between %d and %d Hz", MinProjectRate, MaxProjectRate)
+		}
+		if job.OutputProject == "" && job.OutputWAV == "" {
+			return errors.New("create_sample_rate requires an output path")
+		}
+	} else {
+		extension := strings.ToLower(filepath.Ext(job.Input))
+		if extension != ".aup3" && extension != ".aup4" {
+			return errors.New("input must be an .aup3 or .aup4 project")
+		}
+	}
+	if err := validateImports(job); err != nil {
+		return err
 	}
 	if job.OutputProject != "" && !strings.EqualFold(filepath.Ext(job.OutputProject), ".aup4") {
 		return errors.New("Audacity 4 saves edited projects with the .aup4 extension")

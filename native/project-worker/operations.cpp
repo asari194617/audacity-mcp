@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -93,6 +94,75 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
         result.push_back(track);
     }
     return result;
+}
+
+void importAudio(AudacityProject& project, const std::vector<AudioImport>& imports)
+{
+    auto& list = TrackList::Get(project);
+    for (size_t index = 0; index < imports.size(); ++index) {
+        const auto& spec = imports[index];
+        SF_INFO info{};
+        const auto file = std::unique_ptr<SNDFILE, decltype(&sf_close)>{
+            sf_open(spec.input.toUtf8().constData(), SFM_READ, &info), sf_close
+        };
+        const auto format = info.format & SF_FORMAT_TYPEMASK;
+        if (!file || info.frames <= 0 || info.channels < 1 || info.channels > 2
+            || info.samplerate < 1 || info.samplerate > 768000
+            || (format != SF_FORMAT_WAV && format != SF_FORMAT_WAVEX)) {
+            throw ImportError{"invalid_import_audio", index, "cannot open a supported mono or stereo WAV"};
+        }
+        WaveTrack* target = nullptr;
+        if (spec.track) {
+            const auto tracks = waveTracks(project);
+            if (static_cast<size_t>(*spec.track) >= tracks.size()) {
+                throw ImportError{"invalid_import_track", index, "import track index does not exist"};
+            }
+            target = tracks[*spec.track];
+            if (target->NChannels() != static_cast<size_t>(info.channels)) {
+                throw ImportError{"invalid_import_track", index, "import channels do not match the destination track"};
+            }
+        }
+        const auto imported = WaveTrackFactory::Get(project).Create(info.channels, floatSample, info.samplerate);
+        constexpr sf_count_t blockFrames = 8192;
+        std::vector<float> samples(blockFrames * info.channels);
+        sf_count_t remaining = info.frames;
+        while (remaining > 0) {
+            const auto requested = std::min(blockFrames, remaining);
+            const auto read = sf_readf_float(file.get(), samples.data(), requested);
+            if (read != requested || !std::all_of(samples.begin(), samples.begin() + read * info.channels,
+                    [](float sample) { return std::isfinite(sample); })) {
+                throw ImportError{"invalid_import_audio", index, "audio import contains truncated or non-finite samples"};
+            }
+            for (int channel = 0; channel < info.channels; ++channel) {
+                imported->Append(channel, reinterpret_cast<constSamplePtr>(samples.data() + channel),
+                                 floatSample, static_cast<size_t>(read), info.channels);
+            }
+            remaining -= read;
+        }
+        imported->Flush();
+        if (target && target->GetRate() != imported->GetRate()) {
+            imported->Resample(static_cast<int>(target->GetRate()));
+        }
+        const auto clip = imported->GetClip(0);
+        if (!clip || clip->GetPlayEndTime() <= clip->GetPlayStartTime()) {
+            throw ImportError{"invalid_import_audio", index, "audio import has no playable samples"};
+        }
+        const auto start = std::round(spec.startSeconds * imported->GetRate()) / imported->GetRate();
+        clip->SetPlayStartTime(start);
+        clip->SetName(wxPath(spec.name));
+        if (!target) {
+            imported->SetName(wxPath(spec.name));
+            list.Add(imported);
+            continue;
+        }
+        // Insertion preserves all previous clips and does not ripple the
+        // timeline. Reject overlap before transferring the new clip.
+        if (!target->IsEmpty(start, clip->GetPlayEndTime())) {
+            throw ImportError{"import_overlap", index, "import overlaps existing audio"};
+        }
+        imported->RemoveInterval(clip);
+        target->InsertInterval(clip, true);
+    }
 }
 
 void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
@@ -297,12 +367,12 @@ Response runProject(const Request& request)
     if (!request.stemSnapshot.isEmpty()) {
         snapshot(request.input, request.stemSnapshot);
         snapshot(request.stemSnapshot, request.stagedProject);
-    } else {
+    } else if (!request.createSampleRate) {
         snapshot(request.input, request.stagedProject);
     }
     const auto copy = request.stagedProject.toStdString();
     au::au3::Au3ProjectAccessor accessor(muse::modularity::globalCtx());
-    const auto load = accessor.load(copy, !request.recoverAutosave);
+    const auto load = request.createSampleRate ? accessor.open() : accessor.load(copy, !request.recoverAutosave);
     if (!load) {
         throw std::runtime_error("Audacity could not open the project snapshot: " + load.text());
     }
@@ -311,9 +381,13 @@ Response runProject(const Request& request)
         ~Close() { accessor.close(); }
     } close{accessor};
     auto& project = *reinterpret_cast<AudacityProject*>(accessor.au3ProjectPtr());
-    if (ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
+    if (!request.createSampleRate && ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
         throw std::runtime_error("project has no saved document; use recover_autosave for recoverable projects");
     }
+    if (request.createSampleRate) {
+        ProjectRate::Get(project).SetRate(*request.createSampleRate);
+    }
+    importAudio(project, request.imports);
     const auto tracks = waveTracks(project);
     if (request.saveProject) {
         if (auto blocker = saveBlocker(project, tracks)) {

@@ -85,10 +85,31 @@ Edit parseEdit(const QJsonValue& field)
     return {track, name, gain, pan, mute, split};
 }
 
+AudioImport parseImport(const QJsonValue& field)
+{
+    if (!field.isObject()) {
+        throw std::runtime_error("each import must be an object");
+    }
+    const auto object = field.toObject();
+    std::optional<int> track;
+    if (object.contains("track")) {
+        track = object.value("track").toInt(-1);
+        if (*track < 0) {
+            throw std::runtime_error("import track must be a nonnegative audio track index");
+        }
+    }
+    const auto name = object.value("name").toString();
+    if (name.trimmed().isEmpty() || name.toUtf8().size() > maxNameBytes || name.contains(QChar::Null)) {
+        throw std::runtime_error("invalid import name");
+    }
+    const auto start = numericEditField(object, "start_seconds", 0, 1e9).value_or(0.0);
+    return {pathField(object, "input", true), track, start, name};
+}
+
 Request parseRequest(const QJsonObject& object)
 {
     Request request{
-        pathField(object, "input", true),
+        pathField(object, "input", false),
         pathField(object, "staged_project", true),
         pathField(object, "staged_wave", false),
         booleanField(object, "save_project").value_or(false),
@@ -98,7 +119,27 @@ Request parseRequest(const QJsonObject& object)
         booleanField(object, "report_export_progress").value_or(false),
         pathField(object, "stem_snapshot", false),
         std::nullopt,
+        std::nullopt,
+        {},
     };
+    if (object.contains("create_sample_rate")) {
+        request.createSampleRate = object.value("create_sample_rate").toInt(-1);
+        if (*request.createSampleRate < 1000 || *request.createSampleRate > 768000
+            || !request.input.isEmpty() || request.recoverAutosave) {
+            throw std::runtime_error("invalid create_sample_rate or existing project options");
+        }
+    } else if (request.input.isEmpty()) {
+        throw std::runtime_error("input or create_sample_rate is required");
+    }
+    if (object.contains("imports")) {
+        const auto imports = object.value("imports");
+        if (!imports.isArray() || imports.toArray().size() > 128) {
+            throw std::runtime_error("imports must be an array of at most 128 audio files");
+        }
+        for (const auto& item : imports.toArray()) {
+            request.imports.push_back(parseImport(item));
+        }
+    }
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -120,7 +161,7 @@ Request parseRequest(const QJsonObject& object)
         }
     }
     if ((!request.stemSnapshot.isEmpty() && !request.stagedWave.isEmpty())
-        || ((!request.stemSnapshot.isEmpty() || request.stemTrack) && (request.saveProject || !edits.toArray().isEmpty()))) {
+        || ((!request.stemSnapshot.isEmpty() || request.stemTrack) && (request.saveProject || !edits.toArray().isEmpty() || request.createSampleRate || !request.imports.empty()))) {
         throw std::runtime_error("stem preparation and export must be separate from saves and edits");
     }
     if (edits.isNull() || edits.isUndefined()) {
@@ -215,6 +256,7 @@ void writeResponse(const QString& path, const Response& response)
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_project_imports", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {
@@ -240,6 +282,14 @@ void writeEditError(const QString& path, const EditError& error)
     const QJsonObject detail{
         {"reason", QString::fromLatin1(error.reason)},
         {"edit_index", static_cast<int>(error.index)},
+    };
+    writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
+}
+void writeImportError(const QString& path, const ImportError& error)
+{
+    const QJsonObject detail{
+        {"reason", QString::fromLatin1(error.reason)},
+        {"import_index", static_cast<int>(error.index)},
     };
     writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
 }

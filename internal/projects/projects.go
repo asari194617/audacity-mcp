@@ -140,6 +140,9 @@ func destinationConflicts(batchJobs []Job, policy *filescope.Policy) batchpaths.
 			input = filepath.Clean(input)
 		}
 		paths[index] = batchpaths.Job{Input: input, Outputs: []string{job.OutputProject, job.OutputWAV}}
+		for _, spec := range job.Imports {
+			paths[index].AdditionalInputs = append(paths[index].AdditionalInputs, spec.Input)
+		}
 	}
 	return batchpaths.FindConflicts(paths, true, policy)
 }

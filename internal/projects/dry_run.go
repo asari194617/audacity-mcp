@@ -18,7 +18,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 
 	// Probe the plan even when a destination is occupied. No caller output
 	// path is used for staging, so these findings are independent.
-	var editErr error
+	var editErr, importErr error
 	switch {
 	case workerErr != nil:
 		validation.Record("worker", workerErr)
@@ -30,11 +30,23 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		result, inspectionErr = e.runJob(ctx, worker, job, responseBytes, true)
 		// A specific edit rejection means the worker opened the project.
 		// A generic failure can also indicate an unreadable project.
-		switch jobs.NewOutcome(inspectionErr).ErrorCode {
-		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
+		switch {
+		case result.ImportIndex != nil:
+			importErr, inspectionErr = inspectionErr, nil
+		case result.EditIndex != nil:
 			editErr, inspectionErr = inspectionErr, nil
 		}
 		validation.Record("project", inspectionErr)
+	}
+	if len(job.Imports) > 0 {
+		switch {
+		case importErr != nil:
+			validation.Record("imports", importErr)
+		case validation.Err != nil:
+			validation.Skip("imports", "prerequisite_failed")
+		default:
+			validation.Record("imports", nil)
+		}
 	}
 	if len(job.Edits) > 0 {
 		switch {

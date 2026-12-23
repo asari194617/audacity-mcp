@@ -18,6 +18,7 @@ from e2e_support import cli_call
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
+from project_creation_checks import check_project_creation
 from stem_checks import check_stems
 
 
@@ -618,6 +619,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_clip_intervals(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
+        check_project_creation(cli, environment, folder, manifest, mcp_call)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")

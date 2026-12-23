@@ -30,6 +30,21 @@ struct EditError final : std::runtime_error {
     std::size_t index;
 };
 
+struct AudioImport {
+    QString input;
+    std::optional<int> track;
+    double startSeconds;
+    QString name;
+};
+
+struct ImportError final : std::runtime_error {
+    ImportError(const char* reason, std::size_t index, const char* diagnostic)
+        : std::runtime_error(diagnostic), reason{reason}, index{index} {}
+
+    const char* reason;
+    std::size_t index;
+};
+
 struct Request {
     QString input;
     QString stagedProject;
@@ -41,6 +56,8 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    std::optional<int> createSampleRate;
+    std::vector<AudioImport> imports;
 };
 
 struct ClipInterval {
@@ -90,4 +107,5 @@ Request readRequest(const QString& path);
 void writeExportProgress(int percent);
 void writeResponse(const QString& path, const Response& response);
 void writeEditError(const QString& path, const EditError& error);
+void writeImportError(const QString& path, const ImportError& error);
 } // namespace project_worker

@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,6 +40,13 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
+		if len(request.Imports) > 0 && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 {
+			if response, readErr := readWorkerResponse(responsePath, responseBytes); readErr == nil {
+				if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
+					return JobResult{ImportIndex: index}, importErr
+				}
+			}
+		}
 		edits := request.Edits
 		if len(request.PreflightEdits) > 0 {
 			edits = request.PreflightEdits
@@ -54,6 +62,9 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if err != nil {
 		writeWorkerLog(e.debugDir, "decode worker response", err, &stdout, &stderr)
 		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("could not decode Audacity worker response", err))
+	}
+	if (request.CreateSampleRate != nil || len(request.Imports) > 0) && !decoded.SupportsProjectImports {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("upgrade the Audacity project worker for project creation and audio import"))
 	}
 	return decoded.jobResult(), nil
 }

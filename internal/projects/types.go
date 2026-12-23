@@ -29,14 +29,24 @@ type Edit struct {
 	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
 }
 
+// Import adds one audio source as a new clip before ordered project edits.
+type Import struct {
+	Input        string  `json:"input"`
+	Track        *int    `json:"track,omitempty"`
+	StartSeconds float64 `json:"start_seconds,omitempty"`
+	Name         string  `json:"name,omitempty"`
+}
+
 type Job struct {
-	ID                   string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input                string `json:"input"`
-	OutputProject        string `json:"output_project,omitempty"`
-	OutputWAV            string `json:"output_wav,omitempty"`
-	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
-	Edits                []Edit `json:"edits,omitempty"`
-	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	ID                   string   `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input                string   `json:"input,omitempty"`
+	CreateSampleRate     *int     `json:"create_sample_rate,omitempty"`
+	Imports              []Import `json:"imports,omitempty"`
+	OutputProject        string   `json:"output_project,omitempty"`
+	OutputWAV            string   `json:"output_wav,omitempty"`
+	RecoverAutosave      bool     `json:"recover_autosave,omitempty"`
+	Edits                []Edit   `json:"edits,omitempty"`
+	IncludeClipIntervals bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
 }
 
 type Batch struct {
@@ -80,6 +90,7 @@ type JobResult struct {
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
+	ImportIndex  *int         `json:"import_index,omitempty" jsonschema:"Zero-based position of the rejected import."`
 	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
 	Checks       []jobs.Check `json:"checks,omitempty"`
 	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
