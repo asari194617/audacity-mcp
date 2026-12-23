@@ -7,6 +7,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -16,6 +17,7 @@ const Version = "0.3.0"
 type Options struct {
 	FileOutput    bool
 	DesktopWrites bool
+	Transport     *transport.Controller
 }
 
 func New(controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, enableWrites bool) *mcp.Server {
@@ -32,5 +34,9 @@ func NewWithOptions(controller *desktop.Controller, engine *audio.Engine, projec
 	registerDesktopTools(service, controller, options.DesktopWrites, reducedDetail)
 	registerWAVTools(service, engine, options.FileOutput, reducedDetail)
 	registerProjectTools(service, projectEngine, options.FileOutput, reducedDetail)
+	if options.Transport == nil {
+		options.Transport = transport.New(engine, projectEngine)
+	}
+	registerTransportTools(service, options.Transport, options.FileOutput, reducedDetail)
 	return service
 }

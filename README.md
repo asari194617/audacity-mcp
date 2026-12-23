@@ -241,6 +241,14 @@ The launcher unpacks the signed worker and its libraries into a private
 temporary directory when first needed. It runs a worker process per project
 job and removes the runtime directory when it exits.
 
+## Headless playback
+
+Use [headless transport](docs/headless-transport.md) to load a WAV or saved
+project mix and play, pause, seek or loop a timeline interval through the
+default macOS audio output. The CLI provides an interactive JSON-lines
+session with `audacity-desktop-mcp transport`. MCP playback control uses
+`--enable-file-output`.
+
 ## Codex and other MCP clients
 
 For Homebrew `v0.3.0`, register the stable path as a local stdio server.
@@ -287,6 +295,8 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
 | `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
+| `audacity_transport_status` | Inspects the independent headless playback cursor, selection, and loop |
+| `audacity_transport` | Controls headless WAV or saved-project playback with file output enabled |
 | `audacity_status` | Reports desktop status, Accessibility and window observations |
 | `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
 | `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |

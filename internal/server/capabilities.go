@@ -51,13 +51,14 @@ type capabilityReport struct {
 	WAV                      wavCapabilities       `json:"wav"`
 	Projects                 projectCapabilities   `json:"projects"`
 	Desktop                  desktopCapabilities   `json:"desktop"`
+	Transport                availability          `json:"transport"`
 }
 
 func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
 	local := false
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_capabilities",
-		Description: "Check WAV, saved-project, and desktop readiness before choosing a workflow. Reports supported formats, limits, filesystem scope, Accessibility, and project worker compatibility.",
+		Description: "Check WAV, saved-project, headless playback, and desktop readiness before choosing a workflow. Reports supported formats, limits, filesystem scope, Accessibility, and project worker compatibility.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, capabilityReport, error) {
 		const fileSetup = "Enable file output in the MCP server configuration to use this tool."
@@ -90,6 +91,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 		return nil, capabilityReport{
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
+			Transport:                transportAvailability(engine, options),
 			WAV: wavCapabilities{
 				Generate:       writeAvailability(wavGenerate, options.FileOutput, fileSetup),
 				GeneratorTypes: audio.GeneratorTypes(),
