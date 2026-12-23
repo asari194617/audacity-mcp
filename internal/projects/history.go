@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -134,6 +135,11 @@ func (e *Engine) saveHistorySnapshot(ctx context.Context, request HistoryRequest
 	} else {
 		if state.CurrentIndex+1 >= MaxHistorySnapshots {
 			return historyFailure(invalidHistory(fmt.Errorf("history is limited to %d snapshots", MaxHistorySnapshots)))
+		}
+		for _, snapshot := range state.Snapshots {
+			if request.OutputProject == snapshot.Project {
+				return historyFailure(jobs.WithCode(jobs.OutputExists, errors.New("history output path already identifies a snapshot")))
+			}
 		}
 		current := state.Snapshots[state.CurrentIndex]
 		job.Input, job.historyInputSHA, job.Edits = current.Project, current.SHA256, request.Edits
@@ -315,11 +321,14 @@ func (e *Engine) verifyHistorySnapshot(ctx context.Context, snapshot HistorySnap
 	if e.policy == nil {
 		parent, err = os.OpenRoot(filepath.Dir(snapshot.Project))
 		name = filepath.Base(snapshot.Project)
+		if err != nil {
+			return jobs.InputError(diagnostic.FileError("open history snapshot directory", err))
+		}
 	} else {
 		parent, name, err = e.policy.OpenInputDirectory(snapshot.Project)
-	}
-	if err != nil {
-		return jobs.InputError(diagnostic.FileError("open history snapshot directory", err))
+		if err != nil {
+			return jobs.InputError(err)
+		}
 	}
 	defer parent.Close()
 	var digest string
@@ -338,11 +347,21 @@ func (e *Engine) verifyHistorySnapshot(ctx context.Context, snapshot HistorySnap
 }
 
 func historyFileDigest(ctx context.Context, path string) (string, error) {
-	file, err := os.Open(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", diagnostic.FileError("inspect project snapshot for fingerprinting", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", errors.New("project snapshot must be a nonempty regular file")
+	}
+	file, opened, err := filescope.OpenRegular(nil, path)
 	if err != nil {
 		return "", diagnostic.FileError("open project snapshot for fingerprinting", err)
 	}
 	defer file.Close()
+	if !os.SameFile(info, opened) {
+		return "", errors.New("project snapshot changed before fingerprinting")
+	}
 	return historyDigest(ctx, file)
 }
 

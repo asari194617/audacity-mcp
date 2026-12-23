@@ -100,6 +100,18 @@ func TestHistoryDetectsSnapshotChangesAndSidecars(t *testing.T) {
 	engine := NewEngine(testWorker(t))
 	first := historyAction(t, engine, HistoryRequest{Action: "begin", Input: input, OutputProject: initial})
 	second := historyAction(t, engine, historyEdit(first.State, edited))
+	if err := os.Remove(initial); err != nil {
+		t.Fatal(err)
+	}
+	if result, _ := engine.History(t.Context(), historyEdit(second.State, initial)); result.ErrorCode != jobs.OutputExists {
+		t.Fatalf("reused missing history path: %+v", result)
+	}
+	if _, err := os.Lstat(initial); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected output", err)
+	}
+	if err := os.WriteFile(initial, []byte("saved project"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(edited, []byte("changed project"), 0600); err != nil {
 		t.Fatal(err)
 	}
