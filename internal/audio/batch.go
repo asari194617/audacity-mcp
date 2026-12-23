@@ -24,7 +24,8 @@ const (
 
 type Job struct {
 	ID            string         `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input         string         `json:"input"`
+	Input         string         `json:"input,omitempty"`
+	Generator     *Generator     `json:"generator,omitempty"`
 	Output        string         `json:"output"`
 	StartSeconds  *float64       `json:"start_seconds,omitempty"`
 	EndSeconds    *float64       `json:"end_seconds,omitempty"`

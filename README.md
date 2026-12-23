@@ -140,6 +140,9 @@ with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
 and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
 
+[Generate tone, noise, and silence](docs/generation.md) as new WAV files by
+using a `generator` object in place of the input path.
+
 ### WAV inspection and output in v0.3.0
 
 Check the format, [measure levels](docs/audio-analysis.md)

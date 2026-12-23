@@ -67,8 +67,8 @@ func wavBatchSchema() *jsonschema.Schema {
 	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent WAV jobs. Output paths must be unique within the batch.")
 
 	job := jobs.Items.Properties
-	job["input"].MinLength = jsonschema.Ptr(1)
-	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP."
+	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP. Supply either input or generator."
+	describeGenerator(jobs.Items)
 	job["output"].MinLength = jsonschema.Ptr(1)
 	job["output"].Description = "New .wav path, with a case-insensitive extension. Emits 32-bit float audio at the source sample rate. Use an absolute path for MCP."
 	job["start_seconds"].Minimum = jsonschema.Ptr(0.)

@@ -52,6 +52,9 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err := ctx.Err(); err != nil {
 		return JobResult{}, err
 	}
+	if job.Generator != nil {
+		return e.generateWAV(ctx, job)
+	}
 	if err := validateJob(job); err != nil {
 		return JobResult{}, err
 	}

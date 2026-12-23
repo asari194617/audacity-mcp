@@ -24,7 +24,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
-  batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
+  batch [MANIFEST.json|-]              Process independent WAV or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
   project-licenses                    Print embedded project runtime notices

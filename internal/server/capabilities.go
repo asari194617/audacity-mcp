@@ -18,11 +18,13 @@ type availability struct {
 }
 
 type wavCapabilities struct {
-	Inspect       availability `json:"inspect"`
-	Process       availability `json:"process"`
-	InputFormats  []string     `json:"input_formats"`
-	OutputFormats []string     `json:"output_formats"`
-	Limits        audio.Limits `json:"limits"`
+	Generate       availability `json:"generate"`
+	GeneratorTypes []string     `json:"generator_types"`
+	Inspect        availability `json:"inspect"`
+	Process        availability `json:"process"`
+	InputFormats   []string     `json:"input_formats"`
+	OutputFormats  []string     `json:"output_formats"`
+	Limits         audio.Limits `json:"limits"`
 }
 
 type projectCapabilities struct {
@@ -76,6 +78,10 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				projectProcess = noOutput
 			}
 		}
+		wavGenerate := availability{Available: true}
+		if scope.Mode == "restricted" && len(scope.OutputRoots) == 0 {
+			wavGenerate = availability{Reason: "output_roots_required", SetupHint: "Configure MCP output roots to create artifacts."}
+		}
 		if reducedDetail {
 			scope.ReadRoots, scope.OutputRoots = []string{}, []string{}
 		}
@@ -85,11 +91,13 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
 			WAV: wavCapabilities{
-				Inspect:       wavInspect,
-				Process:       writeAvailability(wavProcess, options.FileOutput, fileSetup),
-				InputFormats:  []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
-				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit"},
-				Limits:        engine.Limits(),
+				Generate:       writeAvailability(wavGenerate, options.FileOutput, fileSetup),
+				GeneratorTypes: audio.GeneratorTypes(),
+				Inspect:        wavInspect,
+				Process:        writeAvailability(wavProcess, options.FileOutput, fileSetup),
+				InputFormats:   []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
+				OutputFormats:  []string{"RIFF/WAVE IEEE float 32-bit"},
+				Limits:         engine.Limits(),
 			},
 			Projects: projectCapabilities{
 				Inspect:       projectInspect,
