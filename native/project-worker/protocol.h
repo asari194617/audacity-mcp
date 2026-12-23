@@ -41,6 +41,7 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    bool floatWave = false;
 };
 
 struct ClipInterval {
@@ -84,6 +85,7 @@ struct Response {
     int labelCount;
     Eligibility eligibility;
     std::optional<StemFormat> stem;
+    std::optional<StemFormat> exportSource;
 };
 
 Request readRequest(const QString& path);

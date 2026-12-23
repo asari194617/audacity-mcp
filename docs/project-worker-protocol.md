@@ -50,6 +50,7 @@ prevents a mixed render from appearing at a stem destination.
 | `input` | Required nonempty string | Source Audacity project path. The worker reads it through SQLite. |
 | `staged_project` | Required nonempty string | Fresh path for the private project snapshot, including inspection jobs. |
 | `staged_wave` | Optional string | Fresh path for WAV export. Defaults to an empty string. |
+| `float_wave` | Optional boolean | Render the private intermediate WAV in IEEE float32 for configurable export. Requires `staged_wave`. Defaults to false. |
 | `save_project` | Optional boolean | Save the edited snapshot as an Audacity 4 project. Defaults to false. |
 | `include_clip_intervals` | Optional boolean | Include trimmed clip intervals in the track descriptions. Defaults to false. |
 | `report_export_progress` | Optional boolean | Emit WAV export progress on stdout during export. Defaults to false. |
@@ -92,6 +93,7 @@ response file supplies the authoritative result.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `sample_rate` | Required positive number | Project sample rate in Hz. |
+| `export_source` | Optional object | Mix dimensions after edits and before realtime tails. Contains `sample_rate`, `channels`, `frames` and `encoding: "float32"`. Its presence acknowledges support for float32 intermediate renders. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
@@ -110,6 +112,14 @@ Eligibility reasons are `unavailable_master_realtime_effect`,
 `unavailable_track_realtime_effect`, and `no_audio` (export only). Older v1
 workers may omit the interval and eligibility fields and ignore the optional
 progress request.
+
+### Configurable export extension
+
+The coordinator requests `float_wave` for a configurable mix export and checks
+the worker's `export_source` acknowledgement and the actual float32 header
+before converting the private output. It rejects an older worker without the
+acknowledgement before publishing any artifacts. Dry-run inspection uses the
+same dimensions for validation without rendering audio.
 
 ### Edit failures
 

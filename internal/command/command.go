@@ -24,6 +24,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
+  export-formats                       List WAV export encodings and options
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
@@ -106,6 +107,11 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "export-formats":
+		if len(args) != 1 {
+			return inputError(diagnostics, "export-formats takes no arguments")
+		}
+		value = audio.ExportFormats()
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")

@@ -35,7 +35,7 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 		} else {
 			effectFrames = end - start
 			validation.Record("trim", nil)
-			result.Frames = validateWAVOutput(&validation, w, effectFrames, job.Preview)
+			result.Frames = validateExportWAVOutput(&validation, w, effectFrames, job.Preview, job.Export, &result)
 		}
 		if len(job.Effects) > MaxEffects {
 			validation.Skip("effects", "prerequisite_failed")
@@ -63,6 +63,10 @@ func skipWAVOutput(validation *jobs.Validation, preview *Preview) {
 
 // Effects use the full trimmed clip. Only the excerpt must fit the output RIFF.
 func validateWAVOutput(validation *jobs.Validation, w wave, trimmedFrames int64, preview *Preview) int64 {
+	return validateExportWAVOutput(validation, w, trimmedFrames, preview, nil, nil)
+}
+
+func validateExportWAVOutput(validation *jobs.Validation, w wave, trimmedFrames int64, preview *Preview, settings *ExportSettings, result *JobResult) int64 {
 	start, end, err := previewRange(w.rate, trimmedFrames, preview)
 	if err != nil {
 		validation.Record("preview", jobs.WithCode(jobs.InvalidJob, err))
@@ -71,6 +75,20 @@ func validateWAVOutput(validation *jobs.Validation, w wave, trimmedFrames int64,
 	}
 	if preview != nil {
 		validation.Record("preview", nil)
+	}
+	if settings != nil {
+		plan, err := planExport(w, start, end, settings, EncodingFloat32)
+		if err != nil {
+			validation.Record("export", jobs.WithCode(jobs.InvalidJob, err))
+			validation.Skip("wav_size", "prerequisite_failed")
+			return 0
+		}
+		validation.Record("export", nil)
+		validation.Record("wav_size", nil)
+		info := plan.info()
+		result.Export = &info
+		result.SampleRate, result.Channels = info.SampleRate, info.Channels
+		return info.Frames
 	}
 	validation.Record("wav_size", writeWaveHeader(io.Discard, w, end-start))
 	return end - start

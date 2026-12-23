@@ -3,6 +3,7 @@ package projects
 import (
 	"time"
 
+	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
@@ -30,13 +31,14 @@ type Edit struct {
 }
 
 type Job struct {
-	ID                   string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input                string `json:"input"`
-	OutputProject        string `json:"output_project,omitempty"`
-	OutputWAV            string `json:"output_wav,omitempty"`
-	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
-	Edits                []Edit `json:"edits,omitempty"`
-	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	ID                   string                `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input                string                `json:"input"`
+	OutputProject        string                `json:"output_project,omitempty"`
+	OutputWAV            string                `json:"output_wav,omitempty"`
+	Export               *audio.ExportSettings `json:"export,omitempty"`
+	RecoverAutosave      bool                  `json:"recover_autosave,omitempty"`
+	Edits                []Edit                `json:"edits,omitempty"`
+	IncludeClipIntervals bool                  `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
 }
 
 type Batch struct {
@@ -78,19 +80,21 @@ type Eligibility struct {
 type JobResult struct {
 	stem                   *workerStem
 	supportsPreflightEdits bool
+	exportSource           *audio.ExportInfo
 
 	jobs.JobOutcome
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
-	Checks       []jobs.Check `json:"checks,omitempty"`
-	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
-	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
-	ProjectSaved bool         `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
-	WAVExported  bool         `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
-	SampleRate   float64      `json:"sample_rate,omitempty"`
-	LabelCount   int          `json:"label_count"`
-	Tracks       []Track      `json:"tracks"`
-	Eligibility  *Eligibility `json:"eligibility,omitempty"`
+	EditIndex    *int              `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	Checks       []jobs.Check      `json:"checks,omitempty"`
+	Input        string            `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	SavedProject string            `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
+	ExportedWAV  string            `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
+	Export       *audio.ExportInfo `json:"export,omitempty"`
+	ProjectSaved bool              `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
+	WAVExported  bool              `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
+	SampleRate   float64           `json:"sample_rate,omitempty"`
+	LabelCount   int               `json:"label_count"`
+	Tracks       []Track           `json:"tracks"`
+	Eligibility  *Eligibility      `json:"eligibility,omitempty"`
 }
 
 type BatchResult struct {

@@ -178,8 +178,10 @@ Classic mono and stereo inputs keep a classic WAV header. Multichannel or
 WAVE_FORMAT_EXTENSIBLE inputs produce extensible float WAV. A source speaker
 mask is preserved when it assigns each channel to a defined WAV speaker
 position. Missing or invalid masks produce an unspecified layout. The renderer
-writes new headers and audio data and drops ancillary RIFF chunks such as cue
-points, broadcast metadata, and INFO tags.
+writes new headers and audio data, dropping source ancillary RIFF chunks such
+as cue points, broadcast metadata, and INFO tags. Use
+[export settings](docs/export-settings.md) for an alternate sample rate,
+channel mapping, WAV PCM encoding or caller-supplied metadata.
 
 The default is up to four workers per batch. The server shares a
 process-wide limit across requests, capped at 16 or the available Go CPU
@@ -228,6 +230,9 @@ audacity-desktop-mcp projects - <<'JSON'
 {"jobs":[{"input":"project.aup3"}]}
 JSON
 ```
+
+Use [export settings](docs/export-settings.md) to choose a source timeline
+range, sample rate, channels, encoding and metadata for a project mix.
 
 For separate, synchronized WAVs, use [`stems`](docs/stems.md) with one new
 output path per selected audio track.

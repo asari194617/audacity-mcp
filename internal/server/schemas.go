@@ -70,7 +70,7 @@ func wavBatchSchema() *jsonschema.Schema {
 	job["input"].MinLength = jsonschema.Ptr(1)
 	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP."
 	job["output"].MinLength = jsonschema.Ptr(1)
-	job["output"].Description = "New .wav path, with a case-insensitive extension. Emits 32-bit float audio at the source sample rate. Use an absolute path for MCP."
+	job["output"].Description = "New .wav path, with a case-insensitive extension. Defaults to 32-bit float audio at the source sample rate; use export to customize. Use an absolute path for MCP."
 	job["start_seconds"].Minimum = jsonschema.Ptr(0.)
 	job["start_seconds"].Description = "Trim start in seconds from the source beginning. Omit or use null to begin at zero. Both bounds must be within the source duration and round to frames at least one frame apart, with start before end."
 	job["end_seconds"].Minimum = jsonschema.Ptr(0.)
@@ -90,7 +90,24 @@ func wavBatchSchema() *jsonschema.Schema {
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
 	describeNormalization(job["normalization"])
+	describeExport(job["export"], "Configure the rendered selection after effects, normalization and preview. Defaults to float32 WAV.")
 	return schema
+}
+
+func describeExport(schema *jsonschema.Schema, description string) {
+	schema.Description = description
+	encodings := schema.Properties["encoding"]
+	for _, encoding := range audio.ExportFormats().Encodings {
+		encodings.Enum = append(encodings.Enum, encoding)
+	}
+	format := audio.ExportFormats()
+	rate := schema.Properties["sample_rate"]
+	rate.Minimum, rate.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(format.MaxSampleRate))
+	channels := schema.Properties["channels"]
+	channels.Minimum, channels.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(format.MaxChannels))
+	for _, key := range []string{"start_seconds", "end_seconds"} {
+		schema.Properties[key].Minimum = jsonschema.Ptr(0.)
+	}
 }
 
 func describeNormalization(schema *jsonschema.Schema) {
@@ -170,7 +187,7 @@ func projectBatchSchema() *jsonschema.Schema {
 	job := jobs.Items
 	job.Properties["input"].Description = projectInputDescription
 	job.Properties["output_project"].Description = "New .aup4 path, with a case-insensitive extension. Omit or use an empty string to skip saving. Use an absolute path for MCP."
-	job.Properties["output_wav"].Description = "New .wav path, with a case-insensitive extension. Exports the mixed project as 16-bit PCM at the project rate. Omit or use an empty string to skip export. Use an absolute path for MCP."
+	job.Properties["output_wav"].Description = "New .wav path, with a case-insensitive extension. Defaults to a mix in 16-bit PCM at the project rate. Use export to customize. Omit or use an empty string to skip export. Use an absolute path for MCP."
 	job.Properties["recover_autosave"].Description = recoveryDescription
 	edits := job.Properties["edits"]
 	edits.Description = "Apply audio track edits in order. A nonempty list requires output_project or output_wav. With both outputs omitted, the job inspects the project."
@@ -186,6 +203,7 @@ func projectBatchSchema() *jsonschema.Schema {
 		{Required: []string{"output_wav"}, Properties: map[string]*jsonschema.Schema{"output_wav": {MinLength: jsonschema.Ptr(1)}}},
 	}}
 	describeProjectEdit(edits.Items)
+	describeExport(job.Properties["export"], "Configure project mix export, including the timeline interval. Requires output_wav and a compatible worker. Defaults to PCM16 WAV.")
 	return schema
 }
 

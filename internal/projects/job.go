@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/progress"
@@ -76,6 +77,17 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if dryRun {
 		return result, nil
 	}
+	if job.Export != nil {
+		if err := validateProjectExportSource(job.Export, &result); err != nil {
+			return result, err
+		}
+		result.Export = nil
+		info, err := convertProjectWAV(ctx, wav.path, job.Export)
+		if err != nil {
+			return result, err
+		}
+		result.Export = &info
+	}
 	if job.OutputProject != "" || job.OutputWAV != "" {
 		progress.Report(ctx, progress.Publishing, 0)
 	}
@@ -108,6 +120,12 @@ func validateJob(job Job) error {
 	}
 	if job.OutputWAV != "" && !strings.EqualFold(filepath.Ext(job.OutputWAV), ".wav") {
 		return errors.New("audio output must have a .wav extension")
+	}
+	if job.Export != nil && job.OutputWAV == "" {
+		return errors.New("export settings require output_wav")
+	}
+	if err := audio.ValidateExport(job.Export, audio.EncodingPCM16, false); err != nil {
+		return err
 	}
 	if len(job.Edits) > MaxEdits || (len(job.Edits) != 0 && job.OutputProject == "" && job.OutputWAV == "") {
 		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)

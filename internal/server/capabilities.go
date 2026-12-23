@@ -44,11 +44,12 @@ type desktopCapabilities struct {
 }
 
 type capabilityReport struct {
-	FilesystemScope          filescope.Description `json:"filesystem_scope"`
-	MaxHeadlessArgumentBytes int                   `json:"max_headless_argument_bytes"`
-	WAV                      wavCapabilities       `json:"wav"`
-	Projects                 projectCapabilities   `json:"projects"`
-	Desktop                  desktopCapabilities   `json:"desktop"`
+	FilesystemScope          filescope.Description    `json:"filesystem_scope"`
+	MaxHeadlessArgumentBytes int                      `json:"max_headless_argument_bytes"`
+	AudioExport              audio.ExportCapabilities `json:"audio_export"`
+	WAV                      wavCapabilities          `json:"wav"`
+	Projects                 projectCapabilities      `json:"projects"`
+	Desktop                  desktopCapabilities      `json:"desktop"`
 }
 
 func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
@@ -84,18 +85,19 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 		return nil, capabilityReport{
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
+			AudioExport:              audio.ExportFormats(),
 			WAV: wavCapabilities{
 				Inspect:       wavInspect,
 				Process:       writeAvailability(wavProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
-				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit"},
+				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit", "RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit"},
 				Limits:        engine.Limits(),
 			},
 			Projects: projectCapabilities{
 				Inspect:       projectInspect,
 				Process:       writeAvailability(projectProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{".aup3", ".aup4"},
-				OutputFormats: []string{".aup4", ".wav (PCM 16-bit)"},
+				OutputFormats: []string{".aup4", ".wav (PCM 16-bit default; configurable with a compatible worker)"},
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},

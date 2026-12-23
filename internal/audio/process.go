@@ -42,6 +42,9 @@ func validateJob(job Job) error {
 	if len(job.Effects) > MaxEffects {
 		return jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
 	}
+	if err := ValidateExport(job.Export, EncodingFloat32, false); err != nil {
+		return jobs.WithCode(jobs.InvalidJob, err)
+	}
 	if err := validateNormalization(job.Normalization); err != nil {
 		return jobs.WithCode(jobs.InvalidJob, err)
 	}
@@ -78,11 +81,19 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err != nil {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
+	var export *exportPlan
+	if job.Export != nil {
+		plan, err := planExport(w, previewStart, previewEnd, job.Export, EncodingFloat32)
+		if err != nil {
+			return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+		}
+		export = &plan
+	}
 	clip := wavClip{source: in, format: w, start: start, frames: frames, effects: job.Effects}
 	var normalization *NormalizationResult
 	build := func(out io.Writer) error {
 		var err error
-		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization)
+		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization, export)
 		return wavReadWriteError(err)
 	}
 	if output == nil {
@@ -96,6 +107,12 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	result := JobResult{
 		Input: job.Input, Output: job.Output, Frames: previewEnd - previewStart, Channels: w.channels, SampleRate: w.rate,
 		Normalization: normalization,
+	}
+	if export != nil {
+		info := export.info()
+		result.Export = &info
+		result.Frames, result.Channels, result.SampleRate = info.Frames, info.Channels, info.SampleRate
+		previewStart, previewEnd = export.start, export.end
 	}
 	if job.Preview != nil {
 		result.Preview = &PreviewResult{StartFrame: previewStart, EndFrame: previewEnd}

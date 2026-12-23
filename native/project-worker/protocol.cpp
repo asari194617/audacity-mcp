@@ -99,6 +99,10 @@ Request parseRequest(const QJsonObject& object)
         pathField(object, "stem_snapshot", false),
         std::nullopt,
     };
+    request.floatWave = booleanField(object, "float_wave").value_or(false);
+    if (request.floatWave && request.stagedWave.isEmpty()) {
+        throw std::runtime_error("float_wave requires a staged_wave");
+    }
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -222,6 +226,14 @@ void writeResponse(const QString& path, const Response& response)
         result.insert("eligibility", QJsonObject{
             {"save_project", encodeEligibility(response.eligibility.saveProject)},
             {"export_wav", encodeEligibility(response.eligibility.exportWave)},
+        });
+    }
+    if (response.exportSource) {
+        result.insert("export_source", QJsonObject{
+            {"frames", response.exportSource->frames},
+            {"channels", response.exportSource->channels},
+            {"sample_rate", static_cast<qint64>(std::llround(response.sampleRate))},
+            {"encoding", "float32"},
         });
     }
     if (response.stem) {

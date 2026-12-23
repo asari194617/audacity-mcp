@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -23,6 +24,7 @@ type workerRequest struct {
 	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
 	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
 	ReportExport         bool         `json:"report_export_progress,omitempty"`
+	FloatWave            bool         `json:"float_wave,omitempty"`
 }
 
 type workerEdit struct {
@@ -40,6 +42,7 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 		Input:                source,
 		StagedProject:        project,
 		StagedWAV:            wav,
+		FloatWave:            job.Export != nil && wav != "",
 		SaveProject:          job.OutputProject != "",
 		RecoverAutosave:      job.RecoverAutosave,
 		IncludeClipIntervals: job.IncludeClipIntervals,
@@ -67,12 +70,13 @@ type workerStem struct {
 }
 
 type workerResponse struct {
-	Stem                   *workerStem   `json:"stem,omitempty"`
-	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
-	SampleRate             float64       `json:"sample_rate"`
-	Tracks                 []workerTrack `json:"tracks"`
-	LabelCount             int           `json:"label_count"`
-	Eligibility            *Eligibility  `json:"eligibility,omitempty"`
+	Stem                   *workerStem       `json:"stem,omitempty"`
+	SupportsPreflightEdits bool              `json:"supports_preflight_edits,omitempty"`
+	ExportSource           *audio.ExportInfo `json:"export_source,omitempty"`
+	SampleRate             float64           `json:"sample_rate"`
+	Tracks                 []workerTrack     `json:"tracks"`
+	LabelCount             int               `json:"label_count"`
+	Eligibility            *Eligibility      `json:"eligibility,omitempty"`
 }
 
 type workerTrack struct {
@@ -131,6 +135,7 @@ func (response workerResponse) jobResult() JobResult {
 	result := JobResult{
 		stem:                   response.Stem,
 		supportsPreflightEdits: response.SupportsPreflightEdits,
+		exportSource:           response.ExportSource,
 		SampleRate:             response.SampleRate,
 		Tracks:                 make([]Track, len(response.Tracks)),
 		LabelCount:             response.LabelCount,

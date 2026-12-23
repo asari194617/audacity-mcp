@@ -23,14 +23,15 @@ const (
 )
 
 type Job struct {
-	ID            string         `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input         string         `json:"input"`
-	Output        string         `json:"output"`
-	StartSeconds  *float64       `json:"start_seconds,omitempty"`
-	EndSeconds    *float64       `json:"end_seconds,omitempty"`
-	Preview       *Preview       `json:"preview,omitempty"`
-	Effects       []Effect       `json:"effects,omitempty"`
-	Normalization *Normalization `json:"normalization,omitempty"`
+	ID            string          `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input         string          `json:"input"`
+	Output        string          `json:"output"`
+	StartSeconds  *float64        `json:"start_seconds,omitempty"`
+	EndSeconds    *float64        `json:"end_seconds,omitempty"`
+	Preview       *Preview        `json:"preview,omitempty"`
+	Effects       []Effect        `json:"effects,omitempty"`
+	Normalization *Normalization  `json:"normalization,omitempty"`
+	Export        *ExportSettings `json:"export,omitempty"`
 }
 
 type Batch struct {
@@ -47,6 +48,7 @@ type JobResult struct {
 	Frames        int64                `json:"frames,omitempty"`
 	Channels      int                  `json:"channels,omitempty"`
 	SampleRate    int                  `json:"sample_rate,omitempty"`
+	Export        *ExportInfo          `json:"export,omitempty"`
 	Preview       *PreviewResult       `json:"preview,omitempty" jsonschema:"Actual interval written for a successful preview. The frame count is end_frame minus start_frame."`
 	Normalization *NormalizationResult `json:"normalization,omitempty" jsonschema:"Measured levels and gain for a successfully normalized WAV."`
 }

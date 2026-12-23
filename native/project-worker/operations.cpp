@@ -179,7 +179,7 @@ void finishStem(const QString& path, const StemFormat& stem, double rate)
 }
 
 void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
-                double endTime, bool reportProgress, const std::optional<StemFormat>& stem)
+                double endTime, bool reportProgress, const std::optional<StemFormat>& stem, bool floatWave = false)
 {
     const auto rate = ProjectRate::Get(project).GetRate();
     const auto channels = stem ? stem->channels : exportChannels(tracks);
@@ -210,8 +210,13 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         }
         auto processor = exporter.CreateProcessor(format);
         ExportProcessor::Parameters parameters;
-        if (!exporter.ParseConfig(format, "{}", parameters)
-            || !processor->Initialize(project, parameters, wxPath(path), 0.0, mixerEnd,
+        if (!exporter.ParseConfig(format, "{}", parameters)) {
+            throw std::runtime_error("Audacity could not initialize its WAV exporter");
+        }
+        if (floatWave) {
+            parameters = {{SF_FORMAT_WAV, static_cast<int>(SF_FORMAT_FLOAT)}};
+        }
+        if (!processor->Initialize(project, parameters, wxPath(path), 0.0, mixerEnd,
                                       false, rate, channels)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
@@ -344,7 +349,7 @@ Response runProject(const Request& request)
         if (exporting) {
             throw std::runtime_error(exporting->message);
         }
-        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem);
+        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem, request.floatWave);
     }
     if (request.stemTrack) {
         // The initial inspection already described every track. Keep each
@@ -364,6 +369,7 @@ Response runProject(const Request& request)
         labels,
         {std::move(saving), std::move(exporting)},
         stem,
+        StemFormat{std::llround(endTime * ProjectRate::Get(project).GetRate()), exportChannels(tracks), std::nullopt},
     };
 }
 } // namespace project_worker

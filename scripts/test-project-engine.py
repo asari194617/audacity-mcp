@@ -15,6 +15,7 @@ import tempfile
 import wave
 
 from e2e_support import cli_call
+from export_checks import check_configurable_export
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
@@ -619,6 +620,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_clip_intervals(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
+        check_configurable_export(cli, environment, legacy, folder)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")

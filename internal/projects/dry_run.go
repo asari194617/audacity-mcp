@@ -70,6 +70,14 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 	if job.OutputWAV != "" {
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
+		if job.Export != nil {
+			switch {
+			case paramsErr != nil || skip == "prerequisite_failed":
+				validation.Skip("export_format", "prerequisite_failed")
+			default:
+				validation.Record("export_format", validateProjectExportSource(job.Export, &result))
+			}
+		}
 	}
 	if job.OutputProject != "" || job.OutputWAV != "" {
 		validation.Skip("publication", "execution_only")
