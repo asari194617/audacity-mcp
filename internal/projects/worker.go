@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,6 +55,19 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if err != nil {
 		writeWorkerLog(e.debugDir, "decode worker response", err, &stdout, &stderr)
 		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("could not decode Audacity worker response", err))
+	}
+	if requiresRealtimeEffects(request) && !decoded.SupportsRealtimeEffects {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support realtime effects; update the worker"))
+	}
+	if request.IncludeRealtimeEffects && decoded.MasterRealtimeEffects == nil {
+		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted the master realtime effect chain"))
+	}
+	if request.IncludeRealtimeEffects {
+		for _, track := range decoded.Tracks {
+			if track.RealtimeEffects == nil {
+				return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted a track realtime effect chain"))
+			}
+		}
 	}
 	return decoded.jobResult(), nil
 }

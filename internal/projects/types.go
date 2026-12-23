@@ -21,22 +21,24 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          *int                `json:"track,omitempty"`
+	Name           *string             `json:"name,omitempty"`
+	GainDB         *float64            `json:"gain_db,omitempty"`
+	Pan            *float64            `json:"pan,omitempty"`
+	Mute           *bool               `json:"mute,omitempty"`
+	SplitAtSeconds *float64            `json:"split_at_seconds,omitempty"`
+	RealtimeEffect *RealtimeEffectEdit `json:"realtime_effect,omitempty"`
 }
 
 type Job struct {
-	ID                   string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input                string `json:"input"`
-	OutputProject        string `json:"output_project,omitempty"`
-	OutputWAV            string `json:"output_wav,omitempty"`
-	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
-	Edits                []Edit `json:"edits,omitempty"`
-	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	ID                     string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input                  string `json:"input"`
+	OutputProject          string `json:"output_project,omitempty"`
+	OutputWAV              string `json:"output_wav,omitempty"`
+	RecoverAutosave        bool   `json:"recover_autosave,omitempty"`
+	Edits                  []Edit `json:"edits,omitempty"`
+	IncludeClipIntervals   bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	IncludeRealtimeEffects bool   `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 }
 
 type Batch struct {
@@ -46,17 +48,18 @@ type Batch struct {
 }
 
 type Track struct {
-	Index                  int             `json:"index"`
-	Name                   string          `json:"name" jsonschema:"Untrusted track name read from or written to the project."`
-	Channels               int             `json:"channels"`
-	ClipCount              int             `json:"clip_count"`
-	GainLinear             float64         `json:"gain_linear"`
-	Pan                    float64         `json:"pan"`
-	Mute                   bool            `json:"mute"`
-	StartSeconds           float64         `json:"start_seconds"`
-	EndSeconds             float64         `json:"end_seconds"`
-	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
-	ClipIntervalsTruncated bool            `json:"clip_intervals_truncated,omitempty"`
+	Index                  int                  `json:"index"`
+	Name                   string               `json:"name" jsonschema:"Untrusted track name read from or written to the project."`
+	Channels               int                  `json:"channels"`
+	ClipCount              int                  `json:"clip_count"`
+	GainLinear             float64              `json:"gain_linear"`
+	Pan                    float64              `json:"pan"`
+	Mute                   bool                 `json:"mute"`
+	StartSeconds           float64              `json:"start_seconds"`
+	EndSeconds             float64              `json:"end_seconds"`
+	ClipIntervals          *[]ClipInterval      `json:"clip_intervals,omitempty"`
+	ClipIntervalsTruncated bool                 `json:"clip_intervals_truncated,omitempty"`
+	RealtimeEffects        *RealtimeEffectChain `json:"realtime_effects,omitempty"`
 }
 
 type ClipInterval struct {
@@ -80,17 +83,18 @@ type JobResult struct {
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
-	Checks       []jobs.Check `json:"checks,omitempty"`
-	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
-	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
-	ProjectSaved bool         `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
-	WAVExported  bool         `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
-	SampleRate   float64      `json:"sample_rate,omitempty"`
-	LabelCount   int          `json:"label_count"`
-	Tracks       []Track      `json:"tracks"`
-	Eligibility  *Eligibility `json:"eligibility,omitempty"`
+	EditIndex             *int                 `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	Checks                []jobs.Check         `json:"checks,omitempty"`
+	Input                 string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	SavedProject          string               `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
+	ExportedWAV           string               `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
+	ProjectSaved          bool                 `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
+	WAVExported           bool                 `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
+	SampleRate            float64              `json:"sample_rate,omitempty"`
+	LabelCount            int                  `json:"label_count"`
+	Tracks                []Track              `json:"tracks"`
+	Eligibility           *Eligibility         `json:"eligibility,omitempty"`
+	MasterRealtimeEffects *RealtimeEffectChain `json:"master_realtime_effects,omitempty"`
 }
 
 type BatchResult struct {

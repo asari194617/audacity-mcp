@@ -19,6 +19,7 @@ from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
 from stem_checks import check_stems
+from realtime_effect_checks import check_realtime_effect_edits
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
@@ -616,6 +617,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_realtime_effect_edits(cli, environment, legacy, originals[0]["exported_wav"], folder, manifest, mcp_call, peak)
         check_clip_intervals(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)

@@ -237,3 +237,8 @@ paths, project contents or terminal control sequences. Keep them local and
 delete them when finished troubleshooting.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)
+
+## Realtime effect chain editing
+
+See [Headless realtime effect chains](realtime-effects.md) for inspecting and
+editing native track and master effect settings, ordering and bypass state.

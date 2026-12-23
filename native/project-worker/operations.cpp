@@ -95,14 +95,22 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
     return result;
 }
 
-void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
+void applyEdits(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
 {
     for (size_t index = 0; index < edits.size(); ++index) {
         const auto& edit = edits[index];
+        if (edit.realtimeEffect && edit.realtimeEffect->master) {
+            editRealtimeEffect(RealtimeEffectList::Get(project), *edit.realtimeEffect, index);
+            continue;
+        }
         if (static_cast<size_t>(edit.track) >= tracks.size()) {
             throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
         }
         auto& track = *tracks[edit.track];
+        if (edit.realtimeEffect) {
+            editRealtimeEffect(RealtimeEffectList::Get(track), *edit.realtimeEffect, index);
+            continue;
+        }
         if (edit.name) {
             track.SetName(wxPath(*edit.name));
         }
@@ -320,7 +328,7 @@ Response runProject(const Request& request)
             throw std::runtime_error(blocker->message);
         }
     }
-    applyEdits(tracks, request.edits);
+    applyEdits(project, tracks, request.edits);
     auto saving = request.saveProject || request.stemTrack ? std::nullopt : saveBlocker(project, tracks);
     const auto endTime = TrackList::Get(project).GetEndTime();
     std::optional<StemFormat> stem;
@@ -358,12 +366,22 @@ Response runProject(const Request& request)
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
         labels += track->GetNumLabels();
     }
+    auto descriptions = describe(tracks, request.includeClipIntervals);
+    std::optional<QJsonObject> masterEffects;
+    if (request.includeRealtimeEffects) {
+        std::size_t remaining = 128;
+        masterEffects = describeRealtimeEffects(RealtimeEffectList::Get(project), remaining);
+        for (std::size_t index = 0; index < tracks.size(); ++index) {
+            descriptions[index].realtimeEffects = describeRealtimeEffects(RealtimeEffectList::Get(*tracks[index]), remaining);
+        }
+    }
     return {
         ProjectRate::Get(project).GetRate(),
-        describe(tracks, request.includeClipIntervals),
+        std::move(descriptions),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,
+        std::move(masterEffects),
     };
 }
 } // namespace project_worker

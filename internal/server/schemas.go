@@ -191,7 +191,11 @@ func projectBatchSchema() *jsonschema.Schema {
 
 func describeProjectEdit(edit *jsonschema.Schema) {
 	fields := edit.Properties
-	fields["track"].Type, fields["track"].Types = "integer", nil
+	fields["track"].Type, fields["track"].Types = "", []string{"integer", "null"}
+	edit.Required = nil
+	fields["realtime_effect"].Properties["action"].Enum = []any{"add", "remove", "move", "enable", "configure", "chain_enable"}
+	edit.If = &jsonschema.Schema{Required: []string{"realtime_effect"}, Properties: map[string]*jsonschema.Schema{"realtime_effect": {Type: "object", Required: []string{"master"}, Properties: map[string]*jsonschema.Schema{"master": {Const: jsonschema.Ptr[any](true)}}}}}
+	edit.Else = &jsonschema.Schema{Required: []string{"track"}, Properties: map[string]*jsonschema.Schema{"track": {Type: "integer"}}}
 	fields["track"].Minimum = jsonschema.Ptr(0.)
 	fields["track"].Description = "Zero-based index among the source project's audio tracks, excluding labels and other track types. Use audacity_inspect_projects to look up indices."
 	fields["name"].Description = fmt.Sprintf("New track name. Must be nonblank, at most %d UTF-8 bytes, and contain no NUL characters.", projects.MaxTrackNameBytes)
@@ -203,7 +207,7 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["mute"].Description = "Set the track mute state. Use false to unmute."
 	fields["split_at_seconds"].Description = "Time in seconds on the project timeline. The point must be inside a clip on the selected audio track."
 	fields["split_at_seconds"].Minimum = jsonschema.Ptr(0.)
-	edit.Description = "Supply a track index and at least one non-null operation."
+	edit.Description = "Supply a track index and at least one non-null operation, or a master realtime effect edit."
 	for _, field := range edit.PropertyOrder {
 		if field != "track" {
 			edit.AnyOf = append(edit.AnyOf, &jsonschema.Schema{

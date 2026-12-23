@@ -31,7 +31,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		// A specific edit rejection means the worker opened the project.
 		// A generic failure can also indicate an unreadable project.
 		switch jobs.NewOutcome(inspectionErr).ErrorCode {
-		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
+		case jobs.TrackNotFound, jobs.InvalidSplitPoint, jobs.Code("invalid_realtime_effect_edit"), jobs.Code("unsupported_realtime_effect"):
 			editErr, inspectionErr = inspectionErr, nil
 		}
 		validation.Record("project", inspectionErr)

@@ -12,6 +12,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace project_worker {
 namespace {
@@ -65,7 +66,8 @@ Edit parseEdit(const QJsonValue& field)
     }
     const auto object = field.toObject();
     const auto track = object.value("track").toInt(-1);
-    if (track < 0) {
+    auto realtimeEffect = parseRealtimeEffect(object.value("realtime_effect"));
+    if (track < 0 && !(realtimeEffect && realtimeEffect->master)) {
         throw std::runtime_error("each edit requires a nonnegative integer track index");
     }
     std::optional<QString> name;
@@ -79,10 +81,13 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
-    if (!name && !gain && !pan && !mute && !split) {
+    if (realtimeEffect && (name || gain || pan || mute || split || (realtimeEffect->master && track >= 0))) {
+        throw std::runtime_error("realtime effects must be separate ordered edits and require no track for master");
+    }
+    if (!name && !gain && !pan && !mute && !split && !realtimeEffect) {
         throw std::runtime_error("each edit requires at least one operation");
     }
-    return {track, name, gain, pan, mute, split};
+    return {track, name, gain, pan, mute, split, std::move(realtimeEffect)};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -99,6 +104,7 @@ Request parseRequest(const QJsonObject& object)
         pathField(object, "stem_snapshot", false),
         std::nullopt,
     };
+    request.includeRealtimeEffects = booleanField(object, "include_realtime_effects").value_or(false);
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -210,11 +216,15 @@ void writeResponse(const QString& path, const Response& response)
                 description.insert("clip_intervals_truncated", true);
             }
         }
+        if (track.realtimeEffects) {
+            description.insert("realtime_effects", *track.realtimeEffects);
+        }
         tracks.append(description);
     }
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_realtime_effects", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {
@@ -223,6 +233,9 @@ void writeResponse(const QString& path, const Response& response)
             {"save_project", encodeEligibility(response.eligibility.saveProject)},
             {"export_wav", encodeEligibility(response.eligibility.exportWave)},
         });
+    }
+    if (response.masterRealtimeEffects) {
+        result.insert("master_realtime_effects", *response.masterRealtimeEffects);
     }
     if (response.stem) {
         const auto& stem = *response.stem;

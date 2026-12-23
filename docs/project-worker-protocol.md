@@ -134,3 +134,17 @@ The coordinator uses `worker_failed` for absent, oversized, malformed or
 unrecognized failure responses, and ignores any file left by a crash.
 Cancellation and timeouts retain their own outcomes. Stderr is only used
 for [local diagnostics](headless-projects.md#local-worker-diagnostics).
+
+## Realtime effect extension
+
+A request may set `include_realtime_effects: true` to inspect the track and
+master chains. An ordered edit may supply a `realtime_effect` object (see
+[realtime effects](realtime-effects.md)) as its sole operation. Master edits
+use `track: -1` in the internal worker protocol. A compatible worker returns
+`supports_realtime_effects: true`. The coordinator requires this acknowledgement
+for inspection and edits before publishing any outputs. When requested, the
+response also contains `master_realtime_effects` and per-track
+`realtime_effects`, with a chain-active flag, ordered effect IDs, settings,
+availability and enable flags. The worker caps the total returned effects
+at 128 and marks truncated chains. It returns `invalid_realtime_effect_edit`
+or `unsupported_realtime_effect` with the rejected edit index on failure.
