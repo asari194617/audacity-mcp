@@ -132,6 +132,15 @@ func TestWorkerProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if strings.HasPrefix(base, "history-inspection-") && !request.Save {
+		// Model a worker that leaves WAL-mode SQLite sidecars after opening
+		// an inspection input. They must be next to a scratch copy.
+		for _, suffix := range sqliteSidecars {
+			if err := os.WriteFile(request.Input+suffix, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	response := `{"sample_rate":48000,"tracks":[]}`
 	if base == "bounded.aup4" {
 		response += strings.Repeat(" ", (128<<10)+1-len(response))
@@ -387,7 +396,8 @@ func TestWorkerDiagnosticsStayInOptInLocalLogs(t *testing.T) {
 	}
 	content := string(data)
 	if !strings.Contains(content, "synthetic native progress") ||
-		!strings.Contains(content, input) || !strings.Contains(content, "[truncated]") ||
+		!strings.Contains(content, filepath.Join("inspection-input", filepath.Base(input))) ||
+		strings.Contains(content, input) || !strings.Contains(content, "[truncated]") ||
 		strings.Contains(content, "after diagnostic limit") || len(data) > workerLogLimit+256 {
 		t.Fatal("unexpected local log contents or size")
 	}

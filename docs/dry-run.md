@@ -91,11 +91,12 @@ be rejected before individual checks run.
   space and hard-link support are tested only during actual processing.
 
 [Project file handling](headless-projects.md#file-handling-and-scope) also
-applies during validation. Unrestricted SQLite reads may create sidecars
-beside a source database. Scoped mode requires a closed, checkpointed project
-and copies it into private temporary storage first. Allow space for that
-copy and the worker snapshot. The coordinator removes job scratch files
-when the worker finishes.
+applies during validation. Clean, closed inputs are copied into private
+temporary storage first, so validation does not create sidecars next to
+them. Unrestricted reads of sources with existing sidecars use SQLite backup
+to include committed WAL pages. Scoped mode requires a closed, checkpointed
+project. Allow space for the private copy and the worker snapshot. The
+coordinator removes job scratch files when the worker finishes.
 
 **A dry run reserves no paths.** To execute, omit `dry_run` or set it to
 `false`. Execution repeats its checks against the current inputs, worker
