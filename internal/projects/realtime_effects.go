@@ -40,7 +40,8 @@ func validRealtimeText(s string) bool {
 
 func validateRealtimeEffectEdit(edit Edit) error {
 	effect := edit.RealtimeEffect
-	if edit.Name != nil || edit.GainDB != nil || edit.Pan != nil || edit.Mute != nil || edit.SplitAtSeconds != nil {
+	if edit.Name != nil || edit.GainDB != nil || edit.Pan != nil || edit.Mute != nil || edit.SplitAtSeconds != nil ||
+		edit.Solo != nil || edit.CreateChannels != nil || edit.Delete || edit.Duplicate || edit.MoveTo != nil {
 		return errors.New("realtime_effect must be a separate ordered edit")
 	}
 	if effect.Master {

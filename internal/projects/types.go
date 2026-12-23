@@ -26,11 +26,19 @@ type Edit struct {
 	GainDB         *float64            `json:"gain_db,omitempty"`
 	Pan            *float64            `json:"pan,omitempty"`
 	Mute           *bool               `json:"mute,omitempty"`
+	Solo           *bool               `json:"solo,omitempty"`
+	CreateChannels *int                `json:"create_channels,omitempty"`
+	Delete         bool                `json:"delete,omitempty"`
+	Duplicate      bool                `json:"duplicate,omitempty"`
+	MoveTo         *int                `json:"move_to,omitempty"`
 	SplitAtSeconds *float64            `json:"split_at_seconds,omitempty"`
 	RealtimeEffect *RealtimeEffectEdit `json:"realtime_effect,omitempty"`
 }
 
 type Job struct {
+	historyInputSHA string
+	historyOutput   bool
+
 	ID                     string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
 	Input                  string `json:"input"`
 	OutputProject          string `json:"output_project,omitempty"`
@@ -55,6 +63,7 @@ type Track struct {
 	GainLinear             float64              `json:"gain_linear"`
 	Pan                    float64              `json:"pan"`
 	Mute                   bool                 `json:"mute"`
+	Solo                   *bool                `json:"solo,omitempty"`
 	StartSeconds           float64              `json:"start_seconds"`
 	EndSeconds             float64              `json:"end_seconds"`
 	ClipIntervals          *[]ClipInterval      `json:"clip_intervals,omitempty"`
@@ -79,11 +88,12 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	historyOutputSHA       string
 	stem                   *workerStem
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
-	EditIndex             *int                 `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	EditIndex             *int                 `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found, invalid_track_position, invalid_split_point, invalid_realtime_effect_edit or unsupported_realtime_effect."`
 	Checks                []jobs.Check         `json:"checks,omitempty"`
 	Input                 string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	SavedProject          string               `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`

@@ -76,14 +76,16 @@ an empty `jobs` array.
 
 Read each job's `error_code` from the `projects` CLI result or the
 `audacity_process_projects` MCP result, including in partial batches.
-`track_not_found` and `invalid_split_point` include a zero-based `edit_index`
-in that job's `edits` array. No output was published for that job. These
+`track_not_found`, `invalid_track_position` and `invalid_split_point` include
+a zero-based `edit_index` in that job's `edits` array. No output was published for that job. These
 codes apply after opening the project. An omitted track index or a negative
 split time still fails job or schema validation.
 
 Inspect the same source using a CLI job with no edits or outputs, or call
 `audacity_inspect_projects` over MCP. For `track_not_found`, set `track`
-to the intended audio track's returned `index`. For `invalid_split_point`,
+to the intended audio track index, accounting for preceding edits.
+For `invalid_track_position`, set `move_to` to an existing audio track
+index after preceding edits. For `invalid_split_point`,
 request `include_clip_intervals: true` and choose a time strictly inside a
 clip on that track. Allow for sample rounding and earlier splits in the job.
 Retry the corrected job with its full edit list.

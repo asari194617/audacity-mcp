@@ -20,6 +20,8 @@ func TestRealtimeEffectJobValidation(t *testing.T) {
 		{"chain bypass", `{"track":0,"realtime_effect":{"action":"chain_enable","enabled":false}}`, true},
 		{"master with track", `{"track":0,"realtime_effect":{"master":true,"action":"add","effect_id":"example"}}`, false},
 		{"no track", `{"realtime_effect":{"action":"add","effect_id":"example"}}`, false},
+		{"combine lifecycle", `{"track":0,"duplicate":true,"realtime_effect":{"action":"remove","index":0}}`, false},
+		{"combine solo", `{"track":0,"solo":false,"realtime_effect":{"action":"remove","index":0}}`, false},
 		{"combine operations", `{"track":0,"mute":true,"realtime_effect":{"action":"remove","index":0}}`, false},
 		{"no index", `{"track":0,"realtime_effect":{"action":"enable","enabled":false}}`, false},
 		{"negative index", `{"track":0,"realtime_effect":{"action":"move","index":-1,"to_index":0}}`, false},
