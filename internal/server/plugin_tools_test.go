@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/filescope"
 	"github.com/asari194617/audacity-tools/internal/plugins"
 	"github.com/asari194617/audacity-tools/internal/projects"
@@ -31,7 +30,7 @@ func TestPluginToolsScopeAndWritePermissions(t *testing.T) {
 	defer policy.Close()
 	t.Setenv("AUDACITY_MCP_REDUCED_DETAIL", "1")
 	for _, writes := range []bool{false, true} {
-		service := NewWithOptions(desktop.New(trustedDesktop{}), audio.NewEngineWithScope(policy), projects.NewEngine(""), Options{FileOutput: writes})
+		service := NewWithOptions(audio.NewEngineWithScope(policy), projects.NewEngine(""), Options{FileOutput: writes})
 		conn := connect(t, service)
 		tools, err := conn.ListTools(t.Context(), nil)
 		if err != nil {

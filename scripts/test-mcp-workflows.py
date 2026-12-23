@@ -17,19 +17,24 @@ RATE = 8000
 START, END = 1000, 4000
 SAMPLES = [4 * (index - 3000) for index in range(RATE)]
 WAV_TOOL = "audacity_process_batch"
+DESCRIBE_BATCH_TOOL = "audacity_describe_batch"
+PROCESS_PROJECT_TOOL = "audacity_process_projects"
 PROJECT_TOOL = "audacity_inspect_projects"
 CAPABILITIES_TOOL = "audacity_capabilities"
 PROBE_TOOL = "audacity_probe_wav"
 ANALYZE_TOOL = "audacity_analyze_audio"
 SILENCE_TOOL = "audacity_detect_silence"
 READ_TOOLS = {
-    CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL,
-    "audacity_list_effects", "audacity_list_menu", "audacity_status",
+    CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL, DESCRIBE_BATCH_TOOL,
+    "audacity_list_effects", "audacity_list_project_realtime_effects", "audacity_waveform", "audacity_spectrogram",
     "audacity_list_plugins", "audacity_audio_unit_info",
+    "audacity_transport_status", "audacity_list_audio_inputs", "audacity_recording_status",
 }
-FILE_OUTPUT_TOOLS = {WAV_TOOL, "audacity_process_projects", "audacity_export_stems", "audacity_apply_audio_unit"}
-DESKTOP_WRITE_TOOLS = {"audacity_invoke_menu"}
-WRITE_TOOLS = FILE_OUTPUT_TOOLS | DESKTOP_WRITE_TOOLS
+BATCH_TOOLS = {WAV_TOOL, PROCESS_PROJECT_TOOL, "audacity_export_stems"}
+FILE_OUTPUT_TOOLS = BATCH_TOOLS | {
+    "audacity_apply_audio_unit", "audacity_project_history", "audacity_transport", "audacity_record_audio",
+}
+REMOVED_DESKTOP_TOOLS = {"audacity_status", "audacity_list_menu", "audacity_invoke_menu"}
 
 
 def write_wav(path):
@@ -61,8 +66,12 @@ def check_tools(client, expected_writes=frozenset()):
     response = client.send("tools/list")
     tools = {tool["name"]: tool for tool in response["tools"]}
     assert READ_TOOLS <= tools.keys(), response
-    assert WRITE_TOOLS & tools.keys() == expected_writes, response
-    for name in {PROJECT_TOOL} | ((FILE_OUTPUT_TOOLS - {"audacity_apply_audio_unit"}) & tools.keys()):
+    assert FILE_OUTPUT_TOOLS & tools.keys() == expected_writes, response
+    assert not REMOVED_DESKTOP_TOOLS & tools.keys(), response
+    for name in {WAV_TOOL, PROCESS_PROJECT_TOOL} & tools.keys():
+        assert DESCRIBE_BATCH_TOOL in tools[name]["description"], tools[name]
+        assert '"jobs":[' in tools[name]["description"], tools[name]
+    for name in {PROJECT_TOOL} | (BATCH_TOOLS & tools.keys()):
         jobs = tools[name]["outputSchema"]["properties"]["jobs"]
         assert {"requested", "published"} <= jobs["items"]["properties"].keys(), tools[name]
 
@@ -88,6 +97,13 @@ def check_missing_worker(client, project):
     assert process["available"] is False and process["reason"] == "writes_disabled", reply
     assert str(project.parent) not in json.dumps(capabilities), reply
 
+    catalog = client.call("audacity_list_project_realtime_effects")
+    assert not catalog.get("isError"), catalog
+    assert catalog["structuredContent"] == {
+        "available": False, "effects": [], "reason": "worker_missing",
+        "setup_hint": inspect["setup_hint"],
+    }, catalog
+
     result = client.call(PROJECT_TOOL, {"inputs": [str(project)]})
     assert result.get("isError"), result
     failed = result["structuredContent"]
@@ -98,12 +114,71 @@ def check_missing_worker(client, project):
     assert job["published"] == {}, result
 
 
+def discover_batch(client, tool, field=None):
+    arguments = {"tool": tool}
+    if field is not None:
+        arguments["field"] = field
+    reply = client.call(DESCRIBE_BATCH_TOOL, arguments)
+    assert not reply.get("isError"), reply
+    result = reply["structuredContent"]
+    assert result["tool"] == tool, result
+    if field is not None:
+        assert result["field"] == field, result
+    return result
+
+
+def check_discovered_batches(reader, writer, folder):
+    # Simulate a client whose nested job types are unavailable. Use only
+    # tool result strings and discovered examples to build batch requests.
+    generator = discover_batch(reader, WAV_TOOL, "jobs.generator")
+    assert generator["file_output_enabled"] is False, generator
+    assert {"waveform", "frequency_hz", "noise_color", "amplitude"} <= set(
+        json.loads(generator["schema_json"])["properties"]
+    ), generator
+
+    discovery = discover_batch(writer, WAV_TOOL)
+    assert discovery["file_output_enabled"], discovery
+    examples = {example["name"]: json.loads(example["arguments_json"]) for example in discovery["examples"]}
+    tone = examples["generate_tone"]
+    tone_path = folder / "discovered-tone.wav"
+    tone["jobs"][0]["output"] = str(tone_path)
+    reply = writer.call(WAV_TOOL, tone)
+    [job] = reply["structuredContent"]["jobs"]
+    assert not reply.get("isError") and job["status"] == "succeeded", reply
+    assert job["frames"] == 48000 and job["published"]["wav"] == str(tone_path), job
+
+    process = examples["process_audio"]
+    edited_path = folder / "discovered-edit.wav"
+    process["jobs"][0]["input"] = str(tone_path)
+    process["jobs"][0]["output"] = str(edited_path)
+    reply = writer.call(WAV_TOOL, process)
+    [job] = reply["structuredContent"]["jobs"]
+    assert job["status"] == "succeeded" and job["published"]["wav"] == str(edited_path), reply
+    assert abs(job["normalization"]["achieved_level"] + 1) < 1e-5, job
+
+    project = discover_batch(writer, PROCESS_PROJECT_TOOL)
+    example = next(example for example in project["examples"] if example["name"] == "create_and_import")
+    request = json.loads(example["arguments_json"])
+    request["dry_run"] = True
+    request["jobs"][0]["imports"][0]["input"] = str(tone_path)
+    output_project = folder / "discovered-project.aup4"
+    request["jobs"][0]["output_project"] = str(output_project)
+    reply = writer.call(PROCESS_PROJECT_TOOL, request)
+    # This workflow deliberately runs without a real project worker. The
+    # discovered request reaches worker-readiness validation, and no output
+    # is published.
+    assert reply.get("isError"), reply
+    result = reply["structuredContent"]
+    assert result["error_code"] == "worker_unavailable" and result["dry_run"], result
+    assert not output_project.exists(), output_project
+
+
 def check_processing(client, folder, good, bad):
     reply = client.call(CAPABILITIES_TOOL)
     assert not reply.get("isError"), reply
     capabilities = reply["structuredContent"]
     assert capabilities["wav"]["process"]["available"] is True, reply
-    assert capabilities["desktop"]["invoke"]["reason"] == "writes_disabled", reply
+    assert "desktop" not in capabilities, reply
 
     effects = client.call("audacity_list_effects")
     assert not effects.get("isError") and {"amplify", "invert"} <= {
@@ -189,12 +264,8 @@ def main():
         }
         bad = {"id": "retry-me", "input": str(folder / "missing.wav"), "output": str(folder / "recovered.wav")}
 
-        for flag, expected_writes in [
-            ("--enable-desktop-writes", DESKTOP_WRITE_TOOLS),
-            ("--enable-writes", WRITE_TOOLS),
-        ]:
-            with mcp_client(cli, environment, flag, name="agent-smoke-discovery") as client:
-                check_tools(client, expected_writes)
+        with mcp_client(cli, environment, "--enable-writes", name="agent-smoke-discovery") as client:
+            check_tools(client, FILE_OUTPUT_TOOLS)
 
         with mcp_client(cli, environment, name="agent-smoke-read-only") as client:
             check_tools(client)
@@ -207,9 +278,11 @@ def main():
             with mcp_client(cli, environment, "--enable-file-output", name="agent-smoke-file-output") as writer:
                 check_tools(writer, FILE_OUTPUT_TOOLS)
                 check_processing(writer, folder, good, bad)
+                with tempfile.TemporaryDirectory(dir=folder) as discovery_dir:
+                    check_discovered_batches(client, writer, Path(discovery_dir))
                 preview = folder / "preview.wav"
                 check_normalized_preview(client, writer, source, preview)
-            print("WAV processing, mixed outcomes, targeted retry and output conflict verified.", flush=True)
+            print("WAV processing, schema discovery, mixed outcomes, targeted retry and output conflict verified.", flush=True)
 
             result = client.call(PROBE_TOOL, {"path": good["output"]})
             assert not result.get("isError"), result

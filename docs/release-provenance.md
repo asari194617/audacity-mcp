@@ -77,8 +77,8 @@ The [native and toolchain dependency updates workflow](../.github/workflows/depe
 checks for new stable Go, Audacity and Qt 6 releases every day at 08:37 JST.
 It opens a separate pull request for each newer version. The Audacity update
 resolves the release tag, recursively checks out its submodules, computes
-the source tree digest, reads the released desktop DMG's SHA-256 from GitHub,
-and refreshes the vendored Biquad files and their provenance. The Qt update
+the source tree digest, and refreshes the vendored Biquad files and their
+provenance. The Qt update
 uses the published SHA-256 files for both source archives. Both update
 `scripts/native-dependencies.json`, which is consumed by the build and
 release verification scripts. Go updates `.go-version`.

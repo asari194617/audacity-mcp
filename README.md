@@ -1,10 +1,9 @@
 # Audacity Tools
 
-A macOS CLI and local MCP server for headless audio processing with optional
-Audacity 4 desktop controls. Process WAV files or use the bundled worker to
-inspect, edit and export saved Audacity projects. Both workflows run independent
-jobs in parallel without the Audacity desktop app or macOS Accessibility
-permission.
+A macOS CLI and local MCP server for headless audio processing. Process WAV
+files or use the bundled worker to inspect, edit and export saved Audacity
+projects. Both workflows run independent jobs in parallel without the
+Audacity app or macOS Accessibility permission.
 
 The `audacity-cli` command runs CLI operations and `audacity-mcp` serves
 MCP over stdio. Both use the same audio and project engines, including the
@@ -250,7 +249,9 @@ start. To get a bound from a frame index, divide the index by `sample_rate`.
 For either filter, choose `cutoff_hz` strictly between zero and half of
 `sample_rate`.
 
-Third-party plugin hosting and interactive dialogs use the desktop workflow.
+The bundled project worker supports built-in realtime effects.
+Standalone [Audio Unit processing](docs/plugins.md) supports compatible
+installed Audio Units.
 
 ## Record audio input without the GUI
 
@@ -299,24 +300,19 @@ session with `audacity-cli transport`. MCP playback control uses
 
 ## Codex and other MCP clients
 
-For `v0.4.2`, register the stable path as a local stdio server.
-This example enables WAV and project output while keeping desktop dispatch
-disabled. For a manual installation, substitute the executable's absolute path.
+Register the stable path as a local stdio server. This example enables WAV
+and project output, playback, and recording. For a manual installation,
+substitute the executable's absolute path.
 
 ```sh
 codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-mcp" --enable-file-output
 ```
 
-The server defaults to inspection only. Use
-`--enable-desktop-writes` to enable menu dispatch. The two flags can be
-combined. These flags apply to MCP tools. Standalone CLI commands run
-when invoked directly.
-
-Use `--enable-writes` to enable both WAV output and desktop dispatch.
-
-```sh
-codex mcp add audacity -- "$(brew --prefix)/bin/audacity-mcp" --enable-writes
-```
+The server defaults to inspection only. Enable file output with
+`--enable-file-output`. The older `--enable-writes` flag is a compatibility
+alias for file output. Standalone CLI commands run when invoked directly.
+When upgrading a configuration that included `--enable-desktop-writes`,
+remove that flag.
 
 When upgrading from `v0.4.1` or earlier, replace the old executable path and
 remove the `serve` argument. Remove the old registration
@@ -324,16 +320,18 @@ with `codex mcp remove <name>` and carry over any custom arguments or environmen
 variables when adding the new path.
 
 Start a fresh Codex session and use `/mcp` to see the registration. The tool
-list and scoped access example below apply to `v0.4.2`. Call
+list below describes the current source. Call
 `audacity_capabilities` before selecting a workflow. Check `tools/list`
-for batch schemas, WAV effect parameters, and project edit constraints. Use
-absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
+for batch schemas, WAV effect parameters, and project edit constraints. If the
+client hides nested job fields, server builds with `audacity_describe_batch`
+expose [batch schemas and examples directly](docs/mcp-setup.md#discover-batch-arguments).
+Use absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
 full configurations, worker environment setup, and requests for each workflow.
 
 | Tool | What it does |
 | --- | --- |
-| `audacity_capabilities` | Reports workflow availability, formats, limits, Accessibility, worker compatibility, and the active filesystem scope |
-| `audacity_list_effects` | Lists available headless effects |
+| `audacity_capabilities` | Reports workflow availability, formats, limits, worker compatibility, and the active filesystem scope |
+| `audacity_list_effects` | Lists available headless WAV effects |
 | `audacity_list_plugins` | [Inspects VST3 and Audio Unit plug-in inventory](docs/plugins.md) |
 | `audacity_audio_unit_info` | Discovers parameters and factory presets for a selected installed Audio Unit |
 | `audacity_apply_audio_unit` | Applies a selected installed Audio Unit to a new WAV with file output enabled |
@@ -346,15 +344,19 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
 | `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
+| `audacity_project_history` | Manages saved-project edit history with file output enabled |
 | `audacity_transport_status` | Inspects the independent headless playback cursor, selection, and loop |
 | `audacity_transport` | Controls headless WAV or saved-project playback with file output enabled |
-| `audacity_status` | Reports desktop status, Accessibility and window observations |
-| `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
-| `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |
+| `audacity_list_audio_inputs` | Lists available audio input devices |
+| `audacity_recording_status` | Inspects the current recording or monitoring state |
+| `audacity_record_audio` | Controls headless recording and monitoring with file output enabled |
+
+In server builds exposing `audacity_list_project_realtime_effects`, use it
+to [discover native project effect factories and editable parameters](docs/realtime-effects.md#discover-native-effects).
 
 For headless batches, clients can opt into
 [MCP progress and cancellation](docs/architecture.md#mcp-batch-progress-and-cancellation).
-For privacy controls and handling of returned paths and titles, see
+For privacy controls and handling of returned paths and names, see
 [text and visibility](docs/architecture.md#text-and-visibility).
 
 ### Restrict headless MCP file access
@@ -379,37 +381,6 @@ roots. Unconfigured MCP servers and standalone CLI commands use ordinary
 host filesystem access. See [scoped project file handling](docs/headless-projects.md#file-handling-and-scope)
 and the [local trust boundary](SECURITY.md#local-mcp-filesystem-scope).
 
-## Audacity desktop compatibility
-
-The desktop tools require a running Audacity 4 app and macOS Accessibility
-permission for the host. Open **System Settings → Privacy & Security →
-Accessibility** if access is missing. The CLI can request the prompt.
-
-```sh
-audacity-cli status --request-access
-audacity-cli menu Edit Clip
-audacity-cli invoke --expect-window 'Sample Project' Edit Clip Split
-```
-
-For MCP dispatch, keep Audacity in the foreground. Use the exact
-path from `audacity_list_menu` and its `desktop.observation_id` from the
-same MCP server.
-The observation ties the command to a specific Audacity process and
-Accessibility window. A detected focus change or dispatch attempt invalidates
-it. Read the current menus again if the ID is missing or stale.
-
-A `dispatched` outcome means macOS acknowledged the press. Read the status
-or menus again to verify the edit or any dialog. A `rejected` outcome means
-the command was refused. An `unknown` outcome means the press may have taken
-effect. Check the UI and get a fresh observation before retrying. The optional
-`after` snapshot can precede a delayed edit or dialog.
-
-The CLI and MCP compatibility guard uses the window title. Titles can repeat,
-and independent CLI invocations cannot share observation IDs. The CLI prints
-the outcome as JSON and exits with status 1 for `rejected` or `unknown`. Follow
-the [manual desktop smoke test](docs/manual-smoke-test.md#desktop) with a
-disposable project.
-
 ## Development
 
 ```sh
@@ -431,28 +402,13 @@ coverage, and the workflow uploads the HTML report and raw profile.
 
 | E2E suite | Checks through the built CLI and MCP stdio |
 | --- | --- |
-| CLI, MCP and WAV | CLI exit codes and malformed manifests, MCP initialization, capability discovery and separate write permissions, argument errors, filtered audio, partial batch failure, and no-clobber writes across processes. |
+| CLI, MCP and WAV | CLI exit codes and malformed manifests, MCP initialization, capability discovery and file-output permission, argument errors, filtered audio, partial batch failure, and no-clobber writes across processes. |
 | Audacity project engine | `.aup3` and `.aup4` input, edits, WAV export, `.aup4` save and reopen, SQLite WAL snapshots, bad inputs and edits, scope checks, progress, and unsafe output paths. |
-| Audacity desktop | App unavailable, Accessibility denial when applicable, invalid paths and disabled commands, stale window titles and consumed observation IDs, and track creation and Undo confirmed through the app's live history. |
-
-The desktop step launches the pinned Audacity 4.0.2 GUI in the hosted macOS
-runner's Terminal session. The CI app process runs without system audio devices
-or Audio Unit discovery, so device startup and first-run plugin validation
-cannot stall the menu tests. If Accessibility is
-unavailable, CI verifies that both entry points reject GUI operations and
-records the restricted coverage in the run summary. Run the workflow with
-`require_desktop` enabled to require the GUI operations to succeed.
-
-To run the desktop suite locally, use an English-language Audacity 4 on a
-logged-in macOS desktop. Dismiss Audacity's first-run dialogs, quit the app,
-and grant Accessibility to the Terminal hosting the test. Pass a saved
-`.aup4` project with a clean undo history. The suite opens a temporary copy
-and closes the Audacity process it starts.
 
 ```sh
 python3 scripts/test-cli-mcp.py --cli dist/audacity-cli
-python3 scripts/test-desktop.py --cli dist/audacity-cli \
-  --app '/Applications/Audacity 4.app' --project /path/to/fixture.aup4
+python3 scripts/test-mcp-workflows.py --cli dist/audacity-cli \
+  --project testdata/projects/tone.aup3
 ```
 
 See [architecture](docs/architecture.md), [manual macOS smoke test](docs/manual-smoke-test.md),

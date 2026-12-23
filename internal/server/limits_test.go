@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/headless"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,7 +15,7 @@ import (
 
 func TestHeadlessMCPArgumentsLimit(t *testing.T) {
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	service := New(desktop.New(desktop.Native{}), audio.NewEngine(), projects.NewEngine("/nonexistent/native-worker"), true)
+	service := New(audio.NewEngine(), projects.NewEngine("/nonexistent/native-worker"), true)
 	session, err := service.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)

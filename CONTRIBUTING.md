@@ -20,7 +20,6 @@ current `main` branch and keep the change focused.
 
 - For Go changes, run `gofmt` on edited Go files, then run `go vet ./...`
   and the race and coverage command in the README.
-- For desktop changes, follow the [manual macOS smoke test](docs/manual-smoke-test.md).
 - For changes to saved-project processing, see the
   [headless project worker guide](docs/headless-projects.md) for the pinned
   Audacity source and worker build steps.
@@ -36,8 +35,7 @@ python3 scripts/test-mcp-workflows.py --cli dist/audacity-cli \
 ```
 
 The smoke test exercises WAV processing and simulates a missing project worker.
-CI tests saved-project processing with the bundled native runtime. The Go suite
-also tests desktop Accessibility denial over MCP stdio with a simulated backend.
+CI tests saved-project processing with the bundled native runtime.
 
 ## Submit a pull request
 

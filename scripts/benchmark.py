@@ -50,9 +50,9 @@ def sample(executable):
             send(process, method="notifications/initialized")
             time.sleep(0.1)
             before = rss(process)
-            result = request(process, "tools/call", {"name": "audacity_status", "arguments": {}})
-            if result.get("isError"):
-                raise RuntimeError(result["content"][0]["text"])
+            result = request(process, "tools/list", {})
+            if not result.get("tools"):
+                raise RuntimeError("MCP server did not advertise tools")
             time.sleep(0.1)
             return startup, before, rss(process)
         finally:
@@ -81,7 +81,7 @@ def main():
     for name, values in samples.items():
         startup, before, after = map(statistics.median, zip(*values))
         print(f"{name}: {startup:.1f} ms startup, {before:.1f} MiB idle RSS, "
-              f"{after:.1f} MiB RSS after audacity_status ({args.runs} runs)")
+              f"{after:.1f} MiB RSS after tools/list ({args.runs} runs)")
 
 
 if __name__ == "__main__":

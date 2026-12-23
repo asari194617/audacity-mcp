@@ -147,5 +147,5 @@ It leaves Audacity's desktop activation settings untouched. Unsupported active
 effects prevent affected headless mix/stem renders. Unresolved saved effects
 also block project save operations so their original settings are not lost.
 Third-party chain configuration in the project worker returns a structured
-unsupported effect result. Use Audacity's plug-in manager when desktop-specific
-custom editors or a different plug-in format is required.
+unsupported effect result. Use Audacity's plug-in manager when a custom
+editor or a different plug-in format is required.

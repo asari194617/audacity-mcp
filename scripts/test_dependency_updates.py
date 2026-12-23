@@ -78,15 +78,7 @@ class DependencyUpdatesTest(unittest.TestCase):
         self.assertEqual(pins, before)
         replace.assert_not_called()
 
-    def test_audacity_pins_include_recursive_tree_and_release_digest(self):
-        release = {
-            "tag_name": "Audacity-4.0.3", "draft": False, "prerelease": False,
-            "assets": [{
-                "name": "audacity-macOS-4.0.3-arm64.dmg",
-                "browser_download_url": updater.audacity_desktop_url("4.0.3"),
-                "digest": "sha256:" + "d" * 64,
-            }],
-        }
+    def test_audacity_pins_include_recursive_tree(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "file").write_text("source")
@@ -97,22 +89,15 @@ class DependencyUpdatesTest(unittest.TestCase):
                 "e" * 40 + "\n",
             ]
             with patch.object(updater, "git", side_effect=git_output):
-                pins = updater.audacity_pins(source, release, "4.0.3")
+                pins = updater.audacity_pins(source, "4.0.3")
             self.assertEqual(pins["tree_sha256"], tree_digest(source, [source / "file"]))
         self.assertEqual(pins["submodules"], {"muse": "a" * 40, "muse_deps": "b" * 40, "muse/nested": "c" * 40})
         self.assertEqual(pins["revision"], "e" * 40)
-        self.assertEqual(pins["desktop_sha256"], "d" * 64)
+        self.assertEqual(set(pins), {"version", "revision", "submodules", "tree_sha256"})
 
-    def test_audacity_prereleases_and_missing_asset_digests_are_rejected(self):
+    def test_audacity_prereleases_are_rejected(self):
         with self.assertRaises(ValueError):
             updater.stable_audacity_version({"tag_name": "Audacity-4.0.3", "draft": False, "prerelease": True})
-        release = {"assets": [{
-            "name": "audacity-macOS-4.0.3-arm64.dmg",
-            "browser_download_url": updater.audacity_desktop_url("4.0.3"),
-            "digest": None,
-        }]}
-        with self.assertRaises(ValueError):
-            updater.audacity_pins(Path("."), release, "4.0.3")
 
 
 if __name__ == "__main__":

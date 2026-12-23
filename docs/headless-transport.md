@@ -2,8 +2,8 @@
 
 The headless transport plays audio through the default macOS output device
 without opening Audacity or using Accessibility. It maintains one loaded source
-and one playback cursor per CLI or MCP server process. It has its own state,
-independent of Audacity's focused desktop project, selection, and transport.
+and one playback cursor per CLI or MCP server process. Each process owns its
+cursor, selection, and transport state.
 
 Load a mono or stereo WAV (PCM16/24/32 or float32) or an AUP3/AUP4 project.
 The transport decodes a WAV into a private in-memory snapshot. For a saved
@@ -23,9 +23,8 @@ availability; the output device is checked when playback starts.
 
 ## MCP
 
-Use `audacity-mcp --enable-file-output` to expose `audacity_transport`. It uses
-the existing headless permission profile, without requiring
-`--enable-desktop-writes`. Scoped playback needs a configured read root and
+Use `audacity-mcp --enable-file-output` to expose `audacity_transport`.
+Scoped playback needs a configured read root and
 never uses a configured output root.
 
 Call `audacity_transport_status` to read the current state. This inspection

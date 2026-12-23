@@ -302,12 +302,20 @@ See [clip pitch, tempo and speed](clip-pitch.md) for playback-rate and pitch edi
 
 ## File handling and scope
 
-With unrestricted access, SQLite reads the source into a private snapshot,
-including committed WAL pages. It may create ordinary SQLite sidecar files
-next to a source in WAL mode. Audacity opens, edits, mixes and saves the
-snapshot. The source project database bytes are preserved. The default opens
-the last saved project document. Set `recover_autosave` on a job to use the
-autosave document when present.
+With unrestricted access, inspection and dry-run validation copy a clean,
+closed source into private temporary storage before opening it through
+SQLite. The launcher checks for SQLite sidecars and source file changes
+while copying. This keeps closed projects and history snapshots free of
+inspection-created sidecars. Allow space for the private input copy and
+the worker's snapshot.
+
+For sources with existing sidecars and regular output-producing jobs,
+SQLite reads the source into a private snapshot, including committed WAL
+pages. It may create ordinary SQLite sidecar files next to a source in WAL
+mode. Audacity opens, edits, mixes and saves the snapshot. The source project
+database bytes are preserved. The default opens the last saved project
+document. Set `recover_autosave` on a job to use the autosave document when
+present.
 
 With [MCP filesystem scope](../README.md#restrict-headless-mcp-file-access),
 use projects that are closed and checkpointed. A source with a `-wal`, `-shm`
@@ -340,9 +348,10 @@ honors bypass. When all tracks are muted, WAV export and its eligibility
 check skip the master chain. Otherwise, export fails if an active effect
 on an exported track or the master cannot be loaded. Saving a new `.aup4`
 requires every effect to be available so the copy retains its settings,
-including bypassed effects. Third-party saved chains such as VST3 and Audio Units require the desktop
-workflow. [Plug-in discovery and standalone Audio Unit rendering](plugins.md)
-are available for independent audio-file workflows.
+including bypassed effects. Third-party saved chains such as VST3 and Audio
+Units are unsupported by the project worker. [Plug-in discovery and standalone
+Audio Unit rendering](plugins.md) are available for independent audio-file
+workflows.
 
 The `eligibility` result has a `supported` boolean for `save_project` and
 `export_wav`. When blocked, `reason` gives the first code and `message` supplies

@@ -6,9 +6,74 @@ import shutil
 
 from e2e_support import cli_call
 from mcp_test_client import mcp_client
+from project_creation_checks import write_tone
+
+
+def check_unrestricted_inspection_history(cli, environment, folder):
+    audio = folder / "inspection-tone.wav"
+    source = folder / "inspection-source.aup4"
+    initial = folder / "inspection-initial.aup4"
+    edited = folder / "inspection-edited.aup4"
+    write_tone(audio, 48000, 1)
+
+    def assert_closed(path, expected_digest):
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest, path
+        assert not any(path.parent.glob(path.name + "-*")), path
+
+    def transition(result, action, **options):
+        return {"action": action, "state": result["state"],
+                "expected_observation_id": result["state"]["observation_id"], **options}
+
+    with mcp_client(cli, environment, "--enable-file-output",
+                    name="unrestricted-inspection-history", timeout=90) as client:
+        def call(tool, arguments):
+            result = client.call(tool, arguments)
+            assert not result.get("isError"), result
+            content = result["structuredContent"]
+            assert content["status"] == "succeeded", content
+            return content
+
+        created = call("audacity_process_projects", {"jobs": [{
+            "create_sample_rate": 48000, "imports": [{"input": str(audio), "name": "Tone"}],
+            "output_project": str(source),
+        }]})
+        assert created["jobs"][0]["saved_project"] == str(source), created
+        original = hashlib.sha256(source.read_bytes()).hexdigest()
+        assert_closed(source, original)
+        inspected = call("audacity_inspect_projects", {"inputs": [str(source)]})
+        assert inspected["jobs"][0]["tracks"][0]["name"] == "Tone", inspected
+        assert_closed(source, original)
+
+        first = call("audacity_project_history", {"action": "begin", "input": str(source),
+                                                 "output_project": str(initial)})
+        initial_hash = first["state"]["snapshots"][0]["sha256"]
+        assert_closed(initial, initial_hash)
+        call("audacity_process_projects", {"jobs": [{"input": str(initial)}]})
+        plan = folder / "inspection-dry-run.aup4"
+        call("audacity_process_projects", {"dry_run": True, "jobs": [{
+            "input": str(initial), "output_project": str(plan),
+        }]})
+        assert not plan.exists(), plan
+        assert_closed(initial, initial_hash)
+
+        second = call("audacity_project_history", transition(first, "apply", output_project=str(edited),
+                                                            edits=[{"track": 0, "name": "Edited tone"}]))
+        edited_hash = second["state"]["snapshots"][1]["sha256"]
+        inspected = call("audacity_inspect_projects", {"inputs": [str(edited)]})
+        assert inspected["jobs"][0]["tracks"][0]["name"] == "Edited tone", inspected
+        assert_closed(edited, edited_hash)
+        undone = call("audacity_project_history", transition(second, "undo", include_project_details=True))
+        assert undone["project_details"]["tracks"][0]["name"] == "Tone", undone
+        redone = call("audacity_project_history", transition(undone, "redo", include_project_details=True))
+        assert redone["project_details"]["tracks"][0]["name"] == "Edited tone", redone
+
+    for path, expected in ((source, original), (initial, initial_hash), (edited, edited_hash)):
+        assert_closed(path, expected)
+    print("Unrestricted inspection and dry runs preserved closed source and history snapshots.")
 
 
 def check_history(cli, environment, legacy, folder):
+    check_unrestricted_inspection_history(cli, environment, folder)
     source = folder / "history-input.aup3"
     shutil.copyfile(legacy, source)
     initial = folder / "history-initial.aup4"

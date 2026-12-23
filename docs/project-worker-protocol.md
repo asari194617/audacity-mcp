@@ -19,7 +19,7 @@ A compatible worker also accepts the optional `--features` invocation. It
 prints whitespace-separated capability tokens and exits successfully. The current tokens are
 `track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
 `clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
-`export_settings`. The coordinator reports recognized tokens in
+`export_settings`, and `realtime_effect_catalog`. The coordinator reports recognized tokens in
 `audacity_capabilities`. The protocol-version and feature probes have independent
 one-second deadlines after the runtime is prepared. A worker that does not
 implement feature discovery remains usable for its existing v1 features.
@@ -31,6 +31,20 @@ fields from older workers. A required new behavior needs an explicit capability
 or a new version. The compatibility test uses
 [`contract-v1.json`](../testdata/project-worker/contract-v1.json) from both the Go
 tests and the real worker smoke test.
+
+## Realtime effect discovery
+
+A worker advertising both `realtime_effects` and `realtime_effect_catalog`
+accepts `--list-realtime-effects`. The coordinator invokes it in a private
+scratch directory with a separate five-second deadline and bounded stdout.
+It takes no project paths and does not publish any files. The command returns
+a single JSON object with an `effects` array, using the same built-in factories
+and native settings definitions as realtime effect editing. See
+[realtime effect discovery](realtime-effects.md#discover-native-effects) for
+the exposed factory and parameter shape. The worker writes only this metadata
+to stdout; diagnostics use stderr. A missing optional token or a failed
+catalog probe reports unavailable discovery, leaving existing protocol-v1
+operations unaffected.
 
 ## Envelope extension
 

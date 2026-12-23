@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/filescope"
 	"github.com/asari194617/audacity-tools/internal/jobs"
 	"github.com/asari194617/audacity-tools/internal/projects"
@@ -42,14 +41,21 @@ func TestHeadlessCLI(t *testing.T) {
 		{[]string{"batch", "missing-manifest.json"}, "", 1, "missing-manifest"},
 		{[]string{"other"}, "", 2, "unknown command"},
 		{[]string{"serve"}, "", 2, "unknown command"},
-		{[]string{"status", "extra"}, "", 2, "unexpected"},
-		{[]string{"status", "--bad"}, "", 2, "not defined"},
-		{[]string{"invoke", "--expect-window"}, "", 2, "requires one title"},
+		{[]string{"status", "--request-access"}, "", 2, "unknown command"},
+		{[]string{"menu", "File"}, "", 2, "unknown command"},
+		{[]string{"invoke", "Edit", "Undo"}, "", 2, "unknown command"},
 	} {
 		var out, errOut bytes.Buffer
 		code := app.Run(t.Context(), test.args, strings.NewReader(test.manifest), &out, &errOut)
 		if code != test.code || !strings.Contains(out.String()+errOut.String(), test.contains) {
 			t.Fatal(test.args, code, out.String(), errOut.String())
+		}
+		if slices.Equal(test.args, []string{"--help"}) {
+			for _, command := range []string{"status [", "menu [", "invoke ["} {
+				if strings.Contains(out.String(), command) {
+					t.Fatalf("CLI help still advertises %q", command)
+				}
+			}
 		}
 	}
 }
@@ -62,17 +68,16 @@ func TestServeWriteOptions(t *testing.T) {
 	}{
 		{name: "default"},
 		{name: "file output", args: []string{"--enable-file-output"}, want: server.Options{FileOutput: true}},
-		{name: "desktop writes", args: []string{"--enable-desktop-writes"}, want: server.Options{DesktopWrites: true}},
-		{name: "both", args: []string{"--enable-file-output", "--enable-desktop-writes"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
-		{name: "compatibility", args: []string{"--enable-writes"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
-		{name: "compatibility plus explicit false", args: []string{"--enable-writes", "--enable-desktop-writes=false"}, want: server.Options{FileOutput: true, DesktopWrites: true}},
-		{name: "compatibility disabled", args: []string{"--enable-writes=false", "--enable-desktop-writes"}, want: server.Options{DesktopWrites: true}},
+		{name: "compatibility", args: []string{"--enable-writes"}, want: server.Options{FileOutput: true}},
+		{name: "compatibility plus explicit false", args: []string{"--enable-writes", "--enable-file-output=false"}, want: server.Options{FileOutput: true}},
+		{name: "compatibility disabled", args: []string{"--enable-writes=false", "--enable-file-output"}, want: server.Options{FileOutput: true}},
+		{name: "both disabled", args: []string{"--enable-writes=false", "--enable-file-output=false"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var called bool
 			app := App{Serve: func(_ context.Context, got server.Options, policy *filescope.Policy) error {
 				called = true
-				if got.FileOutput != test.want.FileOutput || got.DesktopWrites != test.want.DesktopWrites {
+				if got.FileOutput != test.want.FileOutput {
 					t.Errorf("serve options = %+v, want %+v", got, test.want)
 				}
 				if policy != nil {
@@ -96,6 +101,7 @@ func TestServeDiagnostics(t *testing.T) {
 	}{
 		{[]string{"--help"}, 0, "-enable-file-output"},
 		{[]string{"--unknown"}, 2, "flag provided but not defined"},
+		{[]string{"--enable-desktop-writes"}, 2, "flag provided but not defined"},
 		{[]string{"extra"}, 2, "unexpected command arguments"},
 		{[]string{"--output-root", "relative"}, 2, "must be absolute"},
 		{nil, 1, "server failed"},
@@ -110,6 +116,9 @@ func TestServeDiagnostics(t *testing.T) {
 		if code != test.code || called != (test.code == 1) || !strings.Contains(out.String()+diagnostics.String(), test.want) {
 			t.Errorf("serve %v: exit = %d, called = %t, stdout = %q, stderr = %q", test.args, code, called, &out, &diagnostics)
 		}
+		if slices.Equal(test.args, []string{"--help"}) && strings.Contains(out.String(), "enable-desktop-writes") {
+			t.Fatal("MCP help still advertises desktop writes")
+		}
 	}
 }
 
@@ -117,7 +126,7 @@ func TestServeFilesystemScope(t *testing.T) {
 	first, second, output := t.TempDir(), t.TempDir(), t.TempDir()
 	var scope filescope.Description
 	app := App{Serve: func(_ context.Context, options server.Options, policy *filescope.Policy) error {
-		if !options.FileOutput || options.DesktopWrites {
+		if !options.FileOutput {
 			t.Errorf("serve options = %+v, want only file output", options)
 		}
 		scope = policy.Describe()
@@ -128,36 +137,6 @@ func TestServeFilesystemScope(t *testing.T) {
 	if code := app.RunMCP(t.Context(), args, &out, &diagnostics); code != 0 || scope.Mode != "restricted" ||
 		!slices.Equal(scope.ReadRoots, []string{first, second}) || !slices.Equal(scope.OutputRoots, []string{output}) {
 		t.Fatal(code, scope, diagnostics.String())
-	}
-}
-
-func TestInvokeArguments(t *testing.T) {
-	path, title, err := invokeFlags([]string{"Edit", "--expect-window", "Demo", "--", "Clip", "Split"})
-	if err != nil || *title != "Demo" || strings.Join(path, " ") != "Edit Clip Split" {
-		t.Fatal(path, title, err)
-	}
-}
-
-func TestInvokeOptionEqualsSyntax(t *testing.T) {
-	path, window, err := invokeFlags([]string{"Edit", "--expect-window=Demo", "Clip", "Split"})
-	if err != nil || window == nil || *window != "Demo" || len(path) != 3 {
-		t.Fatal(path, window, err)
-	}
-	if _, _, err := invokeFlags([]string{"--expect-window=One", "--expect-window=Two"}); err == nil {
-		t.Fatal("accepted a duplicate window guard")
-	}
-}
-
-func TestInvokeRejectionJSON(t *testing.T) {
-	controller := desktop.New(nil)
-	t.Cleanup(controller.Close)
-	app := App{Desktop: controller}
-	var out, diagnostics bytes.Buffer
-	code := app.Run(t.Context(), []string{"invoke", "Edit"}, nil, &out, &diagnostics)
-	var result desktop.ActionResult
-	if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 1 || result.Outcome != desktop.Rejected ||
-		result.Dispatched || !strings.Contains(diagnostics.String(), "specify a command path") {
-		t.Fatalf("exit %d, result %s, diagnostics %s, error %v", code, &out, &diagnostics, err)
 	}
 }
 

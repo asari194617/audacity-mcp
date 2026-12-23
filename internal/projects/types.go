@@ -73,7 +73,7 @@ type Job struct {
 }
 
 type Batch struct {
-	DryRun  bool  `json:"dry_run,omitempty" jsonschema:"Validate on private snapshots without publishing or reserving outputs. Unrestricted reads may create SQLite sidecars."`
+	DryRun  bool  `json:"dry_run,omitempty" jsonschema:"Validate on private snapshots without publishing or reserving outputs. Clean closed inputs are copied privately; unrestricted inputs with existing SQLite sidecars use SQLite backup."`
 	Jobs    []Job `json:"jobs"`
 	Workers int   `json:"workers,omitempty"`
 }

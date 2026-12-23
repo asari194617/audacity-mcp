@@ -6,8 +6,7 @@
       "muse": "dc29e8c4dde7bb7de379f74f19a71034e889099f",
       "muse_deps": "bf433c8f4f6f9d9897aa78d9fddcb2bbd02e42dc"
     },
-    "tree_sha256": "808c30d7f75b1137414e934d0cec9ba9b87259ff6f9c049bdf95de48e8c31aaf",
-    "desktop_sha256": "fd462da6204cbf9758b44c7ce1c29d5fe5cab4f31ba308d33c125f1b170401c3"
+    "tree_sha256": "808c30d7f75b1137414e934d0cec9ba9b87259ff6f9c049bdf95de48e8c31aaf"
   },
   "qt": {
     "version": "6.10.1",

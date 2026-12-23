@@ -6,7 +6,6 @@ import (
 
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/codecs"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/filescope"
 	"github.com/asari194617/audacity-tools/internal/headless"
 	"github.com/asari194617/audacity-tools/internal/plugins"
@@ -45,15 +44,6 @@ type projectCapabilities struct {
 	Limits              projects.Limits      `json:"limits"`
 }
 
-type desktopCapabilities struct {
-	Inspect            availability `json:"inspect"`
-	Invoke             availability `json:"invoke"`
-	Accessibility      string       `json:"accessibility"`
-	RunningInstances   *int         `json:"running_instances,omitempty"`
-	MaxMenuPathDepth   int          `json:"max_menu_path_depth"`
-	MaxMenuTitleLength int          `json:"max_menu_title_length"`
-}
-
 type thirdPartyCapabilities struct {
 	plugins.Capabilities
 	ApplyAudioUnit availability `json:"apply_audio_unit"`
@@ -66,21 +56,19 @@ type capabilityReport struct {
 	WAV                      wavCapabilities          `json:"wav"`
 	AudioCodecs              []codecs.Format          `json:"audio_codecs"`
 	Projects                 projectCapabilities      `json:"projects"`
-	Desktop                  desktopCapabilities      `json:"desktop"`
 	Transport                availability             `json:"transport"`
 	Recording                captureCapabilities      `json:"recording"`
 	AudioExport              audio.ExportCapabilities `json:"audio_export"`
 }
 
-func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
+func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
 	local := false
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_capabilities",
-		Description: "Check audio formats, saved-project, headless playback and recording, and desktop readiness before choosing a workflow. Reports supported codecs, limits, filesystem scope, Accessibility, and project worker compatibility.",
+		Description: "Check audio formats, saved-project worker compatibility, and headless processing, playback and recording readiness before choosing a workflow. Reports supported codecs, limits and filesystem scope.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, capabilityReport, error) {
 		const fileSetup = "Enable file output in the MCP server configuration to use this tool."
-		const desktopSetup = "Enable desktop writes in the MCP server configuration to dispatch menu commands."
 		worker := projectEngine.ProbeWorker(ctx)
 		projectInspect := availability{Available: worker.ProtocolVersion != "", Reason: worker.Reason, SetupHint: worker.SetupHint}
 		scope := engine.FilesystemScope()
@@ -117,8 +105,6 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 		if len(plugins.AudioUnitSubtypes()) == 0 {
 			audioUnitProcess = availability{Reason: "audio_unit_host_unavailable", SetupHint: "Use a macOS build with cgo and an installed system Audio Unit."}
 		}
-		ready := controller.Readiness()
-		desktopInspect := availability{Available: ready.Reason == "", Reason: ready.Reason, SetupHint: ready.SetupHint}
 		return nil, capabilityReport{
 			ThirdPartyPlugins:        thirdPartyCapabilities{Capabilities: plugins.Describe(), ApplyAudioUnit: writeAvailability(audioUnitProcess, options.FileOutput, fileSetup)},
 			FilesystemScope:          scope,
@@ -148,14 +134,6 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				Limits:        projectEngine.Limits(),
 			},
 			Recording: recordingCapabilities(engine, options),
-			Desktop: desktopCapabilities{
-				Inspect:            desktopInspect,
-				Invoke:             writeAvailability(desktopInspect, options.DesktopWrites, desktopSetup),
-				Accessibility:      ready.Accessibility,
-				RunningInstances:   ready.RunningInstances,
-				MaxMenuPathDepth:   desktop.MaxMenuPathDepth,
-				MaxMenuTitleLength: desktop.MaxMenuTitleLength,
-			},
 		}, nil
 	})
 }

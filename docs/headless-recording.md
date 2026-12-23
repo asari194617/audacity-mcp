@@ -56,8 +56,8 @@ contains `state` and, on failure, `error`. Example successive requests:
 Configure `audacity-mcp --enable-file-output` to expose `audacity_record_audio`.
 `audacity_list_audio_inputs` and `audacity_recording_status` are always available.
 `audacity_capabilities` includes recording/monitoring availability, microphone
-permission, limits, and file-output permission status. Desktop writes are
-independent. With configured output roots, recording publication must stay under
+permission, limits, and file-output permission status. With configured output
+roots, recording publication must stay under
 an output root, and MCP clients should use absolute paths.
 
 For a bounded single tool call, invoke `audacity_record_audio` with:
@@ -118,7 +118,6 @@ last partial hardware block may be omitted.
 status. WAV files begin at the first captured sample without leading padding.
 Use that position when importing the completed WAV into a saved project. Create
 or import into a separate project snapshot through the headless project
-workflow. This input workflow does not include an Audacity-focused recording
-transport, live punch-and-roll, or per-device gain control. These operations
-require separate desktop or hardware support. Input enumeration and control use
+workflow. Live punch-and-roll and per-device gain control require separate
+hardware or software. Input enumeration and control use
 macOS CoreAudio; other platforms and builds without cgo report unavailable.

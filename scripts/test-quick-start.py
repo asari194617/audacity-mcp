@@ -92,7 +92,11 @@ def check_examples(cli, tag, revision, portable):
     with mcp_client(cli, os.environ, flag, name="quick-start") as client:
         names = {tool["name"] for tool in client.send("tools/list")["tools"]}
         assert "audacity_process_batch" in names, names
+        # Older Homebrew builds retain historical tool profiles. Current
+        # builds have only headless workflows.
         assert ("audacity_invoke_menu" in names) == legacy, names
+        if tag not in {"v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2"}:
+            assert not {"audacity_status", "audacity_list_menu", "audacity_invoke_menu"} & names, names
         if tag in {"v0.4.0", "v0.4.1", "v0.4.2"}:
             assert {
                 "audacity_waveform", "audacity_spectrogram", "audacity_project_history",

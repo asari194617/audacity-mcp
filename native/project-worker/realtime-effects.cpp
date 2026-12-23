@@ -7,6 +7,8 @@
 #include <cmath>
 #include <utility>
 
+#include "au3-components/SettingsVisitor.h"
+#include "au3-effects/Effect.h"
 #include "au3-realtime-effects/RealtimeEffectList.h"
 #include "au3-realtime-effects/RealtimeEffectState.h"
 #include "protocol.h"
@@ -107,7 +109,105 @@ QJsonObject describeParameters(const RealtimeEffectState& state)
     }
     return result;
 }
+
+// Audacity's settings visitor exposes native types and ranges but does not
+// include units. The built-in controls below have stable, known semantics.
+QString unitForParameter(const QString& name)
+{
+    if (name.endsWith("Db") || name == "Bass" || name == "Treble"
+        || name == "Gain" || name == "WetGain" || name == "DryGain") {
+        return "dB";
+    }
+    if (name.endsWith("Ms") || name == "Delay") {
+        return "ms";
+    }
+    if (name == "RoomSize" || name == "Reverberance" || name == "HfDamping"
+        || name == "ToneLow" || name == "ToneHigh" || name == "StereoWidth") {
+        return "%";
+    }
+    if (name == "compressionRatio") {
+        return "ratio";
+    }
+    return {};
+}
+
+class CatalogVisitor final : public ConstSettingsVisitor
+{
+public:
+    explicit CatalogVisitor(QJsonObject defaults) : mDefaults(std::move(defaults)) {}
+
+    void Define(bool, const wxChar* key, bool, bool minimum, bool maximum, bool) override
+    {
+        append(key, "boolean", minimum, maximum);
+    }
+    void Define(size_t, const wxChar* key, int, int minimum, int maximum, int) override
+    {
+        append(key, "integer", minimum, maximum);
+    }
+    void Define(int, const wxChar* key, int, int minimum, int maximum, int) override
+    {
+        append(key, "integer", minimum, maximum);
+    }
+    void Define(float, const wxChar* key, float, float minimum, float maximum, float) override
+    {
+        append(key, "number", minimum, maximum);
+    }
+    void Define(double, const wxChar* key, float, float minimum, float maximum, float) override
+    {
+        append(key, "number", minimum, maximum);
+    }
+    void Define(double, const wxChar* key, double, double minimum, double maximum, double) override
+    {
+        append(key, "number", minimum, maximum);
+    }
+
+    QJsonArray parameters() const
+    {
+        if (mParameters.size() != mDefaults.size()) {
+            throw std::runtime_error("unsupported realtime effect parameter type");
+        }
+        return mParameters;
+    }
+
+private:
+    void append(const wxChar* key, const char* type, double minimum, double maximum)
+    {
+        // Serialized keys normalize spaces and other separators; match the
+        // names returned when inspecting an existing effect instance.
+        const auto name = text(CommandParameters::NormalizeName(wxString(key)));
+        const auto value = mDefaults.value(name);
+        if (!value.isString()) {
+            throw std::runtime_error("realtime effect visitor and serialized settings differ");
+        }
+        QJsonObject parameter{{"name", name}, {"type", type}, {"default", value},
+                              {"minimum", minimum}, {"maximum", maximum}};
+        const auto unit = unitForParameter(name);
+        if (!unit.isEmpty()) {
+            parameter.insert("unit", unit);
+        }
+        mParameters.append(parameter);
+    }
+
+    QJsonObject mDefaults;
+    QJsonArray mParameters;
+};
 } // namespace
+
+QJsonObject describeRealtimeFactory(const Effect& effect, const wxString& id)
+{
+    auto state = RealtimeEffectState::make_shared(id);
+    if (!state->GetEffect()) {
+        throw std::runtime_error("cannot instantiate built-in realtime effect");
+    }
+    // Use the actual serialized settings of a fresh state, the same state
+    // created by add, and visit its native parameter definitions.
+    CatalogVisitor visitor(describeParameters(*state));
+    if (!effect.VisitSettings(visitor, state->GetSettings())) {
+        throw std::runtime_error("cannot visit built-in realtime effect settings");
+    }
+    return QJsonObject{{"id", text(id)}, {"name", text(effect.GetSymbol().Internal())},
+                       {"track", true}, {"master", true}, {"parameters", visitor.parameters()}};
+}
 
 std::optional<RealtimeEffectEdit> parseRealtimeEffect(const QJsonValue& field)
 {

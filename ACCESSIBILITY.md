@@ -10,10 +10,6 @@ about barriers in setup, command output, and the documented workflows.
   saved-project commands run without the GUI or Accessibility permission. The
   saved-project commands use the project worker bundled in the portable build.
   See the [installation guide](README.md#install) for setup.
-- The desktop commands require a running Audacity 4 app and macOS
-  Accessibility permission. They depend on the menu titles and focused
-  window exposed by Audacity. A menu command can open a dialog that requires
-  interaction in Audacity.
 - The MCP server exchanges messages with the client over local standard
   input and output.
   Keyboard navigation and screen reader support in an MCP client depend on
