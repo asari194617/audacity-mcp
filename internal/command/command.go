@@ -14,6 +14,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/recording"
 	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
@@ -26,6 +27,8 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
+  record-devices                       List native audio input devices and permission
+  record                               Control headless input capture via standard input JSON lines
   batch [MANIFEST.json|-]              Process independent WAV or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
@@ -114,6 +117,13 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		return app.waveform(ctx, args[1:], out, diagnostics)
 	case "spectrogram":
 		return app.spectrogram(ctx, args[1:], out, diagnostics)
+	case "record-devices":
+		if len(args) != 1 {
+			return inputError(diagnostics, "record-devices takes no arguments")
+		}
+		value = recording.Native{}.Discover()
+	case "record":
+		return app.record(ctx, args[1:], in, out, diagnostics)
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")

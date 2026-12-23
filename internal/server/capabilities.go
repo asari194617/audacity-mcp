@@ -54,6 +54,7 @@ type capabilityReport struct {
 	Projects                 projectCapabilities   `json:"projects"`
 	Desktop                  desktopCapabilities   `json:"desktop"`
 	Transport                availability          `json:"transport"`
+	Recording                captureCapabilities   `json:"recording"`
 }
 
 func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
@@ -114,6 +115,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},
+			Recording: recordingCapabilities(engine, options),
 			Desktop: desktopCapabilities{
 				Inspect:            desktopInspect,
 				Invoke:             writeAvailability(desktopInspect, options.DesktopWrites, desktopSetup),
