@@ -29,7 +29,7 @@ func run() int {
 	timeout := headless.DefaultJobTimeout
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "analyze", "batch", "detect-silence", "projects", "stems", "serve":
+		case "analyze", "batch", "detect-silence", "projects", "stems", "project-history", "serve":
 			var err error
 			timeout, err = headless.ParseJobTimeout(os.Getenv(headless.JobTimeoutEnv))
 			if err != nil {

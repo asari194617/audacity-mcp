@@ -230,7 +230,8 @@ JSON
 ```
 
 For separate, synchronized WAVs, use [`stems`](docs/stems.md) with one new
-output path per selected audio track.
+output path per selected audio track. Use [`project-history`](docs/project-history.md)
+for guarded undo and redo of saved-project edits across CLI and MCP requests.
 
 The launcher unpacks the signed worker and its libraries into a private
 temporary directory when first needed. It runs a worker process per project

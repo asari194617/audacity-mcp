@@ -15,6 +15,7 @@ import tempfile
 import wave
 
 from e2e_support import cli_call
+from history_checks import check_history
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
@@ -530,6 +531,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
 
     with tempfile.TemporaryDirectory(prefix="audacity-engine-test-") as directory:
         folder = Path(directory).resolve()
+        check_history(cli, environment, legacy, folder)
         if contract_worker:
             check_worker_contract(str(contract_worker.resolve()), legacy, folder)
         # Audacity's upstream fixture has silent clips. Generate an audible

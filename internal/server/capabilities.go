@@ -26,12 +26,14 @@ type wavCapabilities struct {
 }
 
 type projectCapabilities struct {
-	Inspect       availability         `json:"inspect"`
-	Process       availability         `json:"process"`
-	InputFormats  []string             `json:"input_formats"`
-	OutputFormats []string             `json:"output_formats"`
-	Worker        projects.WorkerProbe `json:"worker"`
-	Limits        projects.Limits      `json:"limits"`
+	History             availability         `json:"history"`
+	MaxHistorySnapshots int                  `json:"max_history_snapshots"`
+	Inspect             availability         `json:"inspect"`
+	Process             availability         `json:"process"`
+	InputFormats        []string             `json:"input_formats"`
+	OutputFormats       []string             `json:"output_formats"`
+	Worker              projects.WorkerProbe `json:"worker"`
+	Limits              projects.Limits      `json:"limits"`
 }
 
 type desktopCapabilities struct {
@@ -76,7 +78,9 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				projectProcess = noOutput
 			}
 		}
+		projectHistory := writeAvailability(projectProcess, options.FileOutput, fileSetup)
 		if reducedDetail {
+			projectHistory = availability{Reason: "reduced_detail_mode", SetupHint: "Disable reduced-detail mode to return caller-owned history snapshot paths."}
 			scope.ReadRoots, scope.OutputRoots = []string{}, []string{}
 		}
 		ready := controller.Readiness()
@@ -92,6 +96,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				Limits:        engine.Limits(),
 			},
 			Projects: projectCapabilities{
+				History: projectHistory, MaxHistorySnapshots: projects.MaxHistorySnapshots,
 				Inspect:       projectInspect,
 				Process:       writeAvailability(projectProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{".aup3", ".aup4"},
