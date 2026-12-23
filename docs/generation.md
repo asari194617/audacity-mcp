@@ -30,7 +30,23 @@ JSON
 Generate a complete source and submit its published WAV as input to a
 subsequent processing or project import request. Generator jobs accept no
 input, trim, preview, effects or normalization parameters. The output must
-have a `.wav` extension, compared case-insensitively.
+have a `.wav` extension, compared case-insensitively. To place the calibration
+tone on a new track at 1.25 seconds in a new Audacity project, run the
+`projects` batch separately after generation succeeds. The
+`audacity_process_projects` MCP tool accepts the same manifest with absolute
+paths.
+
+```sh
+audacity-desktop-mcp projects - <<'JSON'
+{
+  "jobs": [{
+    "create_sample_rate": 48000,
+    "imports": [{"input": "tone.wav", "start_seconds": 1.25}],
+    "output_project": "calibration.aup4"
+  }]
+}
+JSON
+```
 
 ## Parameters
 

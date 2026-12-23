@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/command"
+	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -63,4 +65,47 @@ func TestGeneratorCLIAndMCP(t *testing.T) {
 		return
 	}
 	t.Fatal("process batch tool missing")
+}
+
+func TestGeneratorCapabilitiesWithFilePermissions(t *testing.T) {
+	for _, test := range []struct {
+		name                 string
+		read, write, enabled bool
+		wantReason           string
+	}{
+		{name: "output-only scope", write: true, enabled: true},
+		{name: "read-only scope", read: true, enabled: true, wantReason: "output_roots_required"},
+		{name: "writes disabled", write: true, wantReason: "writes_disabled"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var readRoots, outputRoots []string
+			if test.read {
+				readRoots = []string{t.TempDir()}
+			}
+			if test.write {
+				outputRoots = []string{t.TempDir()}
+			}
+			policy, err := filescope.New(readRoots, outputRoots)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer policy.Close()
+			app := command.App{Audio: audio.NewEngineWithScope(policy), Projects: projects.NewEngine("")}
+			conn := connectTestClient(t, app, test.enabled)
+			result := callJobTool(t, conn, "audacity_capabilities", "{}")
+			report := decodeJSON[struct {
+				WAV struct {
+					Generate struct {
+						Available bool
+						Reason    string
+					}
+					GeneratorTypes []string `json:"generator_types"`
+				}
+			}](t, result.StructuredContent)
+			if result.IsError || report.WAV.Generate.Available != (test.wantReason == "") ||
+				report.WAV.Generate.Reason != test.wantReason || !slices.Equal(report.WAV.GeneratorTypes, audio.GeneratorTypes()) {
+				t.Fatal(report, result)
+			}
+		})
+	}
 }
