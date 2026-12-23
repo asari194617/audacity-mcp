@@ -13,6 +13,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace project_worker {
 namespace {
@@ -57,6 +58,65 @@ std::optional<double> numericEditField(const QJsonObject& object, const char* ke
         throw std::runtime_error(std::string("invalid numeric edit parameter ") + key);
     }
     return value;
+}
+
+std::optional<int> integerEditField(const QJsonObject& object, const char* key, int low, int high)
+{
+    const auto field = numericEditField(object, key, low, high);
+    if (!field) {
+        return std::nullopt;
+    }
+    if (std::floor(*field) != *field) {
+        throw std::runtime_error(std::string("invalid integer edit parameter ") + key);
+    }
+    return static_cast<int>(*field);
+}
+
+std::optional<EnvelopeEdit> parseEnvelopeEdit(const QJsonObject& edit)
+{
+    if (!edit.contains("envelope_edit")) {
+        return std::nullopt;
+    }
+    const auto field = edit.value("envelope_edit");
+    if (!field.isObject()) {
+        throw std::runtime_error("envelope_edit must be an object");
+    }
+    const auto object = field.toObject();
+    const auto clipIndex = object.value("clip_index").toInt(-1);
+    const auto operation = object.value("operation").toString();
+    const auto time = numericEditField(object, "time_seconds", 0, std::numeric_limits<double>::max());
+    const auto gain = numericEditField(object, "gain_linear", 1e-7, 4.0);
+    const auto destination = numericEditField(object, "to_time_seconds", 0, std::numeric_limits<double>::max());
+    if (clipIndex < 0 || !time
+        || !((operation == "set" && gain && !destination)
+            || (operation == "remove" && !gain && !destination)
+            || (operation == "move" && !gain && destination))) {
+        throw std::runtime_error("invalid envelope_edit operation or parameters");
+    }
+    return EnvelopeEdit{clipIndex, operation, *time, gain, destination};
+}
+
+std::optional<ClipPitchEdit> parseClipPitch(const QJsonObject& edit)
+{
+    if (!edit.contains("clip_pitch")) {
+        return std::nullopt;
+    }
+    const auto field = edit.value("clip_pitch");
+    if (!field.isObject()) {
+        throw std::runtime_error("clip_pitch must be an object");
+    }
+    const auto object = field.toObject();
+    const auto index = integerEditField(object, "index", 0, std::numeric_limits<int>::max());
+    if (!index) {
+        throw std::runtime_error("clip_pitch requires a nonnegative integer index");
+    }
+    const auto pitch = numericEditField(object, "pitch_semitones", -12, 12);
+    const auto tempo = numericEditField(object, "tempo_ratio", 0.5, 2);
+    const auto speed = numericEditField(object, "speed_ratio", 0.5, 2);
+    if ((!pitch && !tempo && !speed) || (speed && (pitch || tempo))) {
+        throw std::runtime_error("clip_pitch requires a pitch or rate parameter; speed_ratio is exclusive");
+    }
+    return ClipPitchEdit{*index, pitch, tempo, speed};
 }
 
 RangeEdit parseRangeEdit(const QJsonValue& field, int track)
@@ -113,10 +173,8 @@ Edit parseEdit(const QJsonValue& field)
         throw std::runtime_error("each edit must be an object");
     }
     const auto object = field.toObject();
-    const auto track = object.value("track").toInt(-1);
-    if (track < 0) {
-        throw std::runtime_error("each edit requires a nonnegative integer track index");
-    }
+    const auto track = integerEditField(object, "track", -1, std::numeric_limits<int>::max()).value_or(-1);
+    auto realtimeEffect = parseRealtimeEffect(object.value("realtime_effect"));
     std::optional<QString> name;
     if (object.contains("name")) {
         name = object.value("name").toString();
@@ -128,17 +186,42 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
+    auto clipEdit = parseClipEdit(object.value("clip_edit"));
+    const auto clipPitch = parseClipPitch(object);
+    const auto envelope = parseEnvelopeEdit(object);
+    if (envelope && clipEdit) {
+        throw std::runtime_error("envelope_edit and clip_edit require separate edits");
+    }
+    if (clipPitch && (clipEdit || split || envelope)) {
+        throw std::runtime_error("clip_pitch and other clip operations require separate edits");
+    }
+    const auto solo = booleanField(object, "solo");
+    const auto create = integerEditField(object, "create_channels", 1, 2);
+    const auto deleting = booleanField(object, "delete").value_or(false);
+    const auto duplicate = booleanField(object, "duplicate").value_or(false);
+    const auto moveTo = integerEditField(object, "move_to", 0, std::numeric_limits<int>::max());
+    const auto indexedOperations = int(deleting) + int(duplicate) + int(moveTo.has_value());
+    const bool properties = name || gain || pan || mute || split || solo || clipEdit || clipPitch || envelope;
     std::optional<RangeEdit> rangeEdit;
     if (object.contains("range_edit")) {
-        if (name || gain || pan || mute || split) {
+        if (track < 0 || properties || realtimeEffect || create || indexedOperations) {
             throw std::runtime_error("range_edit must be a separate edit operation");
         }
         rangeEdit = parseRangeEdit(object.value("range_edit"), track);
+    } else if (realtimeEffect) {
+        if (properties || create || indexedOperations || (realtimeEffect->master ? track != -1 : track < 0)) {
+            throw std::runtime_error("realtime effects must be separate ordered edits; use a track index only for track effects");
+        }
+    } else if (create) {
+        if (track != -1 || indexedOperations || split || clipEdit || clipPitch || envelope) {
+            throw std::runtime_error("create_channels requires no track index and only optional track properties");
+        }
+    } else if (track < 0 || !(indexedOperations || properties)) {
+        throw std::runtime_error("each edit requires a nonnegative integer track index and at least one operation");
+    } else if (indexedOperations > 1 || (indexedOperations && properties)) {
+        throw std::runtime_error("delete, duplicate and move_to require separate edits");
     }
-    if (!name && !gain && !pan && !mute && !split && !rangeEdit) {
-        throw std::runtime_error("each edit requires at least one operation");
-    }
-    return {track, name, gain, pan, mute, split, rangeEdit};
+    return {track, name, gain, pan, mute, split, solo, create, deleting, duplicate, moveTo, std::move(realtimeEffect), std::move(clipEdit), clipPitch, envelope, std::move(rangeEdit)};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -155,6 +238,10 @@ Request parseRequest(const QJsonObject& object)
         pathField(object, "stem_snapshot", false),
         std::nullopt,
     };
+    request.includeRealtimeEffects = booleanField(object, "include_realtime_effects").value_or(false);
+    request.includeEnvelopes = booleanField(object, "include_envelopes").value_or(false);
+    request.includeClipDetails = booleanField(object, "include_clip_details").value_or(false) || request.includeEnvelopes;
+    request.includeClipIntervals = request.includeClipIntervals || request.includeEnvelopes;
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -253,18 +340,55 @@ void writeResponse(const QString& path, const Response& response)
             {"gain_linear", track.gainLinear},
             {"pan", track.pan},
             {"mute", track.mute},
+            {"solo", track.solo},
             {"start_seconds", track.startSeconds},
             {"end_seconds", track.endSeconds},
         };
         if (track.clipIntervals) {
             QJsonArray intervals;
-            for (const auto& [start, end] : *track.clipIntervals) {
-                intervals.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+            for (const auto& clip : *track.clipIntervals) {
+                QJsonObject interval{{"start_seconds", clip.startSeconds}, {"end_seconds", clip.endSeconds}};
+                if (clip.index) {
+                    interval.insert("index", *clip.index);
+                    interval.insert("clip_id", clip.clipId);
+                    interval.insert("sequence_start_seconds", *clip.sequenceStartSeconds);
+                    interval.insert("sequence_end_seconds", *clip.sequenceEndSeconds);
+                    if (!clip.groupId.isEmpty()) {
+                        interval.insert("group_id", clip.groupId);
+                    }
+                }
+                if (clip.pitchSemitones != 0) {
+                    interval.insert("pitch_semitones", clip.pitchSemitones);
+                }
+                if (clip.stretchRatio != 1) {
+                    interval.insert("stretch_ratio", clip.stretchRatio);
+                }
+                if (clip.envelope) {
+                    const auto& envelope = *clip.envelope;
+                    QJsonArray points;
+                    for (const auto& point : envelope.points) {
+                        points.append(QJsonObject{
+                            {"time_seconds", point.timeSeconds},
+                            {"gain_linear", point.gainLinear},
+                        });
+                    }
+                    interval.insert("envelope_points", points);
+                    interval.insert("envelope_duration_seconds", envelope.durationSeconds);
+                    interval.insert("envelope_default_gain", envelope.defaultGain);
+                    interval.insert("envelope_interpolation", envelope.exponential ? "exponential" : "linear");
+                    if (envelope.truncated) {
+                        interval.insert("envelope_points_truncated", true);
+                    }
+                }
+                intervals.append(interval);
             }
             description.insert("clip_intervals", intervals);
             if (track.clipIntervalsTruncated) {
                 description.insert("clip_intervals_truncated", true);
             }
+        }
+        if (track.realtimeEffects) {
+            description.insert("realtime_effects", *track.realtimeEffects);
         }
         tracks.append(description);
     }
@@ -272,6 +396,11 @@ void writeResponse(const QString& path, const Response& response)
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
         {"supports_range_edits", true},
+        {"supports_realtime_effects", true},
+        {"supports_track_edits", true},
+        {"supports_clip_edits", true},
+        {"supports_clip_pitch_speed", true},
+        {"supports_envelope_edits", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {
@@ -280,6 +409,9 @@ void writeResponse(const QString& path, const Response& response)
             {"save_project", encodeEligibility(response.eligibility.saveProject)},
             {"export_wav", encodeEligibility(response.eligibility.exportWave)},
         });
+    }
+    if (response.masterRealtimeEffects) {
+        result.insert("master_realtime_effects", *response.masterRealtimeEffects);
     }
     if (response.stem) {
         const auto& stem = *response.stem;

@@ -10,6 +10,9 @@ import (
 // validateWAV uses the same header scan, frame rounding, effect constructors and
 // RIFF size limit as processing. No samples are decoded and no file is staged.
 func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
+	if job.Generator != nil {
+		return e.validateGeneration(ctx, job)
+	}
 	var result JobResult
 	var validation jobs.Validation
 	validation.Record("parameters", validateJob(job))

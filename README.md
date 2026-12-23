@@ -140,16 +140,21 @@ with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
 and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
 
+[Generate tone, noise, and silence](docs/generation.md) as new WAV files by
+using a `generator` object in place of the input path.
+
 ### WAV inspection and output in v0.3.0
 
 Check the format, [measure levels](docs/audio-analysis.md)
-and [find pauses](docs/silence.md). These commands leave the file unchanged.
+and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
 Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
 audacity-desktop-mcp probe source.wav
 audacity-desktop-mcp analyze source.wav
 audacity-desktop-mcp detect-silence --threshold-dbfs -40 --min-duration-seconds 0.5 source.wav
+audacity-desktop-mcp waveform --bins 256 source.wav
+audacity-desktop-mcp spectrogram --fft-size 1024 --hop-frames 512 source.wav
 ```
 
 To hear a short section before rendering a full edit, add a
@@ -212,6 +217,14 @@ For either filter, choose `cutoff_hz` strictly between zero and half of
 
 Third-party plugin hosting and interactive dialogs use the desktop workflow.
 
+## Record audio input without the GUI
+
+Use `record-devices` to discover macOS audio inputs and `record` to capture a
+new WAV without launching Audacity. MCP clients can use `audacity_list_audio_inputs`,
+`audacity_recording_status`, and the file-output-enabled `audacity_record_audio`
+tool for explicit recording, monitoring, pause/resume, stop and cancellation.
+See the [headless recording guide](docs/headless-recording.md).
+
 ## Open, edit, and export Audacity projects without the GUI
 
 In `v0.3.0`, the `projects` command and its MCP tools use the bundled
@@ -231,11 +244,20 @@ JSON
 ```
 
 For separate, synchronized WAVs, use [`stems`](docs/stems.md) with one new
-output path per selected audio track.
+output path per selected audio track. Use [`project-history`](docs/project-history.md)
+for guarded undo and redo of saved-project edits across CLI and MCP requests.
 
 The launcher unpacks the signed worker and its libraries into a private
 temporary directory when first needed. It runs a worker process per project
 job and removes the runtime directory when it exits.
+
+## Headless playback
+
+Use [headless transport](docs/headless-transport.md) to load a WAV or saved
+project mix and play, pause, seek or loop a timeline interval through the
+default macOS audio output. The CLI provides an interactive JSON-lines
+session with `audacity-desktop-mcp transport`. MCP playback control uses
+`--enable-file-output`.
 
 ## Codex and other MCP clients
 
@@ -277,10 +299,14 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
 | `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
+| `audacity_waveform` | Reads a downsampled, per-channel waveform envelope |
+| `audacity_spectrogram` | Reads a bounded page of per-channel time-frequency spectra |
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
 | `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
+| `audacity_transport_status` | Inspects the independent headless playback cursor, selection, and loop |
+| `audacity_transport` | Controls headless WAV or saved-project playback with file output enabled |
 | `audacity_status` | Reports desktop status, Accessibility and window observations |
 | `audacity_list_menu` | Lists exact menu paths, enabled states and the current desktop observation |
 | `audacity_invoke_menu` | Dispatches a menu command with desktop writes enabled |

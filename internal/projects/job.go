@@ -55,10 +55,24 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 		defer wav.close()
 	}
-	if e.policy != nil {
+	if e.policy != nil || job.historyOutput || job.historyInputSHA != "" {
 		source = filepath.Join(scratch, "source"+strings.ToLower(filepath.Ext(job.Input)))
-		if err := copyScopedProject(ctx, e.policy, job.Input, source); err != nil {
+		if e.policy != nil {
+			err = copyScopedProject(ctx, e.policy, job.Input, source)
+		} else {
+			err = copyLocalHistoryProject(ctx, job.Input, source)
+		}
+		if err != nil {
 			return result, jobs.InputError(err)
+		}
+		if job.historyInputSHA != "" {
+			digest, err := historyFileDigest(ctx, source)
+			if err != nil {
+				return result, err
+			}
+			if digest != job.historyInputSHA {
+				return result, historyChangedError()
+			}
 		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
@@ -82,6 +96,12 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if job.OutputProject != "" {
 		if err := closedProject(project.path); err != nil {
 			return result, publicationError(err)
+		}
+		if job.historyOutput {
+			result.historyOutputSHA, err = historyFileDigest(ctx, project.path)
+			if err != nil {
+				return result, publicationError(err)
+			}
 		}
 		if err := publishWorkerOutput(ctx, project.path, job.OutputProject, project.scope, sqliteSidecars...); err != nil {
 			return result, publicationError(err)
@@ -114,7 +134,9 @@ func validateJob(job Job) error {
 	}
 	for _, edit := range job.Edits {
 		if edit.RangeEdit != nil {
-			if edit.Name != nil || edit.GainDB != nil || edit.Pan != nil || edit.Mute != nil || edit.SplitAtSeconds != nil {
+			if edit.Name != nil || edit.GainDB != nil || edit.Pan != nil || edit.Mute != nil || edit.SplitAtSeconds != nil ||
+				edit.Solo != nil || edit.CreateChannels != nil || edit.Delete || edit.Duplicate || edit.MoveTo != nil ||
+				edit.RealtimeEffect != nil || edit.ClipEdit != nil || edit.ClipPitch != nil || edit.EnvelopeEdit != nil {
 				return errors.New("range_edit must be a separate edit operation")
 			}
 			if err := validateRangeEdit(edit.Track, edit.RangeEdit); err != nil {
@@ -122,15 +144,37 @@ func validateJob(job Job) error {
 			}
 			continue
 		}
-		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
-			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
-			return errors.New("each edit requires a nonnegative track index and at least one operation")
+		if edit.RealtimeEffect != nil {
+			if err := validateRealtimeEffectEdit(edit); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := validateTrackEdit(edit); err != nil {
+			return err
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
 			return fmt.Errorf("a track name must be nonblank and at most %d bytes", MaxTrackNameBytes)
 		}
 		if !between(edit.GainDB, MinGainDB, MaxGainDB) || !between(edit.Pan, MinPan, MaxPan) || !between(edit.SplitAtSeconds, 0, math.MaxFloat64) {
 			return errors.New("project edit has invalid gain, pan or split values")
+		}
+		if edit.ClipPitch != nil {
+			if edit.ClipEdit != nil || edit.SplitAtSeconds != nil || edit.EnvelopeEdit != nil {
+				return errors.New("clip_pitch and other clip operations require separate edits")
+			}
+			if err := edit.ClipPitch.validate(); err != nil {
+				return err
+			}
+		}
+		if edit.EnvelopeEdit != nil && edit.ClipEdit != nil {
+			return errors.New("envelope_edit and clip_edit require separate edits")
+		}
+		if err := validateEnvelopeEdit(edit.EnvelopeEdit); err != nil {
+			return err
+		}
+		if err := validateClipEdit(edit.ClipEdit); err != nil {
+			return err
 		}
 	}
 	return nil

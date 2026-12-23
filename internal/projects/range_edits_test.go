@@ -33,6 +33,12 @@ func TestProjectRangeEditRequest(t *testing.T) {
 		t.Fatal(index, failure)
 	}
 
+	solo := true
+	job.Edits[0].Solo = &solo
+	if err := validateJob(job); err == nil {
+		t.Fatal("accepted range and track property in a single edit")
+	}
+	job.Edits[0].Solo = nil
 	job.Edits[0].RangeEdit.AdditionalTracks = []int{0}
 	if err := validateJob(job); err == nil {
 		t.Fatal("accepted repeated target")

@@ -32,7 +32,7 @@ inline void rippleDelete(WaveTrack& track, double start, double end)
     shiftAfter(track, end, start - end);
 }
 
-inline void insert(WaveTrack& track, const Track& selection, double at, double duration)
+inline void insert(WaveTrack& track, const ::Track& selection, double at, double duration)
 {
     track.SplitAt(at);
     shiftAfter(track, at, duration);
@@ -112,7 +112,7 @@ inline void apply(const std::vector<WaveTrack*>& tracks, int selected,
     const auto t0 = start / rate, t1 = end / rate, dest = at / rate, length = duration / rate;
     // Copy each track's material before editing anything, so a source track
     // may also be one of several synchronized targets.
-    std::vector<Track::Holder> selections;
+    std::vector<::Track::Holder> selections;
     if (edit.type == "copy_from_range" || edit.type == "cut_and_paste") {
         for (const auto* track : targets) {
             selections.push_back((source ? source : track)->Copy(t0, t1));

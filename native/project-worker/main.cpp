@@ -33,6 +33,10 @@ int main(int argc, char** argv)
         std::cout << project_worker::protocolVersion << '\n';
         return 0;
     }
+    if (argc == 2 && QString::fromUtf8(argv[1]) == "--features") {
+        std::cout << "track_edits realtime_effects clip_edits clip_pitch_speed envelope_edits range_edits\n";
+        return 0;
+    }
     if (argc != 3) {
         std::cerr << "Usage: audacity-project-worker REQUEST.json RESPONSE.json\n";
         return 2;

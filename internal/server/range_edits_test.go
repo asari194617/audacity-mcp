@@ -39,6 +39,8 @@ func TestRangeEditDiscoveryAndWAVParity(t *testing.T) {
 		{"audacity_process_batch", `{"jobs":[{"input":"in","output":"out.wav","range_edits":[{"type":"insert_silence","duration_seconds":1}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"in.aup4","output_project":"out.aup4","edits":[{"track":0,"range_edit":{"type":"copy_from_range","start_seconds":0,"end_seconds":1,"at_seconds":2,"additional_tracks":[1],"source_track":2}}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"in.aup4","output_project":"out.aup4","edits":[{"track":0,"range_edit":{"type":"delete","start_seconds":0,"end_seconds":1,"source_track":2}}]}]}`, false},
+		{"audacity_process_batch", `{"jobs":[{"generator":{"type":"silence","duration_seconds":1,"sample_rate":8000,"channels":1},"output":"out.wav","range_edits":[{"type":"delete","start_seconds":0,"end_seconds":1}]}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"input":"in.aup4","output_project":"out.aup4","edits":[{"track":0,"range_edit":{"type":"delete","start_seconds":0,"end_seconds":1},"solo":true}]}]}`, false},
 	} {
 		resolved, err := schemas[test.tool].Resolve(nil)
 		if err != nil {

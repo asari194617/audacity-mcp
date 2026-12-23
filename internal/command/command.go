@@ -14,6 +14,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/recording"
 	"github.com/asari194617/audacity-mcp/internal/server"
 )
 
@@ -22,11 +23,17 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   --version                            Show the build version, revision and bundled runtime status
   probe WAV                            Inspect a WAV file header
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
+  waveform [OPTIONS] WAV               Read downsampled waveform peak envelopes
+  spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
-  batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
+  record-devices                       List native audio input devices and permission
+  record                               Control headless input capture via standard input JSON lines
+  batch [MANIFEST.json|-]              Process independent WAV or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
+  project-history [MANIFEST.json|-]    Begin, inspect, edit, undo or redo saved-project history
+  transport                           Control headless playback over JSON lines
   project-licenses                    Print embedded project runtime notices
   status [--request-access]            Report desktop status and Accessibility access
   menu [TITLE ...]                     Inspect desktop menus
@@ -106,6 +113,17 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "waveform":
+		return app.waveform(ctx, args[1:], out, diagnostics)
+	case "spectrogram":
+		return app.spectrogram(ctx, args[1:], out, diagnostics)
+	case "record-devices":
+		if len(args) != 1 {
+			return inputError(diagnostics, "record-devices takes no arguments")
+		}
+		value = recording.Native{}.Discover()
+	case "record":
+		return app.record(ctx, args[1:], in, out, diagnostics)
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")
@@ -113,6 +131,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value = audio.Effects()
 	case "detect-silence":
 		return app.detectSilence(ctx, args[1:], out, diagnostics)
+	case "transport":
+		return app.runTransport(ctx, args[1:], in, out, diagnostics)
 	case "project-licenses":
 		if len(args) != 1 {
 			return inputError(diagnostics, "project-licenses takes no arguments")
@@ -121,7 +141,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return executionError(diagnostics, err)
 		}
 		return 0
-	case "batch", "projects", "stems":
+	case "batch", "projects", "stems", "project-history":
 		return app.runBatch(ctx, args, in, out, diagnostics)
 	default:
 		return inputError(diagnostics, fmt.Sprintf("unknown command %q", args[0]))
