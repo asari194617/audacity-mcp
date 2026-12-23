@@ -67,8 +67,8 @@ func wavBatchSchema() *jsonschema.Schema {
 	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent WAV jobs. Output paths must be unique within the batch.")
 
 	job := jobs.Items.Properties
-	job["input"].MinLength = jsonschema.Ptr(1)
-	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP."
+	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP. Supply either input or generator."
+	describeGenerator(jobs.Items)
 	job["output"].MinLength = jsonschema.Ptr(1)
 	job["output"].Description = "New .wav path, with a case-insensitive extension. Emits 32-bit float audio at the source sample rate. Use an absolute path for MCP."
 	job["start_seconds"].Minimum = jsonschema.Ptr(0.)
@@ -191,9 +191,11 @@ func projectBatchSchema() *jsonschema.Schema {
 
 func describeProjectEdit(edit *jsonschema.Schema) {
 	fields := edit.Properties
-	fields["track"].Type, fields["track"].Types = "integer", nil
+	fields["track"].Type, fields["track"].Types = "", []string{"integer", "null"}
+	edit.Required = nil
+	fields["realtime_effect"].Properties["action"].Enum = []any{"add", "remove", "move", "enable", "configure", "chain_enable"}
 	fields["track"].Minimum = jsonschema.Ptr(0.)
-	fields["track"].Description = "Zero-based index among the source project's audio tracks, excluding labels and other track types. Use audacity_inspect_projects to look up indices."
+	fields["track"].Description = "Zero-based index among the audio tracks immediately before this edit, excluding labels and other track types. Use audacity_inspect_projects to look up initial indices."
 	fields["name"].Description = fmt.Sprintf("New track name. Must be nonblank, at most %d UTF-8 bytes, and contain no NUL characters.", projects.MaxTrackNameBytes)
 	fields["name"].MinLength, fields["name"].MaxLength = jsonschema.Ptr(1), jsonschema.Ptr(projects.MaxTrackNameBytes)
 	fields["gain_db"].Description = "Absolute track gain in decibels."
@@ -201,15 +203,40 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["pan"].Description = "Absolute stereo pan. -1 is left, 0 is centered, and 1 is right."
 	fields["pan"].Minimum, fields["pan"].Maximum = jsonschema.Ptr(float64(projects.MinPan)), jsonschema.Ptr(float64(projects.MaxPan))
 	fields["mute"].Description = "Set the track mute state. Use false to unmute."
+	fields["solo"].Description = "Set the track solo state. When any track is soloed, mix export includes soloed tracks regardless of mute."
+	fields["create_channels"].Description = "Append a new empty audio track with 1 or 2 channels. Omit track; optional name, gain, pan, mute and solo set the initial properties."
+	fields["create_channels"].Enum = []any{1, 2}
+	fields["delete"].Description = "Delete the selected track. Use true in a separate edit."
+	fields["duplicate"].Description = "Duplicate the selected track immediately after it, including its clips and settings. Use true in a separate edit."
+	fields["move_to"].Description = "Reorder the selected track to this zero-based audio track position. Use in a separate edit."
+	fields["move_to"].Minimum, fields["move_to"].Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(1<<31-1))
 	fields["split_at_seconds"].Description = "Time in seconds on the project timeline. The point must be inside a clip on the selected audio track."
 	fields["split_at_seconds"].Minimum = jsonschema.Ptr(0.)
+	describeClipPitch(fields["clip_pitch"])
 	describeEnvelopeEdit(fields["envelope_edit"])
-	edit.Description = "Supply a track index and at least one non-null operation."
+	clip := fields["clip_edit"].Properties
+	clip["operation"].Enum = []any{"move", "trim", "duplicate", "join", "delete", "group", "ungroup"}
+	clip["overlap"].Enum = []any{"reject", "replace"}
+	for _, field := range []string{"index", "last_index", "destination_track", "start_seconds", "end_seconds"} {
+		clip[field].Minimum = jsonschema.Ptr(0.)
+	}
+	clip["members"].MaxItems = jsonschema.Ptr(projects.MaxClipGroupMembers - 1)
+	edit.Description = "Apply one lifecycle or realtime effect operation, or one or more track properties and a clip operation. Indices are resolved after preceding edits. Omit track for create_channels and master realtime effects."
+	edit.If = &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
+		{Required: []string{"create_channels"}, Properties: map[string]*jsonschema.Schema{"create_channels": {Not: &jsonschema.Schema{Type: "null"}}}},
+		{Required: []string{"realtime_effect"}, Properties: map[string]*jsonschema.Schema{"realtime_effect": {Type: "object", Required: []string{"master"}, Properties: map[string]*jsonschema.Schema{"master": {Const: jsonschema.Ptr[any](true)}}}}},
+	}}
+	edit.Then = &jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{"track"}}}
+	edit.Else = &jsonschema.Schema{Required: []string{"track"}, Properties: map[string]*jsonschema.Schema{"track": {Type: "integer"}}}
 	for _, field := range edit.PropertyOrder {
 		if field != "track" {
+			operation := &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
+			if field == "delete" || field == "duplicate" {
+				operation = &jsonschema.Schema{Const: jsonschema.Ptr[any](true)}
+			}
 			edit.AnyOf = append(edit.AnyOf, &jsonschema.Schema{
 				Required:   []string{field},
-				Properties: map[string]*jsonschema.Schema{field: {Not: &jsonschema.Schema{Type: "null"}}},
+				Properties: map[string]*jsonschema.Schema{field: operation},
 			})
 		}
 	}

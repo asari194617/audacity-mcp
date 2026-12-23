@@ -54,6 +54,8 @@ def check_envelopes(cli, environment, legacy, reference, folder):
     assert result["status"] == "succeeded" and result["published"] == {}, result
     assert not saved.exists() and not rendered.exists()
     with mcp_client(cli, environment, "--enable-file-output", name="envelope-edit", timeout=90) as client:
+        capabilities = client.call("audacity_capabilities", {})
+        assert "envelope_edits" in capabilities["structuredContent"]["projects"]["worker"]["features"], capabilities
         reply = client.call("audacity_process_projects", {"jobs": [job]})
         assert not reply.get("isError"), reply
         [result] = reply["structuredContent"]["jobs"]
@@ -113,6 +115,29 @@ def check_envelopes(cli, environment, legacy, reference, folder):
     actual = samples(shifted, 44100)
     assert max(abs(value) for value in actual[:33075]) < 32
     assert max(abs(a - b * 0.5) for a, b in zip(actual[33075:], tone)) < 32
+
+    # Moving and trimming retain sequence-local points. The native stretch
+    # operation rescales their times, including the points hidden by trim.
+    transformed = folder / "envelope-transformed.aup4"
+    result = cli_call(cli, "projects", "-", stdin=json.dumps({"jobs": [{
+        "input": str(saved), "output_project": str(transformed), "include_envelopes": True,
+        "edits": [
+            {"track": 0, "clip_edit": {"index": 0, "operation": "trim", "start_seconds": 0.05}},
+            {"track": 0, "clip_edit": {"index": 0, "operation": "move", "start_seconds": 0.5}},
+            {"track": 0, "clip_pitch": {"index": 0, "tempo_ratio": 0.5}},
+        ],
+    }]}), environment=environment)["jobs"][0]
+    clip = result["tracks"][0]["clip_intervals"][0]
+    assert math.isclose(clip["start_seconds"], 0.5, abs_tol=1 / 44100), clip
+    assert math.isclose(clip["sequence_start_seconds"], 0.4, abs_tol=1 / 44100), clip
+    assert clip["envelope_duration_seconds"] == 0.5, clip
+    assert clip["envelope_points"] == [
+        {**point, "time_seconds": point["time_seconds"] * 2} for point in expected_points
+    ], clip
+    [reopened] = cli_call(cli, "projects", "-", stdin=json.dumps({"jobs": [{
+        "input": str(transformed), "include_envelopes": True,
+    }]}), environment=environment)["jobs"]
+    assert reopened["tracks"][0]["clip_intervals"][0]["envelope_points"] == clip["envelope_points"]
 
     rejected_jobs = []
     for index, edit in enumerate((

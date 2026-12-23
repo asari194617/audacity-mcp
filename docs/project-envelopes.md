@@ -3,7 +3,8 @@
 Use `audacity_inspect_projects` with `include_envelopes: true` to inspect
 clip gain automation on an existing saved project. The CLI accepts the same
 flag on each job in a `projects` manifest. Inspection automatically includes
-clip intervals.
+clip intervals and detailed clip metadata. Use `sequence_start_seconds` to
+translate between project timeline seconds and sequence-local point times.
 
 A clip's envelope fields include:
 
@@ -70,7 +71,8 @@ not require file-output permission.
 Both `track` and `clip_index` are zero-based, with clips ordered by play
 start time within their current track. Indices resolve after preceding
 edits in the request. If an edit contains a split and an envelope
-operation together, the split precedes the envelope operation.
+operation together, the split precedes the envelope operation. Use separate
+ordered edits for clip lifecycle, pitch/speed changes and envelope operations.
 
 Each operation uses finite, sequence-local times in the closed interval
 from zero to the full underlying clip duration. Times are continuous

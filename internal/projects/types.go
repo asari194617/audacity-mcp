@@ -21,24 +21,37 @@ const (
 )
 
 type Edit struct {
-	Track          *int          `json:"track"`
-	Name           *string       `json:"name,omitempty"`
-	GainDB         *float64      `json:"gain_db,omitempty"`
-	Pan            *float64      `json:"pan,omitempty"`
-	Mute           *bool         `json:"mute,omitempty"`
-	SplitAtSeconds *float64      `json:"split_at_seconds,omitempty"`
-	EnvelopeEdit   *EnvelopeEdit `json:"envelope_edit,omitempty" jsonschema:"Edit an envelope control point on a clip. Times are relative to the full clip sequence."`
+	Track          *int                `json:"track,omitempty"`
+	Name           *string             `json:"name,omitempty"`
+	GainDB         *float64            `json:"gain_db,omitempty"`
+	Pan            *float64            `json:"pan,omitempty"`
+	Mute           *bool               `json:"mute,omitempty"`
+	Solo           *bool               `json:"solo,omitempty"`
+	CreateChannels *int                `json:"create_channels,omitempty"`
+	Delete         bool                `json:"delete,omitempty"`
+	Duplicate      bool                `json:"duplicate,omitempty"`
+	MoveTo         *int                `json:"move_to,omitempty"`
+	SplitAtSeconds *float64            `json:"split_at_seconds,omitempty"`
+	RealtimeEffect *RealtimeEffectEdit `json:"realtime_effect,omitempty"`
+	ClipEdit       *ClipEdit           `json:"clip_edit,omitempty" jsonschema:"Edit a clip on the current audio track."`
+	ClipPitch      *ClipPitchEdit      `json:"clip_pitch,omitempty"`
+	EnvelopeEdit   *EnvelopeEdit       `json:"envelope_edit,omitempty" jsonschema:"Edit an envelope point on a clip. Times are relative to the full clip sequence."`
 }
 
 type Job struct {
-	ID                   string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input                string `json:"input"`
-	OutputProject        string `json:"output_project,omitempty"`
-	OutputWAV            string `json:"output_wav,omitempty"`
-	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
-	Edits                []Edit `json:"edits,omitempty"`
-	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
-	IncludeEnvelopes     bool   `json:"include_envelopes,omitempty" jsonschema:"Include clip intervals and up to 512 envelope control points per project."`
+	historyInputSHA string
+	historyOutput   bool
+
+	ID                     string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input                  string `json:"input"`
+	OutputProject          string `json:"output_project,omitempty"`
+	OutputWAV              string `json:"output_wav,omitempty"`
+	RecoverAutosave        bool   `json:"recover_autosave,omitempty"`
+	Edits                  []Edit `json:"edits,omitempty"`
+	IncludeClipIntervals   bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	IncludeEnvelopes       bool   `json:"include_envelopes,omitempty" jsonschema:"Include clip details and up to 512 envelope control points per project."`
+	IncludeClipDetails     bool   `json:"include_clip_details,omitempty" jsonschema:"Include clip index, identity, hidden sequence bounds and group membership in clip intervals."`
+	IncludeRealtimeEffects bool   `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 }
 
 type Batch struct {
@@ -48,22 +61,31 @@ type Batch struct {
 }
 
 type Track struct {
-	Index                  int             `json:"index"`
-	Name                   string          `json:"name" jsonschema:"Untrusted track name read from or written to the project."`
-	Channels               int             `json:"channels"`
-	ClipCount              int             `json:"clip_count"`
-	GainLinear             float64         `json:"gain_linear"`
-	Pan                    float64         `json:"pan"`
-	Mute                   bool            `json:"mute"`
-	StartSeconds           float64         `json:"start_seconds"`
-	EndSeconds             float64         `json:"end_seconds"`
-	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
-	ClipIntervalsTruncated bool            `json:"clip_intervals_truncated,omitempty"`
+	Index                  int                  `json:"index"`
+	Name                   string               `json:"name" jsonschema:"Untrusted track name read from or written to the project."`
+	Channels               int                  `json:"channels"`
+	ClipCount              int                  `json:"clip_count"`
+	GainLinear             float64              `json:"gain_linear"`
+	Pan                    float64              `json:"pan"`
+	Mute                   bool                 `json:"mute"`
+	Solo                   *bool                `json:"solo,omitempty"`
+	StartSeconds           float64              `json:"start_seconds"`
+	EndSeconds             float64              `json:"end_seconds"`
+	ClipIntervals          *[]ClipInterval      `json:"clip_intervals,omitempty"`
+	ClipIntervalsTruncated bool                 `json:"clip_intervals_truncated,omitempty"`
+	RealtimeEffects        *RealtimeEffectChain `json:"realtime_effects,omitempty"`
 }
 
 type ClipInterval struct {
 	StartSeconds            float64          `json:"start_seconds"`
 	EndSeconds              float64          `json:"end_seconds"`
+	Index                   *int             `json:"index,omitempty"`
+	ClipID                  string           `json:"clip_id,omitempty"`
+	SequenceStartSeconds    *float64         `json:"sequence_start_seconds,omitempty"`
+	SequenceEndSeconds      *float64         `json:"sequence_end_seconds,omitempty"`
+	GroupID                 string           `json:"group_id,omitempty"`
+	PitchSemitones          float64          `json:"pitch_semitones,omitempty"`
+	StretchRatio            float64          `json:"stretch_ratio,omitempty"`
 	EnvelopePoints          *[]EnvelopePoint `json:"envelope_points,omitempty"`
 	EnvelopePointsTruncated bool             `json:"envelope_points_truncated,omitempty"`
 	EnvelopeDurationSeconds *float64         `json:"envelope_duration_seconds,omitempty"`
@@ -83,21 +105,23 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	historyOutputSHA       string
 	stem                   *workerStem
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
-	Checks       []jobs.Check `json:"checks,omitempty"`
-	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
-	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
-	ProjectSaved bool         `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
-	WAVExported  bool         `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
-	SampleRate   float64      `json:"sample_rate,omitempty"`
-	LabelCount   int          `json:"label_count"`
-	Tracks       []Track      `json:"tracks"`
-	Eligibility  *Eligibility `json:"eligibility,omitempty"`
+	EditIndex             *int                 `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for a rejected edit."`
+	Checks                []jobs.Check         `json:"checks,omitempty"`
+	Input                 string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	SavedProject          string               `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
+	ExportedWAV           string               `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
+	ProjectSaved          bool                 `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
+	WAVExported           bool                 `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
+	SampleRate            float64              `json:"sample_rate,omitempty"`
+	LabelCount            int                  `json:"label_count"`
+	Tracks                []Track              `json:"tracks"`
+	Eligibility           *Eligibility         `json:"eligibility,omitempty"`
+	MasterRealtimeEffects *RealtimeEffectChain `json:"master_realtime_effects,omitempty"`
 }
 
 type BatchResult struct {

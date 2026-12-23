@@ -24,7 +24,8 @@ const (
 
 type Job struct {
 	ID            string         `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input         string         `json:"input"`
+	Input         string         `json:"input,omitempty"`
+	Generator     *Generator     `json:"generator,omitempty"`
 	Output        string         `json:"output"`
 	StartSeconds  *float64       `json:"start_seconds,omitempty"`
 	EndSeconds    *float64       `json:"end_seconds,omitempty"`
@@ -69,14 +70,19 @@ func (batch Batch) reject(err error) (BatchResult, error) {
 }
 
 type Limits struct {
-	MaxJobsPerBatch    int   `json:"max_jobs_per_batch"`
-	MaxWorkersPerBatch int   `json:"max_workers_per_batch"`
-	DefaultWorkers     int   `json:"default_workers"`
-	ConcurrentJobs     int   `json:"concurrent_jobs"`
-	MaxEffectsPerJob   int   `json:"max_effects_per_job"`
-	MaxChannels        int   `json:"max_channels"`
-	MaxSampleRateHz    int   `json:"max_sample_rate_hz"`
-	JobTimeoutMS       int64 `json:"job_timeout_ms"`
+	MaxJobsPerBatch         int   `json:"max_jobs_per_batch"`
+	MaxWorkersPerBatch      int   `json:"max_workers_per_batch"`
+	DefaultWorkers          int   `json:"default_workers"`
+	ConcurrentJobs          int   `json:"concurrent_jobs"`
+	MaxWaveformBins         int   `json:"max_waveform_bins"`
+	MaxSpectrogramValues    int   `json:"max_spectrogram_values"`
+	MaxSpectrogramFFTSize   int   `json:"max_spectrogram_fft_size"`
+	MaxSpectrogramWindows   int   `json:"max_spectrogram_windows"`
+	MaxSpectrogramHopFrames int   `json:"max_spectrogram_hop_frames"`
+	MaxEffectsPerJob        int   `json:"max_effects_per_job"`
+	MaxChannels             int   `json:"max_channels"`
+	MaxSampleRateHz         int   `json:"max_sample_rate_hz"`
+	JobTimeoutMS            int64 `json:"job_timeout_ms"`
 }
 
 type Options struct {
@@ -120,6 +126,8 @@ func (e *Engine) Limits() Limits {
 	return Limits{
 		MaxJobsPerBatch: MaxJobs, MaxWorkersPerBatch: MaxWorkers, DefaultWorkers: DefaultWorkers,
 		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: MaxEffects,
+		MaxWaveformBins: MaxWaveformBins, MaxSpectrogramValues: MaxSpectrogramValues,
+		MaxSpectrogramFFTSize: MaxSpectrogramFFTSize, MaxSpectrogramWindows: MaxSpectrogramWindows, MaxSpectrogramHopFrames: MaxSpectrogramHopFrames,
 		MaxChannels: maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate, JobTimeoutMS: e.jobTimeout.Milliseconds(),
 	}
 }

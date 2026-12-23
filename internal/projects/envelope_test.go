@@ -50,13 +50,31 @@ func TestEnvelopeEditValidation(t *testing.T) {
 	}
 }
 
+func TestEnvelopeWithOtherProjectEdits(t *testing.T) {
+	for _, data := range []string{
+		`{"create_channels":1,"envelope_edit":{"clip_index":0,"operation":"set","time_seconds":0,"gain_linear":1}}`,
+		`{"track":0,"delete":true,"envelope_edit":{"clip_index":0,"operation":"set","time_seconds":0,"gain_linear":1}}`,
+		`{"track":0,"clip_pitch":{"index":0,"pitch_semitones":3},"envelope_edit":{"clip_index":0,"operation":"set","time_seconds":0,"gain_linear":1}}`,
+		`{"track":0,"clip_edit":{"index":0,"operation":"delete"},"envelope_edit":{"clip_index":0,"operation":"set","time_seconds":0,"gain_linear":1}}`,
+		`{"realtime_effect":{"master":true,"action":"chain_enable","enabled":true},"envelope_edit":{"clip_index":0,"operation":"set","time_seconds":0,"gain_linear":1}}`,
+	} {
+		var edit Edit
+		if err := json.Unmarshal([]byte(data), &edit); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateJob(Job{Input: "x.aup3", OutputProject: "y.aup4", Edits: []Edit{edit}}); err == nil {
+			t.Errorf("accepted incompatible operations: %s", data)
+		}
+	}
+}
+
 func TestEnvelopeWorkerWireAndError(t *testing.T) {
 	var job Job
 	if err := json.Unmarshal([]byte(`{"input":"x.aup3","output_wav":"y.wav","include_envelopes":true,"edits":[{"track":1,"envelope_edit":{"clip_index":2,"operation":"move","time_seconds":1,"to_time_seconds":2}}]}`), &job); err != nil {
 		t.Fatal(err)
 	}
 	request := makeWorkerRequest(job, "source", "snapshot", "staged")
-	if !request.IncludeEnvelopes || !request.IncludeClipIntervals || !request.requiresEnvelopeSupport() ||
+	if !request.IncludeEnvelopes || !request.IncludeClipIntervals || !request.IncludeClipDetails || !request.requiresEnvelopeSupport() ||
 		request.Edits[0].EnvelopeEdit == nil || *request.Edits[0].EnvelopeEdit.ClipIndex != 2 {
 		t.Fatalf("request lost envelope data: %#v", request)
 	}

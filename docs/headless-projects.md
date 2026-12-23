@@ -15,6 +15,9 @@ For a manual installation, substitute the absolute path to your executable.
 codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
 ```
 
+For saved-project undo, redo and guarded history snapshots, see
+[headless project history](project-history.md).
+
 ## Build on macOS
 
 Install Git, CMake, Ninja, Python 3.9 or newer, and the Xcode command line
@@ -110,8 +113,9 @@ tool accepts an `inputs` array and optional `workers`, `recover_autosave` and
 `include_clip_intervals`. Set `include_clip_intervals` per manifest job or for
 all inputs to the inspection tool.
 
-Edits use zero-based audio track indices. Apply a name, absolute gain from
-−60 to 36 dB, pan from −1 to 1, mute, or a split. Choose a nonnegative point
+Edits use zero-based audio track indices in the current track order,
+excluding label tracks. Apply a name, absolute gain from −60 to 36 dB, pan
+from −1 to 1, mute, solo, or a split. Choose a nonnegative point
 strictly between a clip's start and end for splitting. Audacity snaps the split
 to a sample and applies edits in manifest order. The optional `clip_intervals`
 array reports trimmed playable boundaries in project timeline seconds. The
@@ -120,11 +124,62 @@ the earliest clips in each track, in track order, up to 256 intervals per
 project. The full count is always available as `clip_count`. A track with
 omitted clips has `clip_intervals_truncated: true`, even with an empty array.
 
+To change the track list, use ordered edits like these.
+
+```json
+{
+  "jobs": [
+    {
+      "input": "/audio/session.aup4",
+      "output_project": "/audio/arranged.aup4",
+      "edits": [
+        {"track": 0, "duplicate": true},
+        {"track": 1, "move_to": 0},
+        {"track": 0, "name": "Alternate take", "solo": true},
+        {"track": 1, "delete": true},
+        {"create_channels": 2, "name": "New stereo track"}
+      ]
+    }
+  ]
+}
+```
+
+- `create_channels` appends a new empty track at the project rate with one
+  or two channels. Omit `track`. Optional `name`, `gain_db`, `pan`, `mute`
+  and `solo` set initial properties. Audacity chooses a unique default name
+  if `name` is omitted.
+- `delete: true` removes the specified track and its clips from the new
+  project. `duplicate: true` inserts an independent copy just after the
+  selected track, retaining its name, clips, properties and supported
+  effects. Copied clip groups entirely contained in the duplicated track
+  receive new group IDs; copied clips from groups spanning other tracks
+  are ungrouped.
+- `move_to` places a track at the given final audio-track index, from zero
+  through the last existing audio track. Reordering preserves label-track
+  positions within the full track list. Use separate edits for deletion,
+  duplication and ordering.
+
+Indices reflect preceding edits within the same job. After a deletion,
+following audio track indices decrease by one. After duplication, following
+indices increase by one. Names need not be unique and indices can change
+between saves, so inspect the source again before planning subsequent jobs.
+
+Inspection includes `solo` and `mute` as independent boolean states. If
+any audio tracks are soloed, mix export uses those tracks, even if they are
+also muted. Otherwise muted tracks are excluded. [Stem exports](stems.md)
+clear solos and mute all tracks except the requested stem on each private copy.
+Older v1 workers may omit `solo`. Use the `track_edits` token in
+`audacity_capabilities.projects.worker.features` to discover support. The
+coordinator requires acknowledgement of these edits before publishing any
+output; a worker without support returns `worker_unavailable` or marks
+the edits skipped during a dry run.
+
 Use `include_envelopes` and `envelope_edit` to [inspect and edit clip gain
 automation](project-envelopes.md) on a saved project.
 
-For a missing audio track or an invalid split point, the job reports
-`track_not_found` or `invalid_split_point` and a zero-based `edit_index`.
+For a missing audio track, invalid destination index or invalid split point,
+the job reports `track_not_found`, `invalid_track_position` or
+`invalid_split_point` and a zero-based `edit_index`.
 See [how to correct a project edit](batch-outcomes.md#correct-a-project-edit)
 for retry steps and older worker behavior.
 
@@ -166,6 +221,12 @@ and its equal share of 4 MiB across the batch. An oversized description
 appears as a job error, and that job publishes no outputs. Retrying in a
 smaller batch can give the project a larger share, up to 256 KiB. A description
 that exceeds the single-job limit requires a less complex project.
+
+## Clip editing
+
+Use [headless clip editing](clip-edits.md) to inspect detailed clip intervals
+and move, trim, duplicate, join, delete, group, or ungroup clips in saved projects.
+See [clip pitch, tempo and speed](clip-pitch.md) for playback-rate and pitch edits.
 
 ## File handling and scope
 
@@ -240,3 +301,8 @@ paths, project contents or terminal control sequences. Keep them local and
 delete them when finished troubleshooting.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)
+
+## Realtime effect chain editing
+
+See [Headless realtime effect chains](realtime-effects.md) for inspecting and
+editing native track and master effect settings, ordering and bypass state.

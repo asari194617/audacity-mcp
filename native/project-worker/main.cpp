@@ -34,7 +34,7 @@ int main(int argc, char** argv)
         return 0;
     }
     if (argc == 2 && QString::fromUtf8(argv[1]) == "--features") {
-        std::cout << "envelope_edits" << '\n';
+        std::cout << "track_edits realtime_effects clip_edits clip_pitch_speed envelope_edits\n";
         return 0;
     }
     if (argc != 3) {
