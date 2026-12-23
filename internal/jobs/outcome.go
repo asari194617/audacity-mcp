@@ -33,6 +33,9 @@ const (
 	WorkerFailed       Code = "worker_failed"
 	TrackNotFound      Code = "track_not_found"
 	InvalidSplitPoint  Code = "invalid_split_point"
+	ClipNotFound       Code = "clip_not_found"
+	InvalidClipEdit    Code = "invalid_clip_edit"
+	ClipOverlap        Code = "clip_overlap"
 	RequestCanceled    Code = "canceled"
 	DeadlineExceeded   Code = "deadline_exceeded"
 )

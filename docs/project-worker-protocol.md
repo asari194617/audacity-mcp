@@ -43,6 +43,19 @@ Neither operation accepts saves or edits.
 An older v1 worker can ignore these requests. Missing acknowledgement
 prevents a mixed render from appearing at a stem destination.
 
+## Clip edit extension
+
+The optional `include_clip_details` request field enables detailed clip
+intervals, including ordinal `index`, runtime `clip_id`, underlying sequence
+bounds and an optional native `group_id`. The `clip_edit` edit object supports
+structured movement, trim, duplicate, join, delete and grouping, with the
+[field and operation rules](clip-edits.md) used by the public manifest. These
+operations apply to regular or preflight edit requests. A compatible response
+contains `supports_clip_edits: true`, required by the coordinator before
+accepting detailed inspection or publishing any edited artifacts. The worker
+can return `clip_not_found`, `invalid_clip_edit` or `clip_overlap` with an
+edit index; these errors are recognized only for a matching clip edit.
+
 ## Request
 
 | Field | Type | Meaning |

@@ -21,12 +21,13 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          *int      `json:"track"`
+	Name           *string   `json:"name,omitempty"`
+	GainDB         *float64  `json:"gain_db,omitempty"`
+	Pan            *float64  `json:"pan,omitempty"`
+	Mute           *bool     `json:"mute,omitempty"`
+	SplitAtSeconds *float64  `json:"split_at_seconds,omitempty"`
+	ClipEdit       *ClipEdit `json:"clip_edit,omitempty" jsonschema:"Edit a clip on the current audio track."`
 }
 
 type Job struct {
@@ -37,6 +38,7 @@ type Job struct {
 	RecoverAutosave      bool   `json:"recover_autosave,omitempty"`
 	Edits                []Edit `json:"edits,omitempty"`
 	IncludeClipIntervals bool   `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	IncludeClipDetails   bool   `json:"include_clip_details,omitempty" jsonschema:"Include clip index, identity, hidden sequence bounds and group membership in clip intervals."`
 }
 
 type Batch struct {
@@ -60,8 +62,13 @@ type Track struct {
 }
 
 type ClipInterval struct {
-	StartSeconds float64 `json:"start_seconds"`
-	EndSeconds   float64 `json:"end_seconds"`
+	StartSeconds         float64  `json:"start_seconds"`
+	EndSeconds           float64  `json:"end_seconds"`
+	Index                *int     `json:"index,omitempty"`
+	ClipID               string   `json:"clip_id,omitempty"`
+	SequenceStartSeconds *float64 `json:"sequence_start_seconds,omitempty"`
+	SequenceEndSeconds   *float64 `json:"sequence_end_seconds,omitempty"`
+	GroupID              string   `json:"group_id,omitempty"`
 }
 
 type OutputEligibility struct {
@@ -80,7 +87,7 @@ type JobResult struct {
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for a rejected edit."`
 	Checks       []jobs.Check `json:"checks,omitempty"`
 	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`

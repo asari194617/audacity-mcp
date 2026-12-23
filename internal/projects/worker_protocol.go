@@ -22,16 +22,18 @@ type workerRequest struct {
 	Edits                []workerEdit `json:"edits"`
 	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
 	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
+	IncludeClipDetails   bool         `json:"include_clip_details,omitempty"`
 	ReportExport         bool         `json:"report_export_progress,omitempty"`
 }
 
 type workerEdit struct {
-	Track          int      `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          int       `json:"track"`
+	Name           *string   `json:"name,omitempty"`
+	GainDB         *float64  `json:"gain_db,omitempty"`
+	Pan            *float64  `json:"pan,omitempty"`
+	Mute           *bool     `json:"mute,omitempty"`
+	SplitAtSeconds *float64  `json:"split_at_seconds,omitempty"`
+	ClipEdit       *ClipEdit `json:"clip_edit,omitempty"`
 }
 
 // makeWorkerRequest takes a Job that has passed validateJob.
@@ -43,6 +45,7 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 		SaveProject:          job.OutputProject != "",
 		RecoverAutosave:      job.RecoverAutosave,
 		IncludeClipIntervals: job.IncludeClipIntervals,
+		IncludeClipDetails:   job.IncludeClipDetails,
 	}
 	if job.Edits != nil {
 		request.Edits = make([]workerEdit, len(job.Edits))
@@ -54,6 +57,7 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 				Pan:            edit.Pan,
 				Mute:           edit.Mute,
 				SplitAtSeconds: edit.SplitAtSeconds,
+				ClipEdit:       edit.ClipEdit,
 			}
 		}
 	}
@@ -69,6 +73,7 @@ type workerStem struct {
 type workerResponse struct {
 	Stem                   *workerStem   `json:"stem,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
+	SupportsClipEdits      bool          `json:"supports_clip_edits,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`
 	Tracks                 []workerTrack `json:"tracks"`
 	LabelCount             int           `json:"label_count"`
@@ -119,6 +124,15 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 	switch response.Error.Reason {
 	case jobs.TrackNotFound:
 		return index, jobs.WithCode(jobs.TrackNotFound, errors.New("the selected audio track does not exist in this project"))
+	case jobs.ClipNotFound, jobs.InvalidClipEdit, jobs.ClipOverlap:
+		if edits[*index].ClipEdit != nil {
+			message := map[jobs.Code]string{
+				jobs.ClipNotFound:    "the selected clip does not exist at its current index",
+				jobs.InvalidClipEdit: "the clip edit is incompatible with the current project state",
+				jobs.ClipOverlap:     "the clip edit overlaps another visible clip",
+			}[response.Error.Reason]
+			return index, jobs.WithCode(response.Error.Reason, errors.New(message))
+		}
 	case jobs.InvalidSplitPoint:
 		if edits[*index].SplitAtSeconds != nil {
 			return index, jobs.WithCode(jobs.InvalidSplitPoint, errors.New("choose a split point strictly inside a clip on the selected audio track"))

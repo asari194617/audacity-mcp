@@ -114,7 +114,7 @@ func validateJob(job Job) error {
 	}
 	for _, edit := range job.Edits {
 		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
-			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
+			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil && edit.ClipEdit == nil) {
 			return errors.New("each edit requires a nonnegative track index and at least one operation")
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
@@ -122,6 +122,9 @@ func validateJob(job Job) error {
 		}
 		if !between(edit.GainDB, MinGainDB, MaxGainDB) || !between(edit.Pan, MinPan, MaxPan) || !between(edit.SplitAtSeconds, 0, math.MaxFloat64) {
 			return errors.New("project edit has invalid gain, pan or split values")
+		}
+		if err := validateClipEdit(edit.ClipEdit); err != nil {
+			return err
 		}
 	}
 	return nil

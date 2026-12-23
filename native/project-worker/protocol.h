@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "clip_edits.h"
+
 namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
 inline constexpr int protocolVersion = 1;
@@ -20,6 +22,7 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<ClipEdit> clipEdit;
 };
 
 struct EditError final : std::runtime_error {
@@ -41,11 +44,17 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    bool includeClipDetails = false;
 };
 
 struct ClipInterval {
     double startSeconds;
     double endSeconds;
+    std::optional<int> index;
+    QString clipId;
+    std::optional<double> sequenceStartSeconds;
+    std::optional<double> sequenceEndSeconds;
+    QString groupId;
 };
 
 struct Track {

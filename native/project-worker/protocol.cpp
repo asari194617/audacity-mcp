@@ -79,10 +79,11 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
-    if (!name && !gain && !pan && !mute && !split) {
+    const auto clipEdit = parseClipEdit(object.value("clip_edit"));
+    if (!name && !gain && !pan && !mute && !split && !clipEdit) {
         throw std::runtime_error("each edit requires at least one operation");
     }
-    return {track, name, gain, pan, mute, split};
+    return {track, name, gain, pan, mute, split, clipEdit};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -99,6 +100,7 @@ Request parseRequest(const QJsonObject& object)
         pathField(object, "stem_snapshot", false),
         std::nullopt,
     };
+    request.includeClipDetails = booleanField(object, "include_clip_details").value_or(false);
     // An older v1 worker sees an ordinary inspection with no output paths.
     // Never allow preflight operations to be mixed with a real save or export.
     const auto preflight = object.contains("preflight_edits");
@@ -202,8 +204,18 @@ void writeResponse(const QString& path, const Response& response)
         };
         if (track.clipIntervals) {
             QJsonArray intervals;
-            for (const auto& [start, end] : *track.clipIntervals) {
-                intervals.append(QJsonObject{{"start_seconds", start}, {"end_seconds", end}});
+            for (const auto& clip : *track.clipIntervals) {
+                QJsonObject interval{{"start_seconds", clip.startSeconds}, {"end_seconds", clip.endSeconds}};
+                if (clip.index) {
+                    interval.insert("index", *clip.index);
+                    interval.insert("clip_id", clip.clipId);
+                    interval.insert("sequence_start_seconds", *clip.sequenceStartSeconds);
+                    interval.insert("sequence_end_seconds", *clip.sequenceEndSeconds);
+                    if (!clip.groupId.isEmpty()) {
+                        interval.insert("group_id", clip.groupId);
+                    }
+                }
+                intervals.append(interval);
             }
             description.insert("clip_intervals", intervals);
             if (track.clipIntervalsTruncated) {
@@ -215,6 +227,7 @@ void writeResponse(const QString& path, const Response& response)
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_clip_edits", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {

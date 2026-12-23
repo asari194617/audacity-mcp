@@ -125,6 +125,9 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
                 throw EditError{"invalid_split_point", index, "split position must be inside an audio clip"};
             }
         }
+        if (edit.clipEdit) {
+            applyClipEdit(tracks, edit.track, *edit.clipEdit, index);
+        }
     }
 }
 
@@ -228,13 +231,27 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
     throw std::runtime_error("Audacity has no WAV exporter");
 }
 
-std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit)
+std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit, bool details)
 {
     std::vector<ClipInterval> result;
     if (limit == 0) {
         return result;
     }
 
+    if (details) {
+        const auto sorted = track.SortedIntervalArray();
+        const auto count = std::min(limit, sorted.size());
+        result.reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+            const auto& clip = *sorted[index];
+            result.push_back({
+                clip.GetPlayStartTime(), clip.GetPlayEndTime(), static_cast<int>(index),
+                QString::number(static_cast<qlonglong>(clip.GetId())), clip.GetSequenceStartTime(), clip.GetSequenceEndTime(),
+                clip.GetGroupId() < 0 ? QString{} : QString::number(static_cast<qlonglong>(clip.GetGroupId())),
+            });
+        }
+        return result;
+    }
     // A max heap retains only the earliest intervals that fit in the response.
     std::vector<std::array<double, 2>> earliest;
     earliest.reserve(limit);
@@ -258,7 +275,7 @@ std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t l
     return result;
 }
 
-std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals)
+std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals, bool includeClipDetails)
 {
     std::vector<Track> result;
     result.reserve(tracks.size());
@@ -278,9 +295,9 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
             std::nullopt,
             false,
         };
-        if (includeClipIntervals) {
+        if (includeClipIntervals || includeClipDetails) {
             auto& clips = description.clipIntervals.emplace(
-                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount))));
+                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount)), includeClipDetails));
             remaining -= clips.size();
             description.clipIntervalsTruncated = clips.size() < static_cast<size_t>(clipCount);
         }
@@ -360,7 +377,7 @@ Response runProject(const Request& request)
     }
     return {
         ProjectRate::Get(project).GetRate(),
-        describe(tracks, request.includeClipIntervals),
+        describe(tracks, request.includeClipIntervals, request.includeClipDetails),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,

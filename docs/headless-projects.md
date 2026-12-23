@@ -164,6 +164,11 @@ appears as a job error, and that job publishes no outputs. Retrying in a
 smaller batch can give the project a larger share, up to 256 KiB. A description
 that exceeds the single-job limit requires a less complex project.
 
+## Clip editing
+
+Use [headless clip editing](clip-edits.md) to inspect detailed clip intervals
+and move, trim, duplicate, join, delete, group, or ungroup clips in saved projects.
+
 ## File handling and scope
 
 With unrestricted access, SQLite reads the source into a private snapshot,
