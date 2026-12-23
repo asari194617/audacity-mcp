@@ -7,9 +7,8 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
-	"strings"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
@@ -36,11 +35,14 @@ func (e *Engine) openWAV(ctx context.Context, path string) (*os.File, wave, erro
 }
 
 func validateJob(job Job) error {
-	if job.Input == "" || !strings.EqualFold(filepath.Ext(job.Output), ".wav") {
-		return jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a new .wav output path"))
+	if job.Input == "" || (!isWAVOutput(job.Output) && !codecs.IsCompressedOutput(job.Output)) {
+		return jobs.WithCode(jobs.InvalidJob, errors.New("supply an input file and a supported new audio output path (.wav, .mp3, .flac, .ogg, .oga, .opus, .aac or .m4a)"))
 	}
 	if len(job.Effects) > MaxEffects {
 		return jobs.WithCode(jobs.InvalidJob, fmt.Errorf("at most %d effects per job are supported", MaxEffects))
+	}
+	if err := ValidateExport(job.Export, EncodingFloat32, codecs.IsCompressedOutput(job.Output)); err != nil {
+		return jobs.WithCode(jobs.InvalidJob, err)
 	}
 	if err := validateNormalization(job.Normalization); err != nil {
 		return jobs.WithCode(jobs.InvalidJob, err)
@@ -52,8 +54,16 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	if err := ctx.Err(); err != nil {
 		return JobResult{}, err
 	}
+	if job.Generator != nil {
+		return e.generateWAV(ctx, job)
+	}
 	if err := validateJob(job); err != nil {
 		return JobResult{}, err
+	}
+	if codecs.IsCompressedOutput(job.Output) {
+		if err := codecs.ValidateOutputOptions(ctx, job.Output, job.Export.CodecOptions()); err != nil {
+			return JobResult{}, err
+		}
 	}
 	var output *filescope.Output
 	if e.policy != nil {
@@ -64,27 +74,47 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 		}
 		defer output.Close()
 	}
-	in, w, err := e.openWAV(ctx, job.Input)
+	in, w, closeInput, err := e.openAudio(ctx, job.Input)
 	if err != nil {
 		return JobResult{}, err
 	}
-	defer in.Close()
+	defer closeInput()
 	start, end, err := frameRange(w, job)
 	if err != nil {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+	}
+	var source io.ReaderAt = in
+	if len(job.RangeEdits) != 0 {
+		pieces, frames, planErr := buildTimeline(w, start, end, job.RangeEdits)
+		if planErr != nil {
+			return JobResult{}, jobs.WithCode(jobs.InvalidJob, planErr)
+		}
+		source = newTimelineReader(in, pieces)
+		w.dataOffset = 0
+		w.dataSize = frames * int64(w.frameBytes())
+		start, end = 0, frames
 	}
 	frames := end - start
 	previewStart, previewEnd, err := previewRange(w.rate, frames, job.Preview)
 	if err != nil {
 		return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
 	}
-	clip := wavClip{source: in, format: w, start: start, frames: frames, effects: job.Effects}
+	var export *exportPlan
+	if job.Export != nil {
+		plan, err := planJobExport(w, previewStart, previewEnd, job.Export, job.Output)
+		if err != nil {
+			return JobResult{}, jobs.WithCode(jobs.InvalidJob, err)
+		}
+		export = &plan
+	}
+	clip := wavClip{source: source, format: w, start: start, frames: frames, effects: job.Effects}
 	var normalization *NormalizationResult
 	build := func(out io.Writer) error {
 		var err error
-		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization)
+		normalization, err = clip.render(ctx, out, previewStart, previewEnd, job.Normalization, export)
 		return wavReadWriteError(err)
 	}
+	build = audioOutputBuilder(ctx, job.Output, job.Export, build)
 	if output == nil {
 		err = publishWAV(ctx, job.Output, build)
 	} else {
@@ -96,6 +126,12 @@ func (e *Engine) processFile(ctx context.Context, job Job) (JobResult, error) {
 	result := JobResult{
 		Input: job.Input, Output: job.Output, Frames: previewEnd - previewStart, Channels: w.channels, SampleRate: w.rate,
 		Normalization: normalization,
+	}
+	if export != nil {
+		info := export.info().ForDestination(job.Output)
+		result.Export = &info
+		result.Frames, result.Channels, result.SampleRate = info.Frames, info.Channels, info.SampleRate
+		previewStart, previewEnd = export.start, export.end
 	}
 	if job.Preview != nil {
 		result.Preview = &PreviewResult{StartFrame: previewStart, EndFrame: previewEnd}

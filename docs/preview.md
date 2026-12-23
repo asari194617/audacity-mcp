@@ -1,7 +1,7 @@
 # Preview a processed WAV
 
 To audition part of an edit, add `preview` to a WAV job and give `output` a
-fresh path. Keep the same source, trim bounds and effects as the final job.
+fresh path. Keep the same source, trim bounds, range edits and effects as the final job.
 Save this manifest for `audacity-desktop-mcp batch manifest.json` or send it
 as the arguments to `audacity_process_batch`.
 
@@ -26,12 +26,12 @@ selects seconds 45 through 55 on that processed timeline, corresponding to
 source seconds 55 through 65. The fade starts five seconds into the excerpt
 and is still in progress when the excerpt ends.
 
-Supply both preview bounds in seconds from the start of the trimmed clip.
+Supply both preview bounds in seconds from the start of the timeline after trimming and any ordered range edits.
 They must be finite and within its duration. Each rounds to the nearest frame,
 with half frames rounding up. The start is inclusive and the end is exclusive.
 A reversed or empty range, including one that rounds to zero frames, fails
 that job with `invalid_job`. Omit `preview` or supply `null` to render the full
-trimmed clip to a separate new destination.
+edited clip to a separate new destination.
 
 For a 48 kHz source, the successful job above includes these fields.
 
@@ -43,13 +43,13 @@ For a 48 kHz source, the successful job above includes these fields.
 }
 ```
 
-The reported frame indices are zero-based on the processed timeline.
-`frames` counts the frames written per channel. Only successful preview jobs
+The reported frame indices are zero-based on the processed timeline at the source rate. With configurable export, they identify the actual selected interval before resampling.
+`frames` counts the frames written per channel at the output sample rate. Only successful preview jobs
 include the `preview` result.
 
-The render pass starts at the trim boundary, processes effects in order in
+The render pass starts at the beginning of the edited timeline, processes effects in order in
 fixed-size blocks and discards frames before the preview. This preserves
-filter history. Fades use the full trimmed length. A late preview can take
+filter history. Fades use the full edited length. A late preview can take
 time because processing includes that earlier audio. The render pass stops
 at the exclusive end and stages only the excerpt.
 

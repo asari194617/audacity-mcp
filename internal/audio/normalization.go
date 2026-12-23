@@ -26,7 +26,7 @@ type NormalizationResult struct {
 	Mode            string   `json:"mode" jsonschema:"Level unit is dBFS for peak and LUFS for lufs."`
 	Target          float64  `json:"target"`
 	PeakCeilingDBFS float64  `json:"peak_ceiling_dbfs"`
-	InputLevel      *float64 `json:"input_level" jsonschema:"Level of the trimmed clip after effects, or null for silence."`
+	InputLevel      *float64 `json:"input_level" jsonschema:"Level of the edited clip after effects, or null for silence."`
 	AppliedGainDB   float64  `json:"applied_gain_db" jsonschema:"Common gain applied to all channels in dB."`
 	CeilingLimited  bool     `json:"ceiling_limited" jsonschema:"The requested gain would have exceeded the sample peak ceiling."`
 	Silent          bool     `json:"silent" jsonschema:"All samples after trimming and effects were zero. No gain was applied."`
