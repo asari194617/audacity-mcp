@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -28,15 +29,23 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 	default:
 		var inspectionErr error
 		result, inspectionErr = e.runJob(ctx, worker, job, responseBytes, true)
-		// A specific edit rejection means the worker opened the project.
-		// A generic failure can also indicate an unreadable project.
+		// A native edit or import rejection means the worker opened the
+		// project. A staging failure occurs before the worker starts.
 		switch {
 		case result.ImportIndex != nil:
-			importErr, inspectionErr = inspectionErr, nil
+			importErr = inspectionErr
+			switch jobs.NewOutcome(importErr).ErrorCode {
+			case invalidImportAudio, invalidImportTrack, importOverlap:
+				validation.Record("project", nil)
+			default:
+				validation.Skip("project", "prerequisite_failed")
+			}
 		case result.EditIndex != nil:
-			editErr, inspectionErr = inspectionErr, nil
+			editErr = inspectionErr
+			validation.Record("project", nil)
+		default:
+			validation.Record("project", inspectionErr)
 		}
-		validation.Record("project", inspectionErr)
 	}
 	if len(job.Imports) > 0 {
 		switch {
@@ -83,7 +92,20 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputAudio != "" {
+		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
+		validation.Destination("audio_destination", e.policy.CheckDestination(job.OutputAudio))
+		validation.Record("codec_output", codecs.ValidateOutputOptions(ctx, job.OutputAudio, job.Export.CodecOptions()))
+	}
+	if job.Export != nil {
+		switch {
+		case paramsErr != nil || skip == "prerequisite_failed":
+			validation.Skip("export_format", "prerequisite_failed")
+		default:
+			validation.Record("export_format", validateProjectExportSource(job.Export, job.audioDestination(), &result))
+		}
+	}
+	if job.OutputProject != "" || job.audioDestination() != "" {
 		validation.Skip("publication", "execution_only")
 	}
 	result.Checks = validation.Checks

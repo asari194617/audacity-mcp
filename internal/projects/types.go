@@ -3,6 +3,7 @@ package projects
 import (
 	"time"
 
+	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
@@ -21,11 +22,16 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
+	Track          *int     `json:"track,omitempty"`
 	Name           *string  `json:"name,omitempty"`
 	GainDB         *float64 `json:"gain_db,omitempty"`
 	Pan            *float64 `json:"pan,omitempty"`
 	Mute           *bool    `json:"mute,omitempty"`
+	Solo           *bool    `json:"solo,omitempty"`
+	CreateChannels *int     `json:"create_channels,omitempty"`
+	Delete         bool     `json:"delete,omitempty"`
+	Duplicate      bool     `json:"duplicate,omitempty"`
+	MoveTo         *int     `json:"move_to,omitempty"`
 	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
 }
 
@@ -38,15 +44,20 @@ type Import struct {
 }
 
 type Job struct {
-	ID                   string   `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input                string   `json:"input,omitempty"`
-	CreateSampleRate     *int     `json:"create_sample_rate,omitempty"`
-	Imports              []Import `json:"imports,omitempty"`
-	OutputProject        string   `json:"output_project,omitempty"`
-	OutputWAV            string   `json:"output_wav,omitempty"`
-	RecoverAutosave      bool     `json:"recover_autosave,omitempty"`
-	Edits                []Edit   `json:"edits,omitempty"`
-	IncludeClipIntervals bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	historyInputSHA string
+	historyOutput   bool
+
+	ID                   string                `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input                string                `json:"input,omitempty"`
+	CreateSampleRate     *int                  `json:"create_sample_rate,omitempty"`
+	Imports              []Import              `json:"imports,omitempty"`
+	OutputProject        string                `json:"output_project,omitempty"`
+	OutputWAV            string                `json:"output_wav,omitempty"`
+	OutputAudio          string                `json:"output_audio,omitempty" jsonschema:"New MP3, FLAC, Ogg Vorbis, Opus, AAC or M4A output path; mutually exclusive with output_wav."`
+	RecoverAutosave      bool                  `json:"recover_autosave,omitempty"`
+	Edits                []Edit                `json:"edits,omitempty"`
+	IncludeClipIntervals bool                  `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	Export               *audio.ExportSettings `json:"export,omitempty"`
 }
 
 type Batch struct {
@@ -63,6 +74,7 @@ type Track struct {
 	GainLinear             float64         `json:"gain_linear"`
 	Pan                    float64         `json:"pan"`
 	Mute                   bool            `json:"mute"`
+	Solo                   *bool           `json:"solo,omitempty"`
 	StartSeconds           float64         `json:"start_seconds"`
 	EndSeconds             float64         `json:"end_seconds"`
 	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
@@ -86,22 +98,27 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	historyOutputSHA       string
 	stem                   *workerStem
 	supportsPreflightEdits bool
+	exportSource           *audio.ExportInfo
 
 	jobs.JobOutcome
-	ImportIndex  *int         `json:"import_index,omitempty" jsonschema:"Zero-based position of the rejected import."`
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
-	Checks       []jobs.Check `json:"checks,omitempty"`
-	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
-	ExportedWAV  string       `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
-	ProjectSaved bool         `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
-	WAVExported  bool         `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
-	SampleRate   float64      `json:"sample_rate,omitempty"`
-	LabelCount   int          `json:"label_count"`
-	Tracks       []Track      `json:"tracks"`
-	Eligibility  *Eligibility `json:"eligibility,omitempty"`
+	ImportIndex   *int              `json:"import_index,omitempty" jsonschema:"Zero-based position of the rejected import."`
+	EditIndex     *int              `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found, invalid_track_position or invalid_split_point."`
+	Checks        []jobs.Check      `json:"checks,omitempty"`
+	Input         string            `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
+	SavedProject  string            `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`
+	ExportedWAV   string            `json:"exported_wav,omitempty" jsonschema:"Untrusted published WAV path. Omitted in reduced-detail mode."`
+	ExportedAudio string            `json:"exported_audio,omitempty" jsonschema:"Untrusted published compressed audio path. Omitted in reduced-detail mode."`
+	ProjectSaved  bool              `json:"project_saved,omitempty" jsonschema:"A project was published. Used in reduced-detail mode."`
+	WAVExported   bool              `json:"wav_exported,omitempty" jsonschema:"A WAV was published. Used in reduced-detail mode."`
+	AudioExported bool              `json:"audio_exported,omitempty" jsonschema:"Compressed audio was published. Used in reduced-detail mode."`
+	SampleRate    float64           `json:"sample_rate,omitempty"`
+	LabelCount    int               `json:"label_count"`
+	Tracks        []Track           `json:"tracks"`
+	Eligibility   *Eligibility      `json:"eligibility,omitempty"`
+	Export        *audio.ExportInfo `json:"export,omitempty"`
 }
 
 type BatchResult struct {

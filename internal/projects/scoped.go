@@ -20,6 +20,31 @@ func copyScopedProject(ctx context.Context, policy *filescope.Policy, input, des
 		return err
 	}
 	defer parent.Close()
+	return copyClosedProject(ctx, parent, name, destination)
+}
+
+func copyClosedProject(ctx context.Context, parent *os.Root, name, destination string) error {
+	return readClosedProject(parent, name, func(source *os.File) error {
+		copy, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return diagnostic.FileError("create scoped project snapshot", err)
+		}
+		defer copy.Close()
+		if err := copyWithContext(ctx, copy, source); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return diagnostic.FileError("copy scoped project input", err)
+		}
+		if err := copy.Close(); err != nil {
+			return diagnostic.FileError("close scoped project snapshot", err)
+		}
+		return nil
+	})
+}
+
+// readClosedProject pins and validates a closed project throughout a read.
+func readClosedProject(parent *os.Root, name string, read func(*os.File) error) error {
 	info, err := parent.Lstat(name)
 	if err != nil {
 		return diagnostic.FileError("inspect scoped project input", err)
@@ -38,19 +63,8 @@ func copyScopedProject(ctx context.Context, policy *filescope.Policy, input, des
 	if !os.SameFile(info, opened) {
 		return errors.New("scoped project input changed before copying")
 	}
-	copy, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return diagnostic.FileError("create scoped project snapshot", err)
-	}
-	defer copy.Close()
-	if err := copyWithContext(ctx, copy, source); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return diagnostic.FileError("copy scoped project input", err)
-	}
-	if err := copy.Close(); err != nil {
-		return diagnostic.FileError("close scoped project snapshot", err)
+	if err := read(source); err != nil {
+		return err
 	}
 	after, err := parent.Lstat(name)
 	if err != nil {

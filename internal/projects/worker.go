@@ -66,6 +66,14 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if (request.CreateSampleRate != nil || len(request.Imports) > 0) && !decoded.SupportsProjectImports {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("upgrade the Audacity project worker for project creation and audio import"))
 	}
+	if !decoded.SupportsTrackEdits {
+		if requiresTrackEdits(request.Edits) {
+			return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the Audacity project worker does not support track editing; update the worker"))
+		}
+		if requiresTrackEdits(request.PreflightEdits) {
+			decoded.SupportsPreflightEdits = false
+		}
+	}
 	return decoded.jobResult(), nil
 }
 

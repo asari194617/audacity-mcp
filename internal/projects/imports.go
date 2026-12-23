@@ -38,7 +38,7 @@ type workerImport struct {
 }
 
 func validateImports(job Job) error {
-	if len(job.Imports) > MaxImports || (len(job.Imports) > 0 && job.OutputProject == "" && job.OutputWAV == "") {
+	if len(job.Imports) > MaxImports || (len(job.Imports) > 0 && job.OutputProject == "" && job.audioDestination() == "") {
 		return fmt.Errorf("up to %d imports are supported, and imports require an output path", MaxImports)
 	}
 	for _, spec := range job.Imports {

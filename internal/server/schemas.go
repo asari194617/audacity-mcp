@@ -3,11 +3,9 @@ package server
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/filters"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -64,13 +62,13 @@ func wavBatchSchema() *jsonschema.Schema {
 	schema := schemaFor[audio.Batch]()
 	describeWorkers(schema.Properties["workers"], audio.MaxWorkers, audio.DefaultWorkers)
 	jobs := schema.Properties["jobs"]
-	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent WAV jobs. Output paths must be unique within the batch.")
+	describeBatch(jobs, audio.MinJobs, audio.MaxJobs, "Independent audio jobs. Output paths must be unique within the batch.")
 
 	job := jobs.Items.Properties
-	job["input"].MinLength = jsonschema.Ptr(1)
-	job["input"].Description = "Path to an existing RIFF/WAVE file with 16-, 24-, or 32-bit PCM or 32-bit float audio and 1–8 channels. Use an absolute path for MCP."
+	job["input"].Description = "Path to RIFF/WAVE PCM16, PCM24, PCM32 or float32, or MP3, FLAC, Ogg Vorbis/Opus, AAC or M4A when the required codec is available. Processing supports 1–8 channels. Use an absolute path for MCP. Supply either input or generator."
+	describeGenerator(jobs.Items)
 	job["output"].MinLength = jsonschema.Ptr(1)
-	job["output"].Description = "New .wav path, with a case-insensitive extension. Emits 32-bit float audio at the source sample rate. Use an absolute path for MCP."
+	job["output"].Description = "New audio path with a case-insensitive .wav, .mp3, .flac, .ogg, .oga, .opus, .aac or .m4a extension. WAV defaults to 32-bit float audio; other formats use an available FFmpeg encoder. Use export to configure the format, channels, sample rate and metadata. Use an absolute path for MCP."
 	job["start_seconds"].Minimum = jsonschema.Ptr(0.)
 	job["start_seconds"].Description = "Trim start in seconds from the source beginning. Omit or use null to begin at zero. Both bounds must be within the source duration and round to frames at least one frame apart, with start before end."
 	job["end_seconds"].Minimum = jsonschema.Ptr(0.)
@@ -86,11 +84,28 @@ func wavBatchSchema() *jsonschema.Schema {
 	preview.Properties["end_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
 	preview.Properties["start_seconds"].Description = "Inclusive preview start, rounded to the nearest frame."
 	preview.Properties["end_seconds"].Description = "Exclusive preview end, rounded to the nearest frame."
-	job["effects"].Description = "Apply these effects in order after trimming. Omit or use an empty array for no effects."
+	job["effects"].Description = "Apply these effects in order after trimming. Optional effect bounds are relative to the trim start. Omit or use an empty array for no effects."
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
 	describeNormalization(job["normalization"])
+	describeExport(job["export"], "Configure the rendered selection after effects, normalization and preview. Defaults to float32 WAV.")
 	return schema
+}
+
+func describeExport(schema *jsonschema.Schema, description string) {
+	schema.Description = description
+	encodings := schema.Properties["encoding"]
+	for _, encoding := range audio.ExportFormats().Encodings {
+		encodings.Enum = append(encodings.Enum, encoding)
+	}
+	format := audio.ExportFormats()
+	rate := schema.Properties["sample_rate"]
+	rate.Minimum, rate.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(format.MaxSampleRate))
+	channels := schema.Properties["channels"]
+	channels.Minimum, channels.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(format.MaxChannels))
+	for _, key := range []string{"start_seconds", "end_seconds"} {
+		schema.Properties[key].Minimum = jsonschema.Ptr(0.)
+	}
 }
 
 func describeNormalization(schema *jsonschema.Schema) {
@@ -118,15 +133,6 @@ func describeNormalization(schema *jsonschema.Schema) {
 func describeEffect(schema *jsonschema.Schema) {
 	properties := schema.Properties
 	properties["type"].Description = "Effect name. Supply the arguments for that effect."
-	properties["db"].Description = "Gain in decibels."
-	properties["db"].Minimum, properties["db"].Maximum = jsonschema.Ptr(float64(audio.MinAmplifyDB)), jsonschema.Ptr(float64(audio.MaxAmplifyDB))
-	properties["cutoff_hz"].Description = "Cutoff frequency in Hz, strictly below Nyquist (half the source sample rate)."
-	properties["cutoff_hz"].ExclusiveMinimum = jsonschema.Ptr(0.)
-	properties["order"].Description = fmt.Sprintf("Butterworth filter order. Omit or use null for order %d.", filters.DefaultOrder)
-	properties["order"].Minimum, properties["order"].Maximum = jsonschema.Ptr(float64(filters.MinOrder)), jsonschema.Ptr(float64(filters.MaxOrder))
-	properties["seconds"].Description = "Fade duration in seconds. Omit or use null for the entire trimmed clip. A longer duration is capped at the clip length."
-	properties["seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
-
 	for _, effect := range audio.Effects() {
 		variant := &jsonschema.Schema{
 			Description: effect.Description,
@@ -134,14 +140,30 @@ func describeEffect(schema *jsonschema.Schema) {
 			Required:    append([]string{"type"}, effect.Required...),
 		}
 		for field := range properties {
-			switch {
-			case field == "type", slices.Contains(effect.Optional, field):
-			case slices.Contains(effect.Required, field):
-				variant.Properties[field] = &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
-			default:
+			if field != "type" {
 				// A null pointer argument has the same meaning as an omitted one.
 				variant.Properties[field] = &jsonschema.Schema{Type: "null"}
 			}
+		}
+		for _, parameter := range effect.Parameters {
+			if properties[parameter.Name].Description == "" {
+				properties[parameter.Name].Description = parameter.Description
+			}
+			field := &jsonschema.Schema{
+				Description:      parameter.Description,
+				Minimum:          parameter.Minimum,
+				ExclusiveMinimum: parameter.ExclusiveMinimum,
+				Maximum:          parameter.Maximum,
+			}
+			if parameter.Required {
+				field.Type = parameter.Type
+			} else {
+				field.Types = []string{parameter.Type, "null"}
+			}
+			if parameter.Default != nil {
+				field.Default = []byte(strconv.FormatFloat(*parameter.Default, 'f', -1, 64))
+			}
+			variant.Properties[parameter.Name] = field
 		}
 		properties["type"].Enum = append(properties["type"].Enum, effect.Type)
 		schema.OneOf = append(schema.OneOf, variant)
@@ -194,10 +216,10 @@ func projectBatchSchema() *jsonschema.Schema {
 	fields["name"].Description = "Clip name and name for a newly created track. Defaults to the audio file basename without extension."
 	fields["name"].MaxLength = jsonschema.Ptr(projects.MaxTrackNameBytes)
 	job.Properties["output_project"].Description = "New .aup4 path, with a case-insensitive extension. Omit or use an empty string to skip saving. Use an absolute path for MCP."
-	job.Properties["output_wav"].Description = "New .wav path, with a case-insensitive extension. Exports the mixed project as 16-bit PCM at the project rate. Omit or use an empty string to skip export. Use an absolute path for MCP."
+	job.Properties["output_wav"].Description = "New .wav path, with a case-insensitive extension. Defaults to a mix in 16-bit PCM at the project rate. Use export to customize. Omit or use an empty string to skip export. Use an absolute path for MCP."
 	job.Properties["recover_autosave"].Description = recoveryDescription
 	edits := job.Properties["edits"]
-	edits.Description = "Apply audio track edits in order. A nonempty list requires output_project or output_wav. With both outputs omitted, the job inspects the project."
+	edits.Description = "Apply audio track edits in order. A nonempty list requires output_project, output_wav or output_audio. With all outputs omitted, the job inspects the project."
 	edits.MaxItems = jsonschema.Ptr(projects.MaxEdits)
 	job.If = &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
 		{Required: []string{"edits"}, Properties: map[string]*jsonschema.Schema{"edits": {Type: "array", MinItems: jsonschema.Ptr(1)}}},
@@ -207,8 +229,10 @@ func projectBatchSchema() *jsonschema.Schema {
 	job.Then = &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
 		{Required: []string{"output_project"}, Properties: map[string]*jsonschema.Schema{"output_project": {MinLength: jsonschema.Ptr(1)}}},
 		{Required: []string{"output_wav"}, Properties: map[string]*jsonschema.Schema{"output_wav": {MinLength: jsonschema.Ptr(1)}}},
+		{Required: []string{"output_audio"}, Properties: map[string]*jsonschema.Schema{"output_audio": {MinLength: jsonschema.Ptr(1)}}},
 	}}
 	describeProjectEdit(edits.Items)
+	describeExport(job.Properties["export"], "Configure project mix export, including the timeline interval. Requires output_wav or output_audio and a compatible worker. Defaults to PCM16 WAV.")
 	return schema
 }
 
@@ -216,7 +240,7 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields := edit.Properties
 	fields["track"].Type, fields["track"].Types = "integer", nil
 	fields["track"].Minimum = jsonschema.Ptr(0.)
-	fields["track"].Description = "Zero-based index among the source project's audio tracks, excluding labels and other track types. Use audacity_inspect_projects to look up indices."
+	fields["track"].Description = "Zero-based index among the audio tracks immediately before this edit, excluding labels and other track types. Use audacity_inspect_projects to look up initial indices."
 	fields["name"].Description = fmt.Sprintf("New track name. Must be nonblank, at most %d UTF-8 bytes, and contain no NUL characters.", projects.MaxTrackNameBytes)
 	fields["name"].MinLength, fields["name"].MaxLength = jsonschema.Ptr(1), jsonschema.Ptr(projects.MaxTrackNameBytes)
 	fields["gain_db"].Description = "Absolute track gain in decibels."
@@ -224,14 +248,31 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["pan"].Description = "Absolute stereo pan. -1 is left, 0 is centered, and 1 is right."
 	fields["pan"].Minimum, fields["pan"].Maximum = jsonschema.Ptr(float64(projects.MinPan)), jsonschema.Ptr(float64(projects.MaxPan))
 	fields["mute"].Description = "Set the track mute state. Use false to unmute."
+	fields["solo"].Description = "Set the track solo state. When any track is soloed, mix export includes soloed tracks regardless of mute."
+	fields["create_channels"].Description = "Append a new empty audio track with 1 or 2 channels. Omit track; optional name, gain, pan, mute and solo set the initial properties."
+	fields["create_channels"].Enum = []any{1, 2}
+	fields["delete"].Description = "Delete the selected track. Use true in a separate edit."
+	fields["duplicate"].Description = "Duplicate the selected track immediately after it, including its clips and settings. Use true in a separate edit."
+	fields["move_to"].Description = "Reorder the selected track to this zero-based audio track position. Use in a separate edit."
+	fields["move_to"].Minimum, fields["move_to"].Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(1<<31-1))
 	fields["split_at_seconds"].Description = "Time in seconds on the project timeline. The point must be inside a clip on the selected audio track."
 	fields["split_at_seconds"].Minimum = jsonschema.Ptr(0.)
-	edit.Description = "Supply a track index and at least one non-null operation."
+	edit.Description = "Apply one lifecycle operation or one or more track properties. Indices are resolved after preceding edits. Omit track for create_channels."
+	edit.If = &jsonschema.Schema{
+		Required:   []string{"create_channels"},
+		Properties: map[string]*jsonschema.Schema{"create_channels": {Not: &jsonschema.Schema{Type: "null"}}},
+	}
+	edit.Then = &jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{"track"}}}
+	edit.Else = &jsonschema.Schema{Required: []string{"track"}}
 	for _, field := range edit.PropertyOrder {
 		if field != "track" {
+			operation := &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
+			if field == "delete" || field == "duplicate" {
+				operation = &jsonschema.Schema{Const: jsonschema.Ptr[any](true)}
+			}
 			edit.AnyOf = append(edit.AnyOf, &jsonschema.Schema{
 				Required:   []string{field},
-				Properties: map[string]*jsonschema.Schema{field: {Not: &jsonschema.Schema{Type: "null"}}},
+				Properties: map[string]*jsonschema.Schema{field: operation},
 			})
 		}
 	}

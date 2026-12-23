@@ -20,6 +20,11 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<bool> solo;
+    std::optional<int> createChannels;
+    bool deleteTrack = false;
+    bool duplicateTrack = false;
+    std::optional<int> moveTo;
 };
 
 struct EditError final : std::runtime_error {
@@ -58,6 +63,7 @@ struct Request {
     std::optional<int> stemTrack;
     std::optional<int> createSampleRate;
     std::vector<AudioImport> imports;
+    bool floatWave = false;
 };
 
 struct ClipInterval {
@@ -77,6 +83,7 @@ struct Track {
     double endSeconds;
     std::optional<std::vector<ClipInterval>> clipIntervals;
     bool clipIntervalsTruncated = false;
+    bool solo = false;
 };
 
 struct OutputBlocker {
@@ -101,6 +108,7 @@ struct Response {
     int labelCount;
     Eligibility eligibility;
     std::optional<StemFormat> stem;
+    std::optional<StemFormat> exportSource;
 };
 
 Request readRequest(const QString& path);

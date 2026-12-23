@@ -93,10 +93,11 @@ Read the report in `result.structuredContent`.
 
 | Report field | Operation |
 | --- | --- |
-| `wav.inspect.available` | Read WAV headers or scan samples for loudness and silence |
+| `wav.inspect.available` | Read WAV headers, analyze loudness and silence, or read waveform and spectrogram data |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
+| `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
 | `desktop.inspect.available` | Browse menus with `audacity_list_menu` |
 | `desktop.invoke.available` | Dispatch commands with `audacity_invoke_menu` |
 
@@ -114,7 +115,7 @@ job's outcome for file-specific results.
 ## WAV processing
 
 When `wav.inspect.available` is true, probe the source for its sample rate and
-duration. Call `audacity_list_effects` for effect parameters. With
+duration. Call `audacity_list_effects` for typed [effect parameters and ranges](destructive-effects.md). With
 `wav.process.available` true, use an absolute path for the input and a new output
 path.
 
@@ -125,8 +126,10 @@ path.
 ```
 
 Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
-published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Both
-scans work with file output disabled. For `audacity_process_batch`, each job
+published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Use
+[`audacity_waveform` and `audacity_spectrogram`](waveform-spectrogram.md)
+for range-controlled visualization data. These scans work with file output
+disabled. For `audacity_process_batch`, each job
 can set a [normalization target](normalization.md) after effects and select
 a [preview interval](preview.md) on the trimmed timeline.
 
