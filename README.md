@@ -17,7 +17,7 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ### Homebrew on macOS
 
-The cask installs the [`v0.4.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.4.0)
+The cask installs the [`v0.4.1` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.4.1)
 with the Audacity project worker on Apple Silicon and Intel. Add the tap first.
 
 ```sh
@@ -39,7 +39,7 @@ brew install --cask asari194617/audacity-mcp/audacity-mcp
 "$(brew --prefix)/bin/audacity-desktop-mcp" effects
 ```
 
-Check for `"version": "v0.4.0"` and `"project_runtime_bundled": true`, then
+Check for `"version": "v0.4.1"` and `"project_runtime_bundled": true`, then
 try the [WAV quick start](#process-wav-files-without-the-gui) or
 [inspect a project](#open-edit-and-export-audacity-projects-without-the-gui).
 
@@ -64,7 +64,7 @@ installed cask and `--help` to list commands on your version.
 
 | Build | CLI commands | Write flags for `serve` |
 | --- | --- | --- |
-| Homebrew and release `v0.4.0` | `--version`, `effects`, `probe`, `analyze`, `waveform`, `spectrogram`, `detect-silence`, `formats`, `export-formats`, `plugins`, `audio-unit-info`, `apply-audio-unit`, `record-devices`, `record`, `transport`, `batch`, `projects`, `stems`, `project-history`, `project-licenses`, `status`, `menu`, `invoke`, `serve` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
+| Homebrew `v0.4.1` and release `v0.4.0` | `--version`, `effects`, `probe`, `analyze`, `waveform`, `spectrogram`, `detect-silence`, `formats`, `export-formats`, `plugins`, `audio-unit-info`, `apply-audio-unit`, `record-devices`, `record`, `transport`, `batch`, `projects`, `stems`, `project-history`, `project-licenses`, `status`, `menu`, `invoke`, `serve` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
 | Earlier [`v0.3.0`](https://github.com/asari194617/audacity-mcp/releases/tag/v0.3.0) | `--version`, `effects`, `probe`, `analyze`, `detect-silence`, `batch`, `projects`, `stems`, `project-licenses`, `status`, `menu`, `invoke`, `serve` | `--enable-file-output` and `--enable-desktop-writes` separately or together, or `--enable-writes` for both |
 | Legacy [`v0.2.0`](https://github.com/asari194617/audacity-mcp/releases/tag/v0.2.0) | `effects`, `batch`, `status`, `menu`, `invoke`, `serve` | `--enable-writes` enables both WAV output and desktop dispatch |
 
@@ -78,7 +78,7 @@ the worker.
 ### Download or build from source
 
 Download `audacity-mcp-macos-universal.tar.gz` from the
-[`v0.4.0` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.4.0).
+[`v0.4.1` prerelease](https://github.com/asari194617/audacity-mcp/releases/tag/v0.4.1).
 [Verify the download](docs/release-provenance.md#verify-a-download) before
 extracting it. The archive contains license notices and the same ad-hoc
 signed universal executable as the cask, including the
@@ -100,7 +100,7 @@ Development builds are available from successful `main` runs in
 
 ## Process WAV files without the GUI
 
-This quick start works with `v0.4.0`, `v0.3.0`, and `v0.2.0`. In a
+This quick start works with `v0.4.1`, `v0.4.0`, `v0.3.0`, and `v0.2.0`. In a
 writable directory, use a PCM16 `source.wav` at 44.1 or 48 kHz at least
 one second long. Choose fresh paths for `voice.wav` and `low-band.wav`.
 
@@ -155,7 +155,7 @@ are available with an optional FFmpeg installation. Run
 to discover supported codec combinations. See [audio formats](docs/audio-formats.md)
 for installation, examples, defaults and format limitations.
 
-### WAV inspection and output in v0.4.0
+### WAV inspection and output in v0.4.1
 
 Check the format, [measure levels](docs/audio-analysis.md)
 and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
@@ -241,7 +241,7 @@ See the [headless recording guide](docs/headless-recording.md).
 
 ## Open, edit, and export Audacity projects without the GUI
 
-In `v0.4.0`, the `projects` command and its MCP tools use the bundled
+In `v0.4.1`, the `projects` command and its MCP tools use the bundled
 [Audacity 4.0.2 project worker](docs/headless-projects.md). They accept both
 `.aup3` and `.aup4` inputs. Audacity saves edited copies as `.aup4` and exports
 a mixed PCM WAV file with supported built-in realtime effects. Each job can
@@ -278,7 +278,7 @@ session with `audacity-desktop-mcp transport`. MCP playback control uses
 
 ## Codex and other MCP clients
 
-For Homebrew `v0.4.0`, register the stable path as a local stdio server.
+For Homebrew `v0.4.1`, register the stable path as a local stdio server.
 This example enables WAV and project output while keeping desktop dispatch
 disabled. For a manual installation, substitute the executable's absolute path.
 
@@ -286,7 +286,7 @@ disabled. For a manual installation, substitute the executable's absolute path.
 codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
 ```
 
-The releases default to inspection only. In `v0.4.0`, use
+The releases default to inspection only. In `v0.4.1`, use
 `--enable-desktop-writes` to enable menu dispatch. The two flags can be
 combined. These flags apply to MCP tools. Standalone CLI commands run
 when invoked directly.
@@ -303,7 +303,7 @@ with `codex mcp remove <name>` and carry over any custom arguments or environmen
 variables when adding the new path.
 
 Start a fresh Codex session and use `/mcp` to see the registration. The tool
-list and scoped access example below apply to `v0.4.0`. Call
+list and scoped access example below apply to `v0.4.1`. Call
 `audacity_capabilities` before selecting a workflow. Check `tools/list`
 for batch schemas, WAV effect parameters, and project edit constraints. Use
 absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
@@ -370,7 +370,7 @@ audacity-desktop-mcp menu Edit Clip
 audacity-desktop-mcp invoke --expect-window 'Sample Project' Edit Clip Split
 ```
 
-For MCP dispatch in `v0.4.0`, keep Audacity in the foreground. Use the exact
+For MCP dispatch in `v0.4.1`, keep Audacity in the foreground. Use the exact
 path from `audacity_list_menu` and its `desktop.observation_id` from the
 same MCP server.
 The observation ties the command to a specific Audacity process and

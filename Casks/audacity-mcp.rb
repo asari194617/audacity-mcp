@@ -1,6 +1,6 @@
 cask "audacity-mcp" do
-  version "0.4.0"
-  sha256 "fc5e3e8948d647cf2d92cf7d8870c4fdf98bf0b4dac87c3e4a03983db38ba587"
+  version "0.4.1"
+  sha256 "bb73cf89e84142dbb250b0f4bded083710302b05274d0786ed06da690baeab86"
 
   url "https://github.com/asari194617/audacity-mcp/releases/download/v#{version}/audacity-mcp-macos-universal.tar.gz"
   name "Audacity MCP"

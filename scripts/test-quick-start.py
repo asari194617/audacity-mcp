@@ -57,7 +57,7 @@ def check_examples(cli, tag, revision, portable):
         result = cli_call(cli, "projects", "-", stdin=example("projects"))
         assert result["status"] == "succeeded", result
 
-    if tag == "v0.4.0":
+    if tag in {"v0.4.0", "v0.4.1"}:
         generated = {
             "jobs": [{
                 "output": "generated.wav",
@@ -84,11 +84,16 @@ def check_examples(cli, tag, revision, portable):
         names = {tool["name"] for tool in client.send("tools/list")["tools"]}
         assert "audacity_process_batch" in names, names
         assert ("audacity_invoke_menu" in names) == legacy, names
-        if tag == "v0.4.0":
+        if tag in {"v0.4.0", "v0.4.1"}:
             assert {
                 "audacity_waveform", "audacity_spectrogram", "audacity_project_history",
                 "audacity_transport", "audacity_record_audio", "audacity_apply_audio_unit",
             } <= names, names
+        if tag == "v0.4.1":
+            capabilities = client.call("audacity_capabilities")["structuredContent"]
+            assert {"create_import", "export_settings", "envelope_edits"} <= set(
+                capabilities["projects"]["worker"]["features"]
+            ), capabilities
 
 
 if __name__ == "__main__":
