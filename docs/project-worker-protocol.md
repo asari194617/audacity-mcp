@@ -20,8 +20,9 @@ prints whitespace-separated capability tokens and exits successfully. The curren
 `track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
 `clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
 `export_settings`. The coordinator reports recognized tokens in
-`audacity_capabilities`. A worker that does not implement this invocation
-remains usable for its existing v1 features.
+`audacity_capabilities`. The protocol-version and feature probes have independent
+one-second deadlines after the runtime is prepared. A worker that does not
+implement feature discovery remains usable for its existing v1 features.
 
 Changing the meaning, type, or required presence of a field or changing the
 invocation or exit convention requires a new version. Optional additions can

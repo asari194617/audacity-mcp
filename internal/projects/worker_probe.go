@@ -35,8 +35,6 @@ type WorkerProbe struct {
 // Report only fixed diagnostic strings, since process errors and output may
 // contain private paths or other worker-controlled data.
 func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
-	ctx, cancel := context.WithTimeout(ctx, capabilityProbeTimeout)
-	defer cancel()
 	result := WorkerProbe{
 		ExpectedProtocolVersion: workerProtocolVersion,
 		TimeoutMS:               capabilityProbeTimeout.Milliseconds(),
@@ -81,8 +79,12 @@ func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
 }
 
 // Optional feature discovery leaves protocol v1 workers usable. Publish only
-// known capability tokens, never arbitrary worker-controlled text.
+// known capability tokens, never arbitrary worker-controlled text. The feature
+// invocation has its own deadline so a successful protocol check cannot
+// consume the time budget for capability discovery.
 func (e *Engine) probeWorkerFeatures(ctx context.Context, path string) []string {
+	ctx, cancel := context.WithTimeout(ctx, capabilityProbeTimeout)
+	defer cancel()
 	features, err := batchrun.WithSlot(ctx, e.slots, func(ctx context.Context) ([]string, error) {
 		var stdout cappedBuffer
 		command := newWorkerCommand(ctx, path, "--features")
