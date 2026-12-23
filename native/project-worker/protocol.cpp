@@ -129,7 +129,7 @@ Request parseRequest(const QJsonObject& object)
             throw std::runtime_error("invalid create_sample_rate or existing project options");
         }
     } else if (request.input.isEmpty()) {
-        throw std::runtime_error("input or create_sample_rate is required");
+        throw std::runtime_error("invalid worker path field input");
     }
     if (object.contains("imports")) {
         const auto imports = object.value("imports");
