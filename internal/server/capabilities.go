@@ -23,6 +23,7 @@ type wavCapabilities struct {
 	InputFormats  []string     `json:"input_formats"`
 	OutputFormats []string     `json:"output_formats"`
 	Limits        audio.Limits `json:"limits"`
+	Effects       []string     `json:"effects"`
 }
 
 type projectCapabilities struct {
@@ -90,6 +91,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				InputFormats:  []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
 				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit"},
 				Limits:        engine.Limits(),
+				Effects:       effectNames(),
 			},
 			Projects: projectCapabilities{
 				Inspect:       projectInspect,
@@ -116,4 +118,13 @@ func writeAvailability(ready availability, enabled bool, setupHint string) avail
 		return ready
 	}
 	return availability{Reason: "writes_disabled", SetupHint: setupHint}
+}
+
+func effectNames() []string {
+	catalog := audio.Effects()
+	names := make([]string, len(catalog))
+	for i, effect := range catalog {
+		names[i] = effect.Type
+	}
+	return names
 }

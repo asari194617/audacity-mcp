@@ -66,6 +66,13 @@ func (c wavClip) process(ctx context.Context, start, end int64, from, to int, co
 		return err
 	}
 	defer closeEffectChain(chain)
+	for _, step := range chain {
+		if step.prepare != nil {
+			if err := step.prepare(ctx, c); err != nil {
+				return err
+			}
+		}
+	}
 	w.dataOffset += c.start * int64(w.frameBytes())
 	w.dataSize = end * int64(w.frameBytes())
 	in := io.NewSectionReader(c.source, w.dataOffset, w.dataSize)
