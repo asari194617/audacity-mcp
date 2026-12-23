@@ -474,6 +474,12 @@ def check_worker_contract(worker, legacy, folder):
     contract = json.loads(fixtures.read_text())
     probe = subprocess.run([worker, "--protocol-version"], capture_output=True, text=True, timeout=30)
     assert probe.returncode == 0 and probe.stdout.strip() == contract["version"], probe
+    feature_probe = subprocess.run([worker, "--features"], capture_output=True, text=True, timeout=30)
+    assert feature_probe.returncode == 0, feature_probe
+    assert {
+        "track_edits", "create_import", "realtime_effects", "clip_edits",
+        "clip_pitch_speed", "envelope_edits", "range_edits", "labels", "export_settings",
+    } <= set(feature_probe.stdout.split()), feature_probe
 
     for index, fixture in enumerate(contract["requests"]):
         case = folder / f"contract-{index}"

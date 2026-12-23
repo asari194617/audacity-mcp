@@ -87,13 +87,12 @@ clipping at full scale; float32 preserves finite samples outside that range.
 Without dither, quantization is deterministic; enabling dither also uses a
 fixed seed so retries produce repeatable audio.
 
-In a direct audio job, export happens after trimming, effects, normalization,
-and preview. Export range seconds count from the selected rendered interval.
-Normalization still measures the full trimmed clip. In a project job, the
+In a direct audio job, export happens after trimming, range edits, effects, normalization, and preview. Export range seconds count from the selected rendered interval.
+Normalization measures the full edited clip. In a project job, the
 range is relative to project time zero and explicit bounds must be inside the
 post-edit timeline. An omitted end includes any realtime-effect tail emitted
-by the native mixer. Configurable project export uses a native float32
-intermediate mix, preserving precision until final encoding. The existing
+by the native mixer. The project worker advertises `export_settings` in its feature list.
+Configurable project export uses a native float32 intermediate mix, preserving precision until final encoding. The existing
 default project and stem exports retain their established format.
 
 WAV export writes new headers and caller-supplied tags. It does not copy

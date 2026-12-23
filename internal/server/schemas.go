@@ -150,7 +150,7 @@ func describeRangeEdit(schema *jsonschema.Schema) {
 }
 
 func describeNormalization(schema *jsonschema.Schema) {
-	schema.Description = "Measure the full trimmed clip after effects, even for previews, and apply a common gain across channels. Silence stays silent. Non-silent clips require measurable integrated loudness in lufs mode."
+	schema.Description = "Measure the full edited clip after effects, even for previews, and apply a common gain across channels. Silence stays silent. Non-silent clips require measurable integrated loudness in lufs mode."
 	schema.Required = []string{"mode", "target"}
 	mode := schema.Properties["mode"]
 	mode.Enum = []any{audio.NormalizePeak, audio.NormalizeLUFS}

@@ -16,8 +16,10 @@ The coordinator uses private staging paths and runs the worker with a private
 working directory.
 
 A compatible worker also accepts the optional `--features` invocation. It
-prints whitespace-separated capability tokens (including `track_edits`,
-`create_import`, and `realtime_effects`) and exits successfully. The coordinator reports recognized tokens in
+prints whitespace-separated capability tokens and exits successfully. The current tokens are
+`track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
+`clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
+`export_settings`. The coordinator reports recognized tokens in
 `audacity_capabilities`. A worker that does not implement this invocation
 remains usable for its existing v1 features.
 
