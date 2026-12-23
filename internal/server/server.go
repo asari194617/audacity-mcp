@@ -10,7 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const Version = "0.4.2"
+const Version = "0.5.0"
 
 // Options controls which write tools the server exposes. The zero value enables inspection only.
 type Options struct {
