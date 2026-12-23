@@ -1,6 +1,7 @@
 """Exercise the README examples through a packaged or Homebrew executable."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -56,11 +57,38 @@ def check_examples(cli, tag, revision, portable):
         result = cli_call(cli, "projects", "-", stdin=example("projects"))
         assert result["status"] == "succeeded", result
 
+    if tag == "v0.4.0":
+        generated = {
+            "jobs": [{
+                "output": "generated.wav",
+                "generator": {
+                    "type": "silence", "sample_rate": 48000,
+                    "channels": 1, "duration_seconds": 0.1,
+                },
+            }],
+        }
+        assert cli_call(cli, "batch", "-", stdin=json.dumps(generated))["status"] == "succeeded"
+        assert cli_call(cli, "probe", "generated.wav")["frames"] == 4800
+        creation = {
+            "jobs": [{
+                "create_sample_rate": 48000,
+                "imports": [{"input": "generated.wav"}],
+                "output_project": "generated.aup4",
+            }],
+        }
+        assert cli_call(cli, "projects", "-", stdin=json.dumps(creation))["status"] == "succeeded"
+        assert Path("generated.aup4").is_file()
+
     flag = "--enable-writes" if legacy else "--enable-file-output"
     with mcp_client(cli, os.environ, flag, name="quick-start") as client:
         names = {tool["name"] for tool in client.send("tools/list")["tools"]}
         assert "audacity_process_batch" in names, names
         assert ("audacity_invoke_menu" in names) == legacy, names
+        if tag == "v0.4.0":
+            assert {
+                "audacity_waveform", "audacity_spectrogram", "audacity_project_history",
+                "audacity_transport", "audacity_record_audio", "audacity_apply_audio_unit",
+            } <= names, names
 
 
 if __name__ == "__main__":
