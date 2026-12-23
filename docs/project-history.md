@@ -95,6 +95,10 @@ an observation guard and is not an authentication secret.
 The selected project contents must match the recorded digest. Errors include
 `history_snapshot_changed` for altered contents, `input_unreadable` for open
 projects with SQLite sidecars, and `input_not_found` for missing snapshots.
+Sidecars may exist even when Audacity is closed. To begin a history from such
+a source, an unrestricted project job with a fresh `output_project` can save
+a new checkpointed AUP4 that includes committed WAL pages. Do not remove
+sidecars from the source to force history to open it.
 Undo and redo also verify the target snapshot. `history_unavailable` means
 there is no snapshot in the requested direction. Failed transitions return no
 new state. Continue from the last successful state after correcting the cause.
@@ -104,9 +108,10 @@ including `output_exists` when the requested destination is occupied.
 A history holds up to 64 snapshots and each description may contain up to 1,024
 UTF-8 bytes. Snapshot files occupy disk space. The caller can archive unused
 branches and discard their files when no longer needed. Keep referenced
-snapshots immutable. Use `include_project_details`, a scoped project inspection,
-or a separate disposable copy for inspection and export. Ordinary unrestricted
-project access may create SQLite sidecars even when only reading project data.
+snapshots immutable. Use `include_project_details` or ordinary project
+inspection and dry-run validation to read clean snapshots privately. For
+export, use scoped project access or a separate disposable copy. Unrestricted
+output-producing jobs may create SQLite sidecars alongside their inputs.
 
 Begin and apply follow the [headless timeout and argument limits](headless-projects.md#headless-limits-and-timeouts)
 and use the existing guarded no-overwrite project publication. Fingerprinting

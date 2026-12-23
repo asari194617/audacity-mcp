@@ -93,6 +93,46 @@ func TestHeadlessProjectHistoryTransitions(t *testing.T) {
 	}
 }
 
+func TestHistoryAfterUnrestrictedInspection(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "history-inspection-input.aup4")
+	initial := filepath.Join(dir, "history-inspection-initial.aup4")
+	edited := filepath.Join(dir, "history-inspection-edited.aup4")
+	files(t, input)
+	engine := NewEngine(testWorker(t))
+	inspect := func(path string, dryRun bool) {
+		t.Helper()
+		job := Job{Input: path}
+		if dryRun {
+			job.OutputProject = filepath.Join(dir, "dry-run-output.aup4")
+		}
+		result, err := engine.Run(t.Context(), Batch{Jobs: []Job{job}, DryRun: dryRun})
+		if err != nil || result.Failed() {
+			t.Fatal(result, err)
+		}
+		for _, suffix := range sqliteSidecars {
+			if _, err := os.Lstat(path + suffix); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("inspection left source sidecar %s: %v", path+suffix, err)
+			}
+		}
+	}
+	inspect(input, false)
+	first := historyAction(t, engine, HistoryRequest{Action: "begin", Input: input, OutputProject: initial})
+	inspect(initial, true)
+	second := historyAction(t, engine, historyEdit(first.State, edited))
+	inspect(edited, false)
+	undo := historyAction(t, engine, historyTransition(second.State, "undo"))
+	redo := historyAction(t, engine, historyTransition(undo.State, "redo"))
+	if !redo.CanUndo || redo.CanRedo || redo.State.Snapshots[1].Project != edited {
+		t.Fatal(redo)
+	}
+	for path, expected := range map[string]string{input: "untouched input", initial: "saved project", edited: "saved project"} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != expected {
+			t.Fatal(path, string(data), err)
+		}
+	}
+}
+
 func TestHistoryDetectsSnapshotChangesAndSidecars(t *testing.T) {
 	dir := t.TempDir()
 	input, initial, edited, next := filepath.Join(dir, "input.aup3"), filepath.Join(dir, "first.aup4"), filepath.Join(dir, "second.aup4"), filepath.Join(dir, "third.aup4")

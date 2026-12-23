@@ -90,6 +90,11 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 				return result, historyChangedError()
 			}
 		}
+	} else if job.CreateSampleRate == nil && job.OutputProject == "" && job.audioDestination() == "" && job.OutputLabels == "" {
+		source, err = localInspectionInput(ctx, source, scratch)
+		if err != nil {
+			return result, jobs.InputError(err)
+		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
 	for index, spec := range job.Imports {

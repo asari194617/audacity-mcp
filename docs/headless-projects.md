@@ -302,12 +302,20 @@ See [clip pitch, tempo and speed](clip-pitch.md) for playback-rate and pitch edi
 
 ## File handling and scope
 
-With unrestricted access, SQLite reads the source into a private snapshot,
-including committed WAL pages. It may create ordinary SQLite sidecar files
-next to a source in WAL mode. Audacity opens, edits, mixes and saves the
-snapshot. The source project database bytes are preserved. The default opens
-the last saved project document. Set `recover_autosave` on a job to use the
-autosave document when present.
+With unrestricted access, inspection and dry-run validation copy a clean,
+closed source into private temporary storage before opening it through
+SQLite. The launcher checks for SQLite sidecars and source file changes
+while copying. This keeps closed projects and history snapshots free of
+inspection-created sidecars. Allow space for the private input copy and
+the worker's snapshot.
+
+For sources with existing sidecars and regular output-producing jobs,
+SQLite reads the source into a private snapshot, including committed WAL
+pages. It may create ordinary SQLite sidecar files next to a source in WAL
+mode. Audacity opens, edits, mixes and saves the snapshot. The source project
+database bytes are preserved. The default opens the last saved project
+document. Set `recover_autosave` on a job to use the autosave document when
+present.
 
 With [MCP filesystem scope](../README.md#restrict-headless-mcp-file-access),
 use projects that are closed and checkpointed. A source with a `-wal`, `-shm`
