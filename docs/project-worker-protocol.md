@@ -15,6 +15,12 @@ file path as the two arguments. Files contain a single UTF-8 JSON object.
 The coordinator uses private staging paths and runs the worker with a private
 working directory.
 
+A compatible worker also accepts the optional `--features` invocation. It
+prints whitespace-separated capability tokens (including `track_edits`)
+and exits successfully. The coordinator reports recognized tokens in
+`audacity_capabilities`. A worker that does not implement this invocation
+remains usable for its existing v1 features.
+
 Changing the meaning, type, or required presence of a field or changing the
 invocation or exit convention requires a new version. Optional additions can
 use v1 when both peers tolerate unknown fields and the caller handles omitted
@@ -50,6 +56,7 @@ prevents a mixed render from appearing at a stem destination.
 | `input` | Required nonempty string | Source Audacity project path. The worker reads it through SQLite. |
 | `staged_project` | Required nonempty string | Fresh path for the private project snapshot, including inspection jobs. |
 | `staged_wave` | Optional string | Fresh path for WAV export. Defaults to an empty string. |
+| `float_wave` | Optional boolean | Render the private intermediate WAV in IEEE float32 for configurable export. Requires `staged_wave`. Defaults to false. |
 | `save_project` | Optional boolean | Save the edited snapshot as an Audacity 4 project. Defaults to false. |
 | `include_clip_intervals` | Optional boolean | Include trimmed clip intervals in the track descriptions. Defaults to false. |
 | `report_export_progress` | Optional boolean | Emit WAV export progress on stdout during export. Defaults to false. |
@@ -58,9 +65,11 @@ prevents a mixed render from appearing at a stem destination.
 | `preflight_edits` | Optional array | Apply up to 128 edits to a private inspection snapshot for a [dry run](dry-run.md). Requires omitted or null `edits`, no save, no WAV export and no stem fields. |
 
 Paths must be free of NUL characters. The worker accepts at most 1 MiB of JSON
-per request. Regular `edits` require a save or WAV export. Each edit has a required
-`track` field, a zero-based signed 32-bit nonnegative index among audio tracks,
-and at least one operation.
+per request. Regular `edits` require a save or WAV export. Each indexed edit
+has a `track` field, a zero-based signed 32-bit nonnegative index among the
+audio tracks immediately before that edit, and at least one operation.
+For `create_channels` the coordinator uses the reserved `track: -1`
+value. Deletion, duplication and reordering are separate operations.
 
 | Operation | Value |
 | --- | --- |
@@ -68,6 +77,11 @@ and at least one operation.
 | `gain_db` | Finite number from −60 to 36 dB, inclusive. |
 | `pan` | Finite number from −1 to 1, inclusive. |
 | `mute` | Boolean, including explicit false. |
+| `solo` | Boolean, including explicit false. |
+| `create_channels` | 1 or 2, appends a new audio track; may include name, gain, pan, mute or solo. |
+| `delete` | True, removes an indexed audio track. |
+| `duplicate` | True, duplicates an indexed audio track immediately after the original. |
+| `move_to` | Nonnegative integer, the final position among audio tracks. |
 | `split_at_seconds` | Finite nonnegative number. The position must be inside a clip on the selected track. |
 
 The worker validates the request before opening a snapshot. Track existence and
@@ -92,14 +106,16 @@ response file supplies the authoritative result.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `sample_rate` | Required positive number | Project sample rate in Hz. |
+| `export_source` | Optional object | Mix dimensions after edits and before realtime tails. Contains `sample_rate`, `channels`, `frames` and `encoding: "float32"`. Its presence acknowledges support for float32 intermediate renders. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
+| `supports_track_edits` | Optional boolean | True when the worker understands track lifecycle and solo edits. The coordinator requires this acknowledgement for extended edits before publication. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
 | `eligibility` | Optional object | `save_project` and `export_wav` checks, each with `supported` and an optional `reason` and `message` when blocked. |
 
 Each track includes `index` (zero-based audio track index), `name`, `channels`,
 `clip_count`, `gain_linear`, `pan`, `mute`, `start_seconds`, and
-`end_seconds`. The worker describes the staged project after edits and uses
+`end_seconds`. Newer workers also report `solo` (a boolean). The worker describes the staged project after edits and uses
 seconds for timeline positions.
 
 When requested, a track can include `clip_intervals`, an array of objects with
@@ -110,6 +126,14 @@ Eligibility reasons are `unavailable_master_realtime_effect`,
 `unavailable_track_realtime_effect`, and `no_audio` (export only). Older v1
 workers may omit the interval and eligibility fields and ignore the optional
 progress request.
+
+### Configurable export extension
+
+The coordinator requests `float_wave` for a configurable mix export and checks
+the worker's `export_source` acknowledgement and the actual float32 header
+before converting the private output. It rejects an older worker without the
+acknowledgement before publishing any artifacts. Dry-run inspection uses the
+same dimensions for validation without rendering audio.
 
 ### Edit failures
 
@@ -124,8 +148,9 @@ the second edit selected an audio track that the project does not contain.
 `edit_index` is the zero-based position of the first rejected edit in the
 request. The coordinator accepts `track_not_found` for a missing audio track
 and `invalid_split_point` for a split outside a clip or on its boundary. The
-latter requires a `split_at_seconds` operation at that index. Both reasons
-require an in-range integer index. The coordinator supplies the public error
+latter requires a `split_at_seconds` operation at that index. It also accepts
+`invalid_track_position` for an out-of-range `move_to` destination on an edit
+with that operation. All reasons require an in-range integer edit index. The coordinator supplies the public error
 message and never publishes staged files after a failed exit.
 
 This optional v1 response keeps the invocation and exit codes unchanged.

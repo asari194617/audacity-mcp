@@ -67,8 +67,8 @@ func (batch Batch) reject(err error) (BatchResult, error) {
 
 func (out *JobResult) complete(index int, job Job, err error) {
 	out.Input = job.Input
-	requested := jobs.Artifacts{Project: job.OutputProject, WAV: job.OutputWAV}
-	published := jobs.Artifacts{Project: out.SavedProject, WAV: out.ExportedWAV}
+	requested := jobs.Artifacts{Project: job.OutputProject, WAV: job.OutputWAV, Audio: job.OutputAudio}
+	published := jobs.Artifacts{Project: out.SavedProject, WAV: out.ExportedWAV, Audio: out.ExportedAudio}
 	out.JobOutcome = jobs.Complete(index, job.ID, requested, published, err)
 }
 
@@ -139,7 +139,7 @@ func destinationConflicts(batchJobs []Job, policy *filescope.Policy) batchpaths.
 		if input != "" && policy == nil {
 			input = filepath.Clean(input)
 		}
-		paths[index] = batchpaths.Job{Input: input, Outputs: []string{job.OutputProject, job.OutputWAV}}
+		paths[index] = batchpaths.Job{Input: input, Outputs: []string{job.OutputProject, job.OutputWAV, job.OutputAudio}}
 	}
 	return batchpaths.FindConflicts(paths, true, policy)
 }

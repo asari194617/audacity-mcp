@@ -66,8 +66,10 @@ be rejected before individual checks run.
   still use the full trimmed clip.
 - For [normalization](normalization.md), the `parameters` check validates the
   mode, target and optional peak ceiling. The `normalization` measurement
-  check is skipped with `execution_only`. Dry runs never decode samples,
-  calculate gain or render audio. A non-finite sample or unavailable loudness
+  check is skipped with `execution_only`. Native WAV dry runs scan headers
+  without decoding samples. [Compressed audio](audio-formats.md) dry runs
+  check codec availability and decode inputs into private scratch storage to
+  establish exact frame counts. No dry run calculates gain or renders effects. A non-finite sample or unavailable loudness
   reading can still cause execution to fail. The `preview` and
   `normalization` result objects are reserved for actual renders.
 - Project jobs load a temporary snapshot with the requested recovery setting.

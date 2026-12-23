@@ -38,8 +38,9 @@ func limitHeadlessArguments(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		if call, ok := request.(*mcp.CallToolRequest); ok && call.Params != nil && len(call.Params.Arguments) > headless.RequestBytes {
 			switch call.Params.Name {
-			case "audacity_analyze_audio", "audacity_detect_silence", "audacity_probe_wav", "audacity_process_batch",
-				"audacity_process_projects", "audacity_inspect_projects", "audacity_export_stems",
+			case "audacity_waveform", "audacity_spectrogram", "audacity_transport", "audacity_record_audio",
+				"audacity_analyze_audio", "audacity_detect_silence", "audacity_probe_wav", "audacity_process_batch",
+				"audacity_process_projects", "audacity_inspect_projects", "audacity_export_stems", "audacity_project_history",
 				"audacity_list_plugins", "audacity_audio_unit_info", "audacity_apply_audio_unit":
 				result := &mcp.CallToolResult{}
 				result.SetError(errors.New("headless tool arguments exceed 1 MiB; submit a smaller batch"))

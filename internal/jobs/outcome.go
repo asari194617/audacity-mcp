@@ -20,21 +20,22 @@ const (
 type Code string
 
 const (
-	InvalidBatch       Code = "invalid_batch"
-	ManifestUnreadable Code = "manifest_unreadable"
-	InvalidJob         Code = "invalid_job"
-	InputNotFound      Code = "input_not_found"
-	InputUnreadable    Code = "input_unreadable"
-	InvalidWAV         Code = "invalid_wav"
-	OutputExists       Code = "output_exists"
-	PublicationFailed  Code = "publication_failed"
-	ProcessingFailed   Code = "processing_failed"
-	WorkerUnavailable  Code = "worker_unavailable"
-	WorkerFailed       Code = "worker_failed"
-	TrackNotFound      Code = "track_not_found"
-	InvalidSplitPoint  Code = "invalid_split_point"
-	RequestCanceled    Code = "canceled"
-	DeadlineExceeded   Code = "deadline_exceeded"
+	InvalidBatch         Code = "invalid_batch"
+	ManifestUnreadable   Code = "manifest_unreadable"
+	InvalidJob           Code = "invalid_job"
+	InputNotFound        Code = "input_not_found"
+	InputUnreadable      Code = "input_unreadable"
+	InvalidWAV           Code = "invalid_wav"
+	OutputExists         Code = "output_exists"
+	PublicationFailed    Code = "publication_failed"
+	ProcessingFailed     Code = "processing_failed"
+	WorkerUnavailable    Code = "worker_unavailable"
+	WorkerFailed         Code = "worker_failed"
+	TrackNotFound        Code = "track_not_found"
+	InvalidTrackPosition Code = "invalid_track_position"
+	InvalidSplitPoint    Code = "invalid_split_point"
+	RequestCanceled      Code = "canceled"
+	DeadlineExceeded     Code = "deadline_exceeded"
 )
 
 type Outcome struct {
@@ -50,6 +51,7 @@ func (out Outcome) Failed() bool { return out.Status != "" && out.Status != Succ
 type Artifacts struct {
 	Project string `json:"project,omitempty"`
 	WAV     string `json:"wav,omitempty"`
+	Audio   string `json:"audio,omitempty"`
 }
 
 type JobOutcome struct {

@@ -23,14 +23,16 @@ const (
 )
 
 type Job struct {
-	ID            string         `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
-	Input         string         `json:"input"`
-	Output        string         `json:"output"`
-	StartSeconds  *float64       `json:"start_seconds,omitempty"`
-	EndSeconds    *float64       `json:"end_seconds,omitempty"`
-	Preview       *Preview       `json:"preview,omitempty"`
-	Effects       []Effect       `json:"effects,omitempty"`
-	Normalization *Normalization `json:"normalization,omitempty"`
+	ID            string          `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
+	Input         string          `json:"input,omitempty"`
+	Generator     *Generator      `json:"generator,omitempty"`
+	Output        string          `json:"output"`
+	StartSeconds  *float64        `json:"start_seconds,omitempty"`
+	EndSeconds    *float64        `json:"end_seconds,omitempty"`
+	Preview       *Preview        `json:"preview,omitempty"`
+	Effects       []Effect        `json:"effects,omitempty"`
+	Normalization *Normalization  `json:"normalization,omitempty"`
+	Export        *ExportSettings `json:"export,omitempty"`
 }
 
 type Batch struct {
@@ -43,10 +45,11 @@ type JobResult struct {
 	jobs.JobOutcome
 	Checks        []jobs.Check         `json:"checks,omitempty"`
 	Input         string               `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
-	Output        string               `json:"output,omitempty" jsonschema:"Legacy requested WAV path. Read published.wav for the path this job published. Omitted in reduced-detail mode."`
+	Output        string               `json:"output,omitempty" jsonschema:"Requested audio path. Read published.wav or published.audio for the path this job published. Omitted in reduced-detail mode."`
 	Frames        int64                `json:"frames,omitempty"`
 	Channels      int                  `json:"channels,omitempty"`
 	SampleRate    int                  `json:"sample_rate,omitempty"`
+	Export        *ExportInfo          `json:"export,omitempty"`
 	Preview       *PreviewResult       `json:"preview,omitempty" jsonschema:"Actual interval written for a successful preview. The frame count is end_frame minus start_frame."`
 	Normalization *NormalizationResult `json:"normalization,omitempty" jsonschema:"Measured levels and gain for a successfully normalized WAV."`
 }
@@ -59,7 +62,7 @@ type BatchResult struct {
 }
 
 func (out *JobResult) complete(index int, job Job, err error) {
-	out.JobOutcome = jobs.Complete(index, job.ID, jobs.Artifacts{WAV: job.Output}, jobs.Artifacts{WAV: out.Output}, err)
+	out.JobOutcome = jobs.Complete(index, job.ID, audioArtifact(job.Output), audioArtifact(out.Output), err)
 	out.Input, out.Output = job.Input, job.Output
 }
 
@@ -69,14 +72,19 @@ func (batch Batch) reject(err error) (BatchResult, error) {
 }
 
 type Limits struct {
-	MaxJobsPerBatch    int   `json:"max_jobs_per_batch"`
-	MaxWorkersPerBatch int   `json:"max_workers_per_batch"`
-	DefaultWorkers     int   `json:"default_workers"`
-	ConcurrentJobs     int   `json:"concurrent_jobs"`
-	MaxEffectsPerJob   int   `json:"max_effects_per_job"`
-	MaxChannels        int   `json:"max_channels"`
-	MaxSampleRateHz    int   `json:"max_sample_rate_hz"`
-	JobTimeoutMS       int64 `json:"job_timeout_ms"`
+	MaxJobsPerBatch         int   `json:"max_jobs_per_batch"`
+	MaxWorkersPerBatch      int   `json:"max_workers_per_batch"`
+	DefaultWorkers          int   `json:"default_workers"`
+	ConcurrentJobs          int   `json:"concurrent_jobs"`
+	MaxWaveformBins         int   `json:"max_waveform_bins"`
+	MaxSpectrogramValues    int   `json:"max_spectrogram_values"`
+	MaxSpectrogramFFTSize   int   `json:"max_spectrogram_fft_size"`
+	MaxSpectrogramWindows   int   `json:"max_spectrogram_windows"`
+	MaxSpectrogramHopFrames int   `json:"max_spectrogram_hop_frames"`
+	MaxEffectsPerJob        int   `json:"max_effects_per_job"`
+	MaxChannels             int   `json:"max_channels"`
+	MaxSampleRateHz         int   `json:"max_sample_rate_hz"`
+	JobTimeoutMS            int64 `json:"job_timeout_ms"`
 }
 
 type Options struct {
@@ -120,6 +128,8 @@ func (e *Engine) Limits() Limits {
 	return Limits{
 		MaxJobsPerBatch: MaxJobs, MaxWorkersPerBatch: MaxWorkers, DefaultWorkers: DefaultWorkers,
 		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: MaxEffects,
+		MaxWaveformBins: MaxWaveformBins, MaxSpectrogramValues: MaxSpectrogramValues,
+		MaxSpectrogramFFTSize: MaxSpectrogramFFTSize, MaxSpectrogramWindows: MaxSpectrogramWindows, MaxSpectrogramHopFrames: MaxSpectrogramHopFrames,
 		MaxChannels: maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate, JobTimeoutMS: e.jobTimeout.Milliseconds(),
 	}
 }
