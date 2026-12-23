@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,17 +23,20 @@ const (
 var errWorkerProtocol = errors.New("Audacity project worker protocol mismatch; expected version " + workerProtocolVersion)
 
 type WorkerProbe struct {
-	ProtocolVersion         string `json:"protocol_version,omitempty"`
-	ExpectedProtocolVersion string `json:"expected_protocol_version"`
-	TimeoutMS               int64  `json:"timeout_ms"`
-	Reason                  string `json:"reason,omitempty"`
-	SetupHint               string `json:"setup_hint,omitempty"`
+	ProtocolVersion         string   `json:"protocol_version,omitempty"`
+	ExpectedProtocolVersion string   `json:"expected_protocol_version"`
+	Features                []string `json:"features,omitempty"`
+	TimeoutMS               int64    `json:"timeout_ms"`
+	Reason                  string   `json:"reason,omitempty"`
+	SetupHint               string   `json:"setup_hint,omitempty"`
 }
 
 // ProbeWorker checks the configured executable without passing it project paths.
 // Report only fixed diagnostic strings, since process errors and output may
 // contain private paths or other worker-controlled data.
 func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
+	ctx, cancel := context.WithTimeout(ctx, capabilityProbeTimeout)
+	defer cancel()
 	result := WorkerProbe{
 		ExpectedProtocolVersion: workerProtocolVersion,
 		TimeoutMS:               capabilityProbeTimeout.Milliseconds(),
@@ -56,6 +60,7 @@ func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
 	switch {
 	case err == nil:
 		result.ProtocolVersion = workerProtocolVersion
+		result.Features = e.probeWorkerFeatures(ctx, path)
 	case errors.Is(err, os.ErrNotExist):
 		result.Reason = "worker_missing"
 		result.SetupHint = configure
@@ -73,6 +78,35 @@ func (e *Engine) ProbeWorker(ctx context.Context) WorkerProbe {
 		result.SetupHint = "Check that AUDACITY_PROJECT_WORKER points to an executable and that its Audacity and Qt libraries are available."
 	}
 	return result
+}
+
+// Optional feature discovery leaves protocol v1 workers usable. Publish only
+// known capability tokens, never arbitrary worker-controlled text.
+func (e *Engine) probeWorkerFeatures(ctx context.Context, path string) []string {
+	features, err := batchrun.WithSlot(ctx, e.slots, func(ctx context.Context) ([]string, error) {
+		var stdout cappedBuffer
+		command := newWorkerCommand(ctx, path, "--features")
+		command.WaitDelay = capabilityProbeWait
+		command.Stdout = &stdout
+		if err := command.Run(); err != nil {
+			return nil, err
+		}
+		if stdout.truncated || ctx.Err() != nil {
+			return nil, nil
+		}
+		tokens := strings.Fields(stdout.buffer.String())
+		var reported []string
+		for _, known := range []string{"track_edits"} {
+			if slices.Contains(tokens, known) {
+				reported = append(reported, known)
+			}
+		}
+		return reported, nil
+	})
+	if err != nil {
+		return nil
+	}
+	return features
 }
 
 func (e *Engine) readyWorker(ctx context.Context) (string, error) {

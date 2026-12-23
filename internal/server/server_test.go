@@ -86,6 +86,7 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 				{"audacity_inspect_projects", ProjectInspection{Inputs: []string{missingProject}}, true, missingWorker},
 				{"audacity_process_batch", wavBatch, profile.want.FileOutput, "input_not_found"},
 				{"audacity_process_projects", projectBatch, profile.want.FileOutput, missingWorker},
+				{"audacity_project_history", projects.HistoryRequest{Action: "status"}, profile.want.FileOutput, "invalid history state"},
 				{"audacity_invoke_menu", InvokeInput{Path: []string{"Edit", "Undo"}}, profile.want.DesktopWrites, "could not open the Audacity Accessibility session"},
 			} {
 				if registered := slices.Contains(names, test.name); registered != test.allowed {

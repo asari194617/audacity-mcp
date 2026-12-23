@@ -12,6 +12,9 @@ import (
 // RIFF size limit as processing. Compressed inputs require private decoding
 // to obtain an accurate frame count; no caller output is staged.
 func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
+	if job.Generator != nil {
+		return e.validateGeneration(ctx, job)
+	}
 	var result JobResult
 	var validation jobs.Validation
 	validation.Record("parameters", validateJob(job))

@@ -19,20 +19,24 @@ type availability struct {
 }
 
 type wavCapabilities struct {
-	Inspect       availability `json:"inspect"`
-	Process       availability `json:"process"`
-	InputFormats  []string     `json:"input_formats"`
-	OutputFormats []string     `json:"output_formats"`
-	Limits        audio.Limits `json:"limits"`
+	Generate       availability `json:"generate"`
+	GeneratorTypes []string     `json:"generator_types"`
+	Inspect        availability `json:"inspect"`
+	Process        availability `json:"process"`
+	InputFormats   []string     `json:"input_formats"`
+	OutputFormats  []string     `json:"output_formats"`
+	Limits         audio.Limits `json:"limits"`
 }
 
 type projectCapabilities struct {
-	Inspect       availability         `json:"inspect"`
-	Process       availability         `json:"process"`
-	InputFormats  []string             `json:"input_formats"`
-	OutputFormats []string             `json:"output_formats"`
-	Worker        projects.WorkerProbe `json:"worker"`
-	Limits        projects.Limits      `json:"limits"`
+	History             availability         `json:"history"`
+	MaxHistorySnapshots int                  `json:"max_history_snapshots"`
+	Inspect             availability         `json:"inspect"`
+	Process             availability         `json:"process"`
+	InputFormats        []string             `json:"input_formats"`
+	OutputFormats       []string             `json:"output_formats"`
+	Worker              projects.WorkerProbe `json:"worker"`
+	Limits              projects.Limits      `json:"limits"`
 }
 
 type desktopCapabilities struct {
@@ -51,13 +55,15 @@ type capabilityReport struct {
 	AudioCodecs              []codecs.Format       `json:"audio_codecs"`
 	Projects                 projectCapabilities   `json:"projects"`
 	Desktop                  desktopCapabilities   `json:"desktop"`
+	Transport                availability          `json:"transport"`
+	Recording                captureCapabilities   `json:"recording"`
 }
 
 func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
 	local := false
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_capabilities",
-		Description: "Check WAV, optional audio codecs, saved-project, and desktop readiness before choosing a workflow. Reports supported formats, limits, filesystem scope, Accessibility, and project worker compatibility.",
+		Description: "Check audio formats, saved-project, headless playback and recording, and desktop readiness before choosing a workflow. Reports supported codecs, limits, filesystem scope, Accessibility, and project worker compatibility.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, capabilityReport, error) {
 		const fileSetup = "Enable file output in the MCP server configuration to use this tool."
@@ -78,7 +84,13 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				projectProcess = noOutput
 			}
 		}
+		wavGenerate := availability{Available: true}
+		if scope.Mode == "restricted" && len(scope.OutputRoots) == 0 {
+			wavGenerate = availability{Reason: "output_roots_required", SetupHint: "Configure MCP output roots to create artifacts."}
+		}
+		projectHistory := writeAvailability(projectProcess, options.FileOutput, fileSetup)
 		if reducedDetail {
+			projectHistory = availability{Reason: "reduced_detail_mode", SetupHint: "Disable reduced-detail mode to return caller-owned history snapshot paths."}
 			scope.ReadRoots, scope.OutputRoots = []string{}, []string{}
 		}
 		ready := controller.Readiness()
@@ -87,14 +99,18 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
 			AudioCodecs:              codecs.Discover(ctx),
+			Transport:                transportAvailability(engine, options),
 			WAV: wavCapabilities{
-				Inspect:       wavInspect,
-				Process:       writeAvailability(wavProcess, options.FileOutput, fileSetup),
-				InputFormats:  []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
-				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit"},
-				Limits:        engine.Limits(),
+				Generate:       writeAvailability(wavGenerate, options.FileOutput, fileSetup),
+				GeneratorTypes: audio.GeneratorTypes(),
+				Inspect:        wavInspect,
+				Process:        writeAvailability(wavProcess, options.FileOutput, fileSetup),
+				InputFormats:   []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
+				OutputFormats:  []string{"RIFF/WAVE IEEE float 32-bit"},
+				Limits:         engine.Limits(),
 			},
 			Projects: projectCapabilities{
+				History: projectHistory, MaxHistorySnapshots: projects.MaxHistorySnapshots,
 				Inspect:       projectInspect,
 				Process:       writeAvailability(projectProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{".aup3", ".aup4"},
@@ -102,6 +118,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},
+			Recording: recordingCapabilities(engine, options),
 			Desktop: desktopCapabilities{
 				Inspect:            desktopInspect,
 				Invoke:             writeAvailability(desktopInspect, options.DesktopWrites, desktopSetup),

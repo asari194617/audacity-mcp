@@ -43,5 +43,8 @@ func registerProjectTools(service *mcp.Server, projectEngine *projects.Engine, e
 			Annotations: outputOnly,
 		}, runProjects)
 		registerStemTool(service, projectEngine, outputOnly, reducedDetail)
+		if !reducedDetail {
+			registerHistoryTool(service, projectEngine, outputOnly)
+		}
 	}
 }

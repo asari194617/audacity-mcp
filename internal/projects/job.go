@@ -61,10 +61,24 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 		defer wav.close()
 	}
-	if e.policy != nil {
+	if e.policy != nil || job.historyOutput || job.historyInputSHA != "" {
 		source = filepath.Join(scratch, "source"+strings.ToLower(filepath.Ext(job.Input)))
-		if err := copyScopedProject(ctx, e.policy, job.Input, source); err != nil {
+		if e.policy != nil {
+			err = copyScopedProject(ctx, e.policy, job.Input, source)
+		} else {
+			err = copyLocalHistoryProject(ctx, job.Input, source)
+		}
+		if err != nil {
 			return result, jobs.InputError(err)
+		}
+		if job.historyInputSHA != "" {
+			digest, err := historyFileDigest(ctx, source)
+			if err != nil {
+				return result, err
+			}
+			if digest != job.historyInputSHA {
+				return result, historyChangedError()
+			}
 		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
@@ -94,6 +108,12 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if job.OutputProject != "" {
 		if err := closedProject(project.path); err != nil {
 			return result, publicationError(err)
+		}
+		if job.historyOutput {
+			result.historyOutputSHA, err = historyFileDigest(ctx, project.path)
+			if err != nil {
+				return result, publicationError(err)
+			}
 		}
 		if err := publishWorkerOutput(ctx, project.path, job.OutputProject, project.scope, sqliteSidecars...); err != nil {
 			return result, publicationError(err)
@@ -128,9 +148,8 @@ func validateJob(job Job) error {
 		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)
 	}
 	for _, edit := range job.Edits {
-		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
-			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
-			return errors.New("each edit requires a nonnegative track index and at least one operation")
+		if err := validateTrackEdit(edit); err != nil {
+			return err
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
 			return fmt.Errorf("a track name must be nonblank and at most %d bytes", MaxTrackNameBytes)
