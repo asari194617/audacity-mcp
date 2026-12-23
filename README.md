@@ -211,6 +211,14 @@ For either filter, choose `cutoff_hz` strictly between zero and half of
 
 Third-party plugin hosting and interactive dialogs use the desktop workflow.
 
+## Record audio input without the GUI
+
+Use `record-devices` to discover macOS audio inputs and `record` to capture a
+new WAV without launching Audacity. MCP clients can use `audacity_list_audio_inputs`,
+`audacity_recording_status`, and the file-output-enabled `audacity_record_audio`
+tool for explicit recording, monitoring, pause/resume, stop and cancellation.
+See the [headless recording guide](docs/headless-recording.md).
+
 ## Open, edit, and export Audacity projects without the GUI
 
 In `v0.3.0`, the `projects` command and its MCP tools use the bundled
