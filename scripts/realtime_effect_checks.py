@@ -3,12 +3,29 @@
 import math
 from pathlib import Path
 
+from e2e_support import cli_call
+from mcp_test_client import mcp_client
 from project_fixtures import add_realtime_effects
 
 
 def check_realtime_effect_edits(cli, environment, legacy, reference, folder, manifest, mcp_call, peak):
-    bass = "Effect_Audacity_Audacity_Bass and Treble_Built-in Effect: Bass and Treble"
-    reverb = "Effect_Audacity_Audacity_Reverb_Built-in Effect: Reverb"
+    catalog = cli_call(cli, "project-effects", environment=environment)
+    with mcp_client(cli, environment, name="project-realtime-catalog-ci") as client:
+        capabilities = client.call("audacity_capabilities")
+        assert "realtime_effect_catalog" in capabilities["structuredContent"]["projects"]["worker"]["features"], capabilities
+        reply = client.call("audacity_list_project_realtime_effects")
+        assert not reply.get("isError") and reply["structuredContent"] == catalog, reply
+    assert catalog["available"], catalog
+    factories = {effect["name"]: effect for effect in catalog["effects"]}
+    assert set(factories) == {"Bass and Treble", "Compressor", "Limiter", "Reverb"}, catalog
+    for effect in factories.values():
+        assert effect["track"] and effect["master"], effect
+        for parameter in effect["parameters"]:
+            assert parameter["minimum"] <= float(parameter["default"]) <= parameter["maximum"], parameter
+    bass = factories["Bass and Treble"]["id"]
+    reverb = factories["Reverb"]["id"]
+    gain = next(parameter for parameter in factories["Bass and Treble"]["parameters"] if parameter["name"] == "Gain")
+    assert gain["type"] == "number" and gain["unit"] == "dB" and gain["minimum"] <= -6 <= gain["maximum"], gain
     missing = "Effect_VST3_Synthetic_Missing_/missing.vst3"
     source_bytes = legacy.read_bytes()
     saved = folder / "edited-effect-stack.aup4"
@@ -22,14 +39,30 @@ def check_realtime_effect_edits(cli, environment, legacy, reference, folder, man
             value["track"] = 0
         return value
 
+    # Every discovered factory and serialized parameter default must be an
+    # accepted edit. Bypass the effects while checking the exported test mix.
+    default_mix = folder / "discovered-effect-defaults.wav"
+    defaults = {effect["id"]: {parameter["name"]: parameter["default"] for parameter in effect["parameters"]}
+                for effect in factories.values()}
+    discovered = mcp_call(cli, environment, {"jobs": [{
+        "input": str(legacy), "output_wav": str(default_mix), "include_realtime_effects": True,
+        "edits": [edit("add", effect_id=effect_id, parameters=parameters, enabled=False)
+                  for effect_id, parameters in defaults.items()],
+    }]})[0]
+    chain = discovered["tracks"][0]["realtime_effects"]["effects"]
+    assert [effect["id"] for effect in chain] == list(defaults), discovered
+    for effect in chain:
+        assert not effect["enabled"] and effect["parameters"] == defaults[effect["id"]], discovered
+    assert math.isclose(peak(default_mix) / peak(reference), 1, abs_tol=0.002), discovered
+
     # Track chain ends in Reverb (bypassed), Bass and Treble (-6 dB).
     # Master chain independently adds an enabled -6 dB Bass and Treble.
     edits = [
-        edit("add", effect_id=bass, parameters={"Gain": "-3"}),
-        edit("configure", index=0, effect_id=bass, parameters={"Gain": "-6"}),
+        edit("add", effect_id=bass, parameters={gain["name"]: "-3"}),
+        edit("configure", index=0, effect_id=bass, parameters={gain["name"]: "-6"}),
         edit("add", effect_id=reverb, enabled=False),
         edit("move", index=1, to_index=0, effect_id=reverb),
-        edit("add", master=True, effect_id=bass, parameters={"Gain": "-6"}),
+        edit("add", master=True, effect_id=bass, parameters={gain["name"]: "-6"}),
         edit("add", master=True, effect_id=reverb, enabled=False),
         edit("remove", master=True, index=1, effect_id=reverb),
     ]

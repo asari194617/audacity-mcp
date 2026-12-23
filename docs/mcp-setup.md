@@ -98,6 +98,7 @@ Read the report in `result.structuredContent`.
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
+| `projects.worker.features` contains `realtime_effect_catalog` | Discover [native realtime effect factories and parameters](realtime-effects.md#discover-native-effects) with `audacity_list_project_realtime_effects` |
 | `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
 | `desktop.inspect.available` | Browse menus with `audacity_list_menu` |
 | `desktop.invoke.available` | Dispatch commands with `audacity_invoke_menu` |

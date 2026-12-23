@@ -81,6 +81,7 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 			}{
 				{"audacity_capabilities", nil, true, ""},
 				{"audacity_list_effects", nil, true, ""},
+				{"audacity_list_project_realtime_effects", nil, true, ""},
 				{"audacity_status", nil, true, "could not open the Audacity Accessibility session"},
 				{"audacity_list_menu", nil, true, "could not open the Audacity Accessibility session"},
 				{"audacity_inspect_projects", ProjectInspection{Inputs: []string{missingProject}}, true, missingWorker},

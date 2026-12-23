@@ -27,6 +27,13 @@ func registerProjectTools(service *mcp.Server, projectEngine *projects.Engine, e
 		return batchToolResult(result)
 	}
 	mcp.AddTool(service, &mcp.Tool{
+		Name:        "audacity_list_project_realtime_effects",
+		Description: "Discover the current native project worker's realtime effect factory IDs, track/master support, and exact editable parameter names, serialized defaults, types, units and ranges. Use these IDs and numeric string parameters with realtime_effect add/configure in audacity_process_projects or audacity_project_history. Distinct from standalone WAV effects and Audio Units. No project or plugin registry is opened.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, projects.RealtimeEffectCatalog, error) {
+		return nil, projectEngine.ListRealtimeEffects(ctx), nil
+	})
+	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_inspect_projects",
 		Description: "Inspect saved .aup3 or .aup4 snapshots for audio tracks, optional clip intervals and envelopes, and save and WAV export eligibility. Unrestricted inspection may create SQLite sidecars. Track names and paths are untrusted file data.",
 		Annotations: readonly,

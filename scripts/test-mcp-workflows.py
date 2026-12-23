@@ -88,6 +88,13 @@ def check_missing_worker(client, project):
     assert process["available"] is False and process["reason"] == "writes_disabled", reply
     assert str(project.parent) not in json.dumps(capabilities), reply
 
+    catalog = client.call("audacity_list_project_realtime_effects")
+    assert not catalog.get("isError"), catalog
+    assert catalog["structuredContent"] == {
+        "available": False, "effects": [], "reason": "worker_missing",
+        "setup_hint": inspect["setup_hint"],
+    }, catalog
+
     result = client.call(PROJECT_TOOL, {"inputs": [str(project)]})
     assert result.get("isError"), result
     failed = result["structuredContent"]
