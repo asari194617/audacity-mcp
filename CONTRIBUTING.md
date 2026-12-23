@@ -54,7 +54,7 @@ for the published files. Keep `tag` and `revision` set to the verified release
 tag and full commit. Packaging runs the README examples against the extracted
 archive and checks the revision, runtime and, on tag builds, version.
 
-In [`Casks/audacity-mcp.rb`](Casks/audacity-mcp.rb), set `version` to the
+In [`Casks/audacity-tools.rb`](Casks/audacity-tools.rb), set `version` to the
 tag without `v` and `sha256` to the verified `SHA256SUMS` entry for
 `audacity-tools-macos-universal.tar.gz`. Update the README compatibility table
 and Homebrew examples in the same pull request.
@@ -68,23 +68,24 @@ portable build. Confirm the workflow passed before merging.
 
 To repeat the checks manually, use a disposable Mac with a fresh Homebrew
 installation. Run these commands in the checkout with the proposed cask.
-Set `previous` to the tag installed by the current tap.
+Set `previous` to the tag installed by the current tap. For a cask-token
+rename, follow the migration procedure in the Homebrew workflow.
 
 ```sh
 export HOMEBREW_NO_AUTO_UPDATE=1
 tap=asari194617/audacity-tools
-cask="$tap/audacity-mcp"
-cli="$(brew --prefix)/bin/audacity-desktop-mcp"
+cask="$tap/audacity-tools"
+cli="$(brew --prefix)/bin/audacity-cli"
 brew tap "$tap" https://github.com/asari194617/audacity-tools.git
 # Review the cask before trusting it on Homebrew versions that require trust.
 if brew help trust >/dev/null 2>&1; then
   brew trust --cask "$cask"
 fi
 brew install --cask "$cask"
-brew list --cask --versions audacity-mcp
+brew list --cask --versions audacity-tools
 python3 scripts/test-quick-start.py --cli "$cli" --tag "$previous"
 
-cp Casks/audacity-mcp.rb "$(brew --repository "$tap")/Casks/audacity-mcp.rb"
+cp Casks/audacity-tools.rb "$(brew --repository "$tap")/Casks/audacity-tools.rb"
 brew upgrade --cask "$cask"
 python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
 brew uninstall --cask "$cask"

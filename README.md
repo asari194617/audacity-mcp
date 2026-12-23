@@ -16,21 +16,64 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ### Homebrew on macOS
 
-The existing cask still installs the [`v0.4.1` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.4.1)
-with the Audacity project worker on Apple Silicon and Intel. The separate
-CLI and MCP commands described here arrive in `v0.4.2`.
+The cask installs the [`v0.4.2` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.4.2)
+with both commands and the bundled Audacity project worker on Apple Silicon and Intel.
 
 ```sh
 brew tap asari194617/audacity-tools https://github.com/asari194617/audacity-tools.git
-# Review Casks/audacity-mcp.rb before trusting it on Homebrew 7.
-brew trust --cask asari194617/audacity-tools/audacity-mcp
-brew install --cask asari194617/audacity-tools/audacity-mcp
-audacity-desktop-mcp --version
 ```
 
-For `v0.4.1` and older releases, substitute `audacity-desktop-mcp` for
-`audacity-cli` in CLI examples, and use `audacity-desktop-mcp serve` in
-MCP registrations.
+If Homebrew 7 requires approval, review the [cask](Casks/audacity-tools.rb)
+before trusting it. Older Homebrew versions can skip this step.
+
+```sh
+brew trust --cask asari194617/audacity-tools/audacity-tools
+brew install --cask asari194617/audacity-tools/audacity-tools
+audacity-cli --version
+audacity-mcp --version
+```
+
+### Upgrade from an existing installation
+
+The source repository and cask token were renamed in `v0.4.2`. Homebrew
+follows the GitHub repository redirect and may retain the old tap name
+because the tap uses a custom repository URL. Check the name with
+`brew tap` after updating.
+
+If the existing tap is still `asari194617/audacity-mcp`, migrate the cask
+and upgrade using that tap. Homebrew 7 requires renewed cask trust after a
+repository redirect.
+
+```sh
+brew update
+brew trust --cask asari194617/audacity-mcp/audacity-tools
+brew migrate --cask asari194617/audacity-mcp/audacity-mcp
+brew upgrade --cask asari194617/audacity-mcp/audacity-tools
+```
+
+To switch the installation to the canonical tap name, reinstall the same
+release from the new tap and remove the old tap.
+
+```sh
+brew tap asari194617/audacity-tools https://github.com/asari194617/audacity-tools.git
+brew trust --cask asari194617/audacity-tools/audacity-tools
+brew reinstall --cask asari194617/audacity-tools/audacity-tools
+brew untap asari194617/audacity-mcp
+```
+
+If the canonical tap is already installed, use it directly for future updates.
+
+```sh
+brew update
+brew upgrade --cask asari194617/audacity-tools/audacity-tools
+audacity-cli -v
+audacity-mcp -v
+```
+
+The previous `audacity-desktop-mcp` executable is removed by the upgrade.
+Update your [MCP configuration](docs/mcp-setup.md#codex-configuration) to
+use the new executable path and remove the `serve` argument. Restart your
+MCP client to connect to the updated server.
 
 ### Check which build you use
 

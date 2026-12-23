@@ -3,7 +3,8 @@ name: Homebrew
 on:
   pull_request:
     paths:
-      - Casks/audacity-mcp.rb
+      - Casks/*.rb
+      - cask_renames.json
       - .github/workflows/homebrew.yml
 
 permissions:
@@ -26,37 +27,92 @@ jobs:
       - name: Exercise the stable executable path on a disposable Mac
         shell: bash
         run: |
-          tap=asari194617/audacity-mcp
-          cask="$tap/audacity-mcp"
-          cli="$(brew --prefix)/bin/audacity-desktop-mcp"
-          recipe=Casks/audacity-mcp.rb
+          canonical_tap=asari194617/audacity-tools
+          token=audacity-tools
+          prefix="$(brew --prefix)"
+          cli="$prefix/bin/audacity-cli"
+          mcp="$prefix/bin/audacity-mcp"
+          legacy_cli="$prefix/bin/audacity-desktop-mcp"
+          recipe="Casks/$token.rb"
 
-          brew tap "$tap" https://github.com/asari194617/audacity-mcp.git
-          if brew help trust >/dev/null 2>&1; then
-            brew trust --cask "$cask"
+          if git cat-file -e "$BASE_SHA:$recipe"; then
+            tap="$canonical_tap"
+            base_token="$token"
+            base_cli="$cli"
+          else
+            tap=asari194617/audacity-mcp
+            base_token=audacity-mcp
+            base_cli="$legacy_cli"
           fi
-          installed="$(brew --repository "$tap")/$recipe"
-          git show "$BASE_SHA:$recipe" > "$installed"
+          brew tap "$tap" https://github.com/asari194617/audacity-tools.git
+          tap_dir="$(brew --repository "$tap")"
+          installed="$tap_dir/$recipe"
+          cask="$tap/$token"
+          base_cask="$tap/$base_token"
+          base_recipe="$tap_dir/Casks/$base_token.rb"
+          git show "$BASE_SHA:Casks/$base_token.rb" > "$base_recipe"
 
-          check_build() {
-            local tag revision
-            tag="$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/v\1/p' "$installed")"
-            test -n "$tag"
-            brew list --cask --versions audacity-mcp
-            if [[ "$tag" == v0.2.0 ]]; then
-              python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag"
-            else
-              revision="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
-              python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+          trust_cask() {
+            if brew help trust >/dev/null 2>&1; then
+              brew trust --cask "$1"
             fi
           }
 
-          brew install --cask "$cask"
-          check_build
+          check_build() {
+            local cask_token="$1" executable="$2" caskfile="$3"
+            local tag revision
+            tag="$(sed -nE 's/^  version "([0-9]+\.[0-9]+\.[0-9]+)"$/v\1/p' "$caskfile")"
+            test -n "$tag"
+            brew list --cask --versions "$cask_token"
+            if [[ "$tag" == v0.2.0 ]]; then
+              python3 scripts/test-quick-start.py --cli "$executable" --tag "$tag"
+            else
+              revision="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+              python3 scripts/test-quick-start.py --cli "$executable" --tag "$tag" --revision "$revision"
+            fi
+          }
+
+          trust_cask "$base_cask"
+          brew install --cask "$base_cask"
+          check_build "$base_token" "$base_cli" "$base_recipe"
+
           cp "$recipe" "$installed"
+          cp cask_renames.json "$tap_dir/cask_renames.json"
+          if [[ "$base_token" != "$token" ]]; then
+            rm "$base_recipe"
+          fi
+          trust_cask "$cask"
+          if [[ "$base_token" != "$token" ]]; then
+            brew migrate --cask "$base_cask"
+          fi
           brew upgrade --cask "$cask"
-          check_build
+          check_build "$token" "$cli" "$installed"
+          test ! -e "$legacy_cli" && test ! -L "$legacy_cli"
+
+          if [[ "$tap" != "$canonical_tap" ]]; then
+            brew tap "$canonical_tap" https://github.com/asari194617/audacity-tools.git
+            canonical_dir="$(brew --repository "$canonical_tap")"
+            rm -f "$canonical_dir/Casks/audacity-mcp.rb"
+            cp "$recipe" "$canonical_dir/$recipe"
+            cp cask_renames.json "$canonical_dir/cask_renames.json"
+            cask="$canonical_tap/$token"
+            installed="$canonical_dir/$recipe"
+            trust_cask "$cask"
+            brew reinstall --cask "$cask"
+            # Confirm that untapping the old name cannot remove the migrated cask.
+            python3 - "$prefix/Caskroom/$token/.metadata/INSTALL_RECEIPT.json" "$canonical_tap" <<'PY_RECEIPT'
+          import json
+          from pathlib import Path
+          import sys
+          receipt = json.loads(Path(sys.argv[1]).read_text())
+          assert receipt["source"]["tap"] == sys.argv[2], receipt["source"]["tap"]
+          PY_RECEIPT
+            brew untap "$tap"
+            check_build "$token" "$cli" "$installed"
+          fi
+
           brew uninstall --cask "$cask"
           test ! -e "$cli" && test ! -L "$cli"
+          test ! -e "$mcp" && test ! -L "$mcp"
           brew install --cask "$cask"
-          check_build
+          check_build "$token" "$cli" "$installed"
