@@ -99,6 +99,14 @@ jobs:
             installed="$canonical_dir/$recipe"
             trust_cask "$cask"
             brew reinstall --cask "$cask"
+            # Confirm that untapping the old name cannot remove the migrated cask.
+            python3 - "$prefix/Caskroom/$token/.metadata/INSTALL_RECEIPT.json" "$canonical_tap" <<'PY_RECEIPT'
+          import json
+          from pathlib import Path
+          import sys
+          receipt = json.loads(Path(sys.argv[1]).read_text())
+          assert receipt["source"]["tap"] == sys.argv[2], receipt["source"]["tap"]
+          PY_RECEIPT
             brew untap "$tap"
             check_build "$token" "$cli" "$installed"
           fi
