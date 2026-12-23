@@ -66,7 +66,7 @@ def check_examples(cli, tag, revision, portable):
         result = cli_call(cli, "projects", "-", stdin=example("projects"))
         assert result["status"] == "succeeded", result
 
-    if tag in {"v0.4.0", "v0.4.1", "v0.4.2"}:
+    if tag in {"v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0"}:
         generated = {
             "jobs": [{
                 "output": "generated.wav",
@@ -97,16 +97,26 @@ def check_examples(cli, tag, revision, portable):
         assert ("audacity_invoke_menu" in names) == legacy, names
         if tag not in {"v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2"}:
             assert not {"audacity_status", "audacity_list_menu", "audacity_invoke_menu"} & names, names
-        if tag in {"v0.4.0", "v0.4.1", "v0.4.2"}:
+        if tag in {"v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0"}:
             assert {
                 "audacity_waveform", "audacity_spectrogram", "audacity_project_history",
                 "audacity_transport", "audacity_record_audio", "audacity_apply_audio_unit",
             } <= names, names
-        if tag in {"v0.4.1", "v0.4.2"}:
+        if tag in {"v0.4.1", "v0.4.2", "v0.5.0"}:
             capabilities = client.call("audacity_capabilities")["structuredContent"]
             assert {"create_import", "export_settings", "envelope_edits"} <= set(
                 capabilities["projects"]["worker"]["features"]
             ), capabilities
+
+        if tag == "v0.5.0":
+            assert {
+                "audacity_describe_batch",
+                "audacity_list_project_realtime_effects",
+            } <= names, names
+            assert "desktop" not in capabilities, capabilities
+            assert "realtime_effect_catalog" in capabilities["projects"]["worker"]["features"], capabilities
+            catalog = cli_call(cli, "project-effects")
+            assert catalog["available"] and len(catalog["effects"]) >= 4, catalog
 
 
 if __name__ == "__main__":

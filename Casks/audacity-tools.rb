@@ -1,10 +1,10 @@
 cask "audacity-tools" do
-  version "0.4.2"
-  sha256 "e3146709506db0d793d47e45fc01c041c6ac716a53d55e721c497f68bd9af448"
+  version "0.5.0"
+  sha256 "d50130c09a43994df39bb670b15faea5201068238998c5d225742e84638b9a4c"
 
   url "https://github.com/asari194617/audacity-tools/releases/download/v#{version}/audacity-tools-macos-universal.tar.gz"
   name "Audacity Tools"
-  desc "CLI and local MCP server for headless audio processing and Audacity control"
+  desc "CLI and local MCP server for headless audio and Audacity project processing"
   homepage "https://github.com/asari194617/audacity-tools"
 
   depends_on macos: :ventura
