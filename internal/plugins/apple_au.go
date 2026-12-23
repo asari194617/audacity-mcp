@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	maxAUParameters = 256
-	maxAUPresets    = 256
+	maxAUParameters             = 256
+	maxAUPresets                = 256
+	audioUnitOperationTimeoutMS = 10000
 )
 
 const (
@@ -22,8 +23,8 @@ const (
 )
 
 // Start with Apple's standard, device-independent effects. Their AudioComponent
-// identity is type aufx and manufacturer appl. VST3 and custom AU hosting are
-// intentionally not claimed by this host.
+// identity is type aufx and manufacturer appl. Explicitly selected non-Apple
+// Audio Units use an isolated worker process.
 var appleSubtypes = []string{"lpas", "hpas", "bpas", "hshf", "lshf", "pmeq", "dely"}
 
 func AudioUnitSubtypes() []string {
@@ -34,9 +35,10 @@ func AudioUnitSubtypes() []string {
 }
 
 type AudioUnitQuery struct {
-	Subtype    string `json:"subtype" jsonschema:"Four-character Apple Audio Unit effect subtype from capabilities, such as lpas."`
-	SampleRate int    `json:"sample_rate,omitempty" jsonschema:"Source sample rate for parameter discovery, defaults to 44100."`
-	Channels   int    `json:"channels,omitempty" jsonschema:"Source channel count (1 or 2), defaults to 2."`
+	Subtype      string `json:"subtype" jsonschema:"Four-character Audio Unit effect subtype, such as lpas."`
+	Manufacturer string `json:"manufacturer,omitempty" jsonschema:"Four-character Audio Unit manufacturer. Defaults to appl for Apple. Specify a discovered non-Apple manufacturer to initialize that installed effect in an isolated process."`
+	SampleRate   int    `json:"sample_rate,omitempty" jsonschema:"Source sample rate for parameter discovery, defaults to 44100."`
+	Channels     int    `json:"channels,omitempty" jsonschema:"Source channel count (1 or 2), defaults to 2."`
 }
 
 type AudioUnitParameter struct {
@@ -56,11 +58,12 @@ type AudioUnitPreset struct {
 
 type AudioUnitInfo struct {
 	jobs.Outcome
-	Subtype    string               `json:"subtype"`
-	SampleRate int                  `json:"sample_rate"`
-	Channels   int                  `json:"channels"`
-	Parameters []AudioUnitParameter `json:"parameters"`
-	Presets    []AudioUnitPreset    `json:"presets"`
+	Subtype      string               `json:"subtype"`
+	Manufacturer string               `json:"manufacturer"`
+	SampleRate   int                  `json:"sample_rate"`
+	Channels     int                  `json:"channels"`
+	Parameters   []AudioUnitParameter `json:"parameters"`
+	Presets      []AudioUnitPreset    `json:"presets"`
 }
 
 type AudioUnitValue struct {
@@ -69,9 +72,10 @@ type AudioUnitValue struct {
 }
 
 type AudioUnitSettings struct {
-	Subtype    string           `json:"subtype" jsonschema:"Four-character supported Apple Audio Unit effect subtype."`
-	Preset     *int32           `json:"preset,omitempty" jsonschema:"Optional factory preset number returned by discovery, applied before parameter overrides."`
-	Parameters []AudioUnitValue `json:"parameters,omitempty" jsonschema:"Writable parameter IDs and values returned by discovery."`
+	Subtype      string           `json:"subtype" jsonschema:"Four-character Audio Unit effect subtype."`
+	Manufacturer string           `json:"manufacturer,omitempty" jsonschema:"Four-character Audio Unit manufacturer. Defaults to appl. Non-Apple effects use an isolated process."`
+	Preset       *int32           `json:"preset,omitempty" jsonschema:"Optional factory preset number returned by discovery, applied before parameter overrides."`
+	Parameters   []AudioUnitValue `json:"parameters,omitempty" jsonschema:"Writable parameter IDs and values returned by discovery."`
 }
 
 // AudioUnit is an initialized offline, device-independent system effect. It is
@@ -92,12 +96,15 @@ func DiscoverAudioUnit(ctx context.Context, query AudioUnitQuery) (AudioUnitInfo
 	if query.Channels == 0 {
 		query.Channels = 2
 	}
+	if query.Manufacturer == "" {
+		query.Manufacturer = "appl"
+	}
 	result := AudioUnitInfo{
-		Subtype: query.Subtype, SampleRate: query.SampleRate, Channels: query.Channels,
+		Subtype: query.Subtype, Manufacturer: query.Manufacturer, SampleRate: query.SampleRate, Channels: query.Channels,
 		Parameters: []AudioUnitParameter{}, Presets: []AudioUnitPreset{},
 	}
 	err := func() error {
-		host, err := openAudioUnit(ctx, query.Subtype, query.SampleRate, query.Channels)
+		host, err := openAudioUnit(ctx, query.Manufacturer, query.Subtype, query.SampleRate, query.Channels)
 		if err != nil {
 			return err
 		}
@@ -117,17 +124,52 @@ func DiscoverAudioUnit(ctx context.Context, query AudioUnitQuery) (AudioUnitInfo
 	return result, err
 }
 
-func openAudioUnit(ctx context.Context, subtype string, rate, channels int) (AudioUnit, error) {
+func validFourCC(value string) bool {
+	if len(value) != 4 {
+		return false
+	}
+	for _, b := range []byte(value) {
+		if b < 0x20 || b > 0x7e {
+			return false
+		}
+	}
+	return value != "    "
+}
+
+func validateAudioUnit(manufacturer, subtype string, rate, channels int) error {
+	if !validFourCC(manufacturer) || !validFourCC(subtype) {
+		return jobs.WithCode(InvalidAudioUnit, errors.New("Audio Unit manufacturer and subtype must be printable four-character codes"))
+	}
+	if !nativeAudioUnitSupported || manufacturer == "appl" && !slices.Contains(appleSubtypes, subtype) {
+		return jobs.WithCode(AudioUnitUnavailable, errors.New("the requested Audio Unit is not supported by the standalone offline host"))
+	}
+	if channels < 1 || channels > 2 || rate < 8000 || rate > 192000 {
+		return jobs.WithCode(InvalidAudioUnit, errors.New("Audio Unit processing requires mono or stereo audio at 8000–192000 Hz"))
+	}
+	return nil
+}
+
+func openAudioUnit(ctx context.Context, manufacturer, subtype string, rate, channels int) (AudioUnit, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !slices.Contains(appleSubtypes, subtype) || !nativeAudioUnitSupported {
-		return nil, jobs.WithCode(AudioUnitUnavailable, errors.New("the requested Audio Unit is not supported by the standalone offline host"))
+	if manufacturer == "" {
+		manufacturer = "appl"
 	}
-	if channels < 1 || channels > 2 || rate < 8000 || rate > 192000 {
-		return nil, jobs.WithCode(InvalidAudioUnit, errors.New("Audio Unit processing requires mono or stereo audio at 8000–192000 Hz"))
+	if err := validateAudioUnit(manufacturer, subtype, rate, channels); err != nil {
+		return nil, err
 	}
-	return newNativeAudioUnit(binary.BigEndian.Uint32([]byte(subtype)), rate, channels)
+	if manufacturer != "appl" {
+		return newIsolatedAudioUnit(ctx, manufacturer, subtype, rate, channels)
+	}
+	return openNativeAudioUnit(manufacturer, subtype, rate, channels)
+}
+
+func openNativeAudioUnit(manufacturer, subtype string, rate, channels int) (AudioUnit, error) {
+	if err := validateAudioUnit(manufacturer, subtype, rate, channels); err != nil {
+		return nil, err
+	}
+	return newNativeAudioUnit(binary.BigEndian.Uint32([]byte(manufacturer)), binary.BigEndian.Uint32([]byte(subtype)), rate, channels)
 }
 
 // OpenAudioUnit validates the discovered preset and parameter metadata before
@@ -136,7 +178,7 @@ func OpenAudioUnit(ctx context.Context, settings AudioUnitSettings, rate, channe
 	if len(settings.Parameters) > maxAUParameters {
 		return nil, jobs.WithCode(InvalidAudioUnit, errors.New("too many Audio Unit parameter overrides"))
 	}
-	host, err := openAudioUnit(ctx, settings.Subtype, rate, channels)
+	host, err := openAudioUnit(ctx, settings.Manufacturer, settings.Subtype, rate, channels)
 	if err != nil {
 		return nil, err
 	}

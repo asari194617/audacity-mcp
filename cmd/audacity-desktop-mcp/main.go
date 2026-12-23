@@ -12,12 +12,16 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/headless"
+	"github.com/asari194617/audacity-mcp/internal/plugins"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/asari194617/audacity-mcp/internal/server"
 	"github.com/asari194617/audacity-mcp/internal/transport"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == plugins.AudioUnitWorkerCommand {
+		os.Exit(plugins.RunAudioUnitWorker())
+	}
 	os.Exit(run())
 }
 

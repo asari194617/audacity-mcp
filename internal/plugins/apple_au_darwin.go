@@ -23,9 +23,9 @@ type nativeAudioUnit struct {
 	channels int
 }
 
-func newNativeAudioUnit(subtype uint32, rate, channels int) (AudioUnit, error) {
+func newNativeAudioUnit(manufacturer, subtype uint32, rate, channels int) (AudioUnit, error) {
 	host := &nativeAudioUnit{channels: channels}
-	if status := C.mcp_au_open(C.uint32_t(subtype), C.double(rate), C.uint32_t(channels), &host.host); status != 0 {
+	if status := C.mcp_au_open(C.uint32_t(manufacturer), C.uint32_t(subtype), C.double(rate), C.uint32_t(channels), &host.host); status != 0 {
 		return nil, jobs.WithCode(AudioUnitUnavailable, nativeError("initialize Audio Unit", status))
 	}
 	return host, nil

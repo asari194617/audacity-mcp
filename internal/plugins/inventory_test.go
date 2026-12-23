@@ -12,6 +12,7 @@ const registryFixture = `{"version":4,"plugins":[
   {"state":"Validated","meta":{"id":"Effect_AudioUnit_Apple_AULowpass_appl/aufx/lpas/Apple: AULowpass","type":"AudioUnit","vendor":"Apple","attributes":{"activated":"true","isRealtimeCapable":"true","title":"AULowpass","version":"1.6.0"}}},
   {"state":"Validated","meta":{"id":"Effect_VST3_TestVendor_Gain_/private/Test.vst3","type":"VstPlugin","vendor":"TestVendor","attributes":{"activated":"false","title":"Gain","isRealtimeCapable":"true"}}},
   {"state":"Failed","path":"/private/Broken.vst3"},
+  {"state":"Validated","path":"Tst1/aufx/gain/Test: Gain","meta":{"type":"AudioUnit","id":"Effect_AudioUnit_Test_Tone_Tst1/aufx/gain/Test: Gain","attributes":{"title":"Custom Gain","activated":"true"}}},
   {"state":"Validated","meta":{"id":"ignored","type":"BuiltIn","attributes":{"title":"Gain"}}}
 ]}`
 
@@ -27,7 +28,7 @@ func TestCachedPluginInventory(t *testing.T) {
 	}
 	defer policy.Close()
 	result, err := Read(t.Context(), policy, Request{Registry: path})
-	if err != nil || result.Registry.Status != "available" || result.RegistryVersion != 4 || len(result.Plugins) != 3 {
+	if err != nil || result.Registry.Status != "available" || result.RegistryVersion != 4 || len(result.Plugins) != 4 {
 		t.Fatal(result, err)
 	}
 	states := map[string]Plugin{}
@@ -42,8 +43,12 @@ func TestCachedPluginInventory(t *testing.T) {
 		vst.Enabled == nil || *vst.Enabled || vst.Format != "vst3" || vst.ParameterDiscovery || broken.ValidationState != "Failed" || broken.Enabled != nil {
 		t.Fatal(states)
 	}
-	if nativeAudioUnitSupported && (au.StandaloneAudioUnit != "lpas" || !au.ParameterDiscovery) {
+	if nativeAudioUnitSupported && (au.StandaloneAudioUnit != "lpas" || au.AudioUnitManufacturer != "appl" || !au.ParameterDiscovery) {
 		t.Fatal(au)
+	}
+	custom := states["Custom Gain"]
+	if nativeAudioUnitSupported && (custom.StandaloneAudioUnit != "gain" || custom.AudioUnitManufacturer != "Tst1" || !custom.ParameterDiscovery) {
+		t.Fatal(custom)
 	}
 	result.ReduceDetail()
 	for _, plugin := range result.Plugins {

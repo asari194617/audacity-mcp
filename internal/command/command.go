@@ -29,8 +29,8 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
   plugins [REGISTRY.json]              Inspect cached VST3 and Audio Unit metadata and installed bundles
-  audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for a system Audio Unit
-  apply-audio-unit [MANIFEST.json|-]   Apply a system Audio Unit offline to a new WAV
+  audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for an installed Audio Unit
+  apply-audio-unit [MANIFEST.json|-]   Apply an installed Audio Unit offline to a new WAV
   export-formats                       List WAV export encodings and options
   formats                              List optional compressed audio codec availability
   record-devices                       List native audio input devices and permission

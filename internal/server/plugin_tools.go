@@ -25,7 +25,7 @@ func registerPluginTools(service *mcp.Server, engine *audio.Engine, enableFileOu
 	})
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_audio_unit_info",
-		Description: "Discover writable parameters, units, ranges and factory presets of a supported Apple system Audio Unit at a specified sample rate and channel count. Explicitly initializes an offline effect without opening an audio device or project.",
+		Description: "Discover writable parameters, units, ranges and factory presets of a selected installed Audio Unit effect at a specified sample rate and channel count. Explicit non-Apple manufacturer/subtype selection loads the effect in an isolated worker; inventory never loads plug-ins.",
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input plugins.AudioUnitQuery) (*mcp.CallToolResult, plugins.AudioUnitInfo, error) {
 		result, _ := plugins.DiscoverAudioUnit(ctx, input)
@@ -34,7 +34,7 @@ func registerPluginTools(service *mcp.Server, engine *audio.Engine, enableFileOu
 	if enableFileOutput {
 		mcp.AddTool(service, &mcp.Tool{
 			Name:        "audacity_apply_audio_unit",
-			Description: "Apply a supported Apple system Audio Unit to an independent WAV and publish a new float32 WAV. Use discovered parameter IDs and optional preset. Supports trim bounds and dry-run validation. Does not change Audacity's plug-in settings, desktop or source files.",
+			Description: "Apply an installed Audio Unit effect to an independent WAV and publish a new float32 WAV. Use explicit manufacturer/subtype selection for non-Apple effects, discovered parameter IDs and optional preset. Supports trim bounds and dry-run validation; non-Apple rendering runs in an isolated worker.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local},
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, input audio.AudioUnitJob) (*mcp.CallToolResult, audio.AudioUnitResult, error) {
 			result, _ := engine.ApplyAudioUnit(ctx, input)
