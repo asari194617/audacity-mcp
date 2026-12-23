@@ -29,6 +29,8 @@ func applyProjectVisibility(result *projects.BatchResult, reducedDetail bool) {
 		if reducedDetail {
 			job.ProjectSaved = job.SavedProject != ""
 			job.WAVExported = job.ExportedWAV != ""
+			job.LabelsExported = job.ExportedLabels != ""
+			job.ExportedLabels = ""
 			job.Input, job.SavedProject, job.ExportedWAV = "", "", ""
 			job.Requested, job.Published = jobs.Artifacts{}, jobs.Artifacts{}
 		}

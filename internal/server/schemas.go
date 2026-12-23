@@ -186,6 +186,16 @@ func projectBatchSchema() *jsonschema.Schema {
 		{Required: []string{"output_wav"}, Properties: map[string]*jsonschema.Schema{"output_wav": {MinLength: jsonschema.Ptr(1)}}},
 	}}
 	describeProjectEdit(edits.Items)
+	labelEdits := job.Properties["label_edits"]
+	labelEdits.MaxItems = jsonschema.Ptr(projects.MaxLabelEdits)
+	fields := labelEdits.Items.Properties
+	fields["operation"].Enum = []any{"create_track", "rename_track", "delete_track", "add_label", "update_label", "delete_label", "import_labels"}
+	for _, field := range []string{"track", "label_index", "start_seconds", "end_seconds"} {
+		fields[field].Minimum = jsonschema.Ptr(0.)
+	}
+	fields["text"].MaxLength = jsonschema.Ptr(projects.MaxLabelTextBytes)
+	fields["name"].MaxLength = jsonschema.Ptr(projects.MaxTrackNameBytes)
+	job.Properties["export_label_track"].Minimum = jsonschema.Ptr(0.)
 	return schema
 }
 

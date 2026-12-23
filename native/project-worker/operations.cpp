@@ -321,6 +321,7 @@ Response runProject(const Request& request)
         }
     }
     applyEdits(tracks, request.edits);
+    applyLabelOperations(project, request);
     auto saving = request.saveProject || request.stemTrack ? std::nullopt : saveBlocker(project, tracks);
     const auto endTime = TrackList::Get(project).GetEndTime();
     std::optional<StemFormat> stem;
@@ -358,12 +359,16 @@ Response runProject(const Request& request)
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
         labels += track->GetNumLabels();
     }
-    return {
+    Response response{
         ProjectRate::Get(project).GetRate(),
         describe(tracks, request.includeClipIntervals),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,
     };
+    if (request.includeLabels) {
+        describeLabels(project, response);
+    }
+    return response;
 }
 } // namespace project_worker

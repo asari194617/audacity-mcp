@@ -39,6 +39,13 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && (len(request.LabelEdits) > 0 || request.ExportLabelTrack != nil) {
+			if response, readErr := readWorkerResponse(responsePath, responseBytes); readErr == nil {
+				if index, labelErr := decodeLabelError(response, request); labelErr != nil {
+					return JobResult{LabelEditIndex: index}, labelErr
+				}
+			}
+		}
 		edits := request.Edits
 		if len(request.PreflightEdits) > 0 {
 			edits = request.PreflightEdits

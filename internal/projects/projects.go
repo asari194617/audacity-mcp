@@ -56,7 +56,11 @@ func (e *Engine) Limits() Limits {
 	return Limits{
 		MaxJobsPerBatch: MaxJobs, MaxWorkersPerBatch: MaxWorkers, DefaultWorkers: DefaultWorkers,
 		ConcurrentJobs: cap(e.slots), MaxEditsPerJob: MaxEdits, JobTimeoutMS: e.jobTimeout.Milliseconds(),
-		MaxWorkerResponseBytes: maxWorkerResponseBytes, BatchResponseBudgetBytes: batchResponseBytes,
+		MaxLabelEditsPerJob: MaxLabelEdits, MaxLabelImportBytes: MaxLabelImportBytes,
+		MaxLabelImportRecords: MaxLabelImportRecords, MaxLabelTextBytes: MaxLabelTextBytes,
+		MaxLabelInspectionTracks: MaxLabelInspectionTracks, MaxLabelInspectionRecords: MaxLabelInspectionRecords,
+		MaxLabelInspectionBytes: MaxLabelInspectionBytes,
+		MaxWorkerResponseBytes:  maxWorkerResponseBytes, BatchResponseBudgetBytes: batchResponseBytes,
 	}
 }
 
@@ -67,8 +71,8 @@ func (batch Batch) reject(err error) (BatchResult, error) {
 
 func (out *JobResult) complete(index int, job Job, err error) {
 	out.Input = job.Input
-	requested := jobs.Artifacts{Project: job.OutputProject, WAV: job.OutputWAV}
-	published := jobs.Artifacts{Project: out.SavedProject, WAV: out.ExportedWAV}
+	requested := jobs.Artifacts{Project: job.OutputProject, WAV: job.OutputWAV, Labels: job.OutputLabels}
+	published := jobs.Artifacts{Project: out.SavedProject, WAV: out.ExportedWAV, Labels: out.ExportedLabels}
 	out.JobOutcome = jobs.Complete(index, job.ID, requested, published, err)
 }
 
@@ -139,7 +143,7 @@ func destinationConflicts(batchJobs []Job, policy *filescope.Policy) batchpaths.
 		if input != "" && policy == nil {
 			input = filepath.Clean(input)
 		}
-		paths[index] = batchpaths.Job{Input: input, Outputs: []string{job.OutputProject, job.OutputWAV}}
+		paths[index] = batchpaths.Job{Input: input, AdditionalInputs: job.labelInputs(), Outputs: []string{job.OutputProject, job.OutputWAV, job.OutputLabels}}
 	}
 	return batchpaths.FindConflicts(paths, true, policy)
 }

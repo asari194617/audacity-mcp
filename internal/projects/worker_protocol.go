@@ -12,17 +12,22 @@ import (
 const workerProtocolVersion = "1"
 
 type workerRequest struct {
-	StemSnapshot         string       `json:"stem_snapshot,omitempty"`
-	StemTrack            *int         `json:"stem_track,omitempty"`
-	Input                string       `json:"input"`
-	StagedProject        string       `json:"staged_project"`
-	StagedWAV            string       `json:"staged_wave,omitempty"`
-	SaveProject          bool         `json:"save_project"`
-	RecoverAutosave      bool         `json:"recover_autosave"`
-	Edits                []workerEdit `json:"edits"`
-	PreflightEdits       []workerEdit `json:"preflight_edits,omitempty"`
-	IncludeClipIntervals bool         `json:"include_clip_intervals,omitempty"`
-	ReportExport         bool         `json:"report_export_progress,omitempty"`
+	StemSnapshot         string            `json:"stem_snapshot,omitempty"`
+	StemTrack            *int              `json:"stem_track,omitempty"`
+	Input                string            `json:"input"`
+	StagedProject        string            `json:"staged_project"`
+	StagedWAV            string            `json:"staged_wave,omitempty"`
+	SaveProject          bool              `json:"save_project"`
+	RecoverAutosave      bool              `json:"recover_autosave"`
+	Edits                []workerEdit      `json:"edits"`
+	PreflightEdits       []workerEdit      `json:"preflight_edits,omitempty"`
+	IncludeClipIntervals bool              `json:"include_clip_intervals,omitempty"`
+	ReportExport         bool              `json:"report_export_progress,omitempty"`
+	IncludeLabels        bool              `json:"include_labels,omitempty"`
+	LabelEdits           []workerLabelEdit `json:"label_edits,omitempty"`
+	StagedLabels         string            `json:"staged_labels,omitempty"`
+	ExportLabelTrack     *int              `json:"export_label_track,omitempty"`
+	LabelDryRun          bool              `json:"label_dry_run,omitempty"`
 }
 
 type workerEdit struct {
@@ -69,6 +74,9 @@ type workerStem struct {
 type workerResponse struct {
 	Stem                   *workerStem   `json:"stem,omitempty"`
 	SupportsPreflightEdits bool          `json:"supports_preflight_edits,omitempty"`
+	SupportsLabels         bool          `json:"supports_labels,omitempty"`
+	LabelTracks            *[]LabelTrack `json:"label_tracks,omitempty"`
+	LabelTracksTruncated   bool          `json:"label_tracks_truncated,omitempty"`
 	SampleRate             float64       `json:"sample_rate"`
 	Tracks                 []workerTrack `json:"tracks"`
 	LabelCount             int           `json:"label_count"`
@@ -131,6 +139,9 @@ func (response workerResponse) jobResult() JobResult {
 	result := JobResult{
 		stem:                   response.Stem,
 		supportsPreflightEdits: response.SupportsPreflightEdits,
+		supportsLabels:         response.SupportsLabels,
+		LabelTracks:            response.LabelTracks,
+		LabelTracksTruncated:   response.LabelTracksTruncated,
 		SampleRate:             response.SampleRate,
 		Tracks:                 make([]Track, len(response.Tracks)),
 		LabelCount:             response.LabelCount,

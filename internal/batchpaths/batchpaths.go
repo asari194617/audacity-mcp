@@ -12,8 +12,9 @@ import (
 )
 
 type Job struct {
-	Input   string
-	Outputs []string
+	Input            string
+	AdditionalInputs []string
+	Outputs          []string
 }
 
 // Check rejects conflicting paths before any jobs start. Projects already
@@ -93,8 +94,10 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) C
 
 	var inputs []path
 	for index, job := range jobs {
-		if job.Input != "" {
-			inputs = append(inputs, path{index, lookup(job.Input, false)})
+		for _, name := range append([]string{job.Input}, job.AdditionalInputs...) {
+			if name != "" {
+				inputs = append(inputs, path{index, lookup(name, false)})
+			}
 		}
 	}
 	for index, output := range outputs {

@@ -237,3 +237,8 @@ paths, project contents or terminal control sequences. Keep them local and
 delete them when finished troubleshooting.
 
 [Audacity 4.0 compatibility notes](https://www.audacityteam.org/changelog/4.0.0/)
+
+## Label tracks
+
+See [Project labels](labels.md) for label-track inspection, point and range
+label editing, and Audacity-compatible label text import and export.

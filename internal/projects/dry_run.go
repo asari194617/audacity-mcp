@@ -18,7 +18,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 
 	// Probe the plan even when a destination is occupied. No caller output
 	// path is used for staging, so these findings are independent.
-	var editErr error
+	var editErr, labelErr error
 	switch {
 	case workerErr != nil:
 		validation.Record("worker", workerErr)
@@ -33,6 +33,8 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		switch jobs.NewOutcome(inspectionErr).ErrorCode {
 		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
 			editErr, inspectionErr = inspectionErr, nil
+		case jobs.LabelTrackNotFound, jobs.LabelNotFound, jobs.LabelTextNotExportable:
+			labelErr, inspectionErr = inspectionErr, nil
 		}
 		validation.Record("project", inspectionErr)
 	}
@@ -42,6 +44,9 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 			validation.Record("edits", editErr)
 		case validation.Err != nil:
 			validation.Skip("edits", "prerequisite_failed")
+		case labelErr != nil:
+			// Edits precede label operations, so the worker reached both.
+			validation.Record("edits", nil)
 		case !result.supportsPreflightEdits:
 			// Older v1 workers return the *unedited* project. Its eligibility
 			// may differ after a mute change, so don't report it as a pass.
@@ -49,6 +54,16 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 			result.Eligibility = nil
 		default:
 			validation.Record("edits", nil)
+		}
+	}
+	if len(job.LabelEdits) > 0 || job.OutputLabels != "" {
+		switch {
+		case labelErr != nil:
+			validation.Record("labels", labelErr)
+		case validation.Err != nil:
+			validation.Skip("labels", "prerequisite_failed")
+		default:
+			validation.Record("labels", nil)
 		}
 	}
 	skip := ""
@@ -71,7 +86,10 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputLabels != "" {
+		validation.Destination("labels_destination", e.policy.CheckDestination(job.OutputLabels))
+	}
+	if job.OutputProject != "" || job.OutputWAV != "" || job.OutputLabels != "" {
 		validation.Skip("publication", "execution_only")
 	}
 	result.Checks = validation.Checks

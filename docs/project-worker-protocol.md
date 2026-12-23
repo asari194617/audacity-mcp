@@ -134,3 +134,19 @@ The coordinator uses `worker_failed` for absent, oversized, malformed or
 unrecognized failure responses, and ignores any file left by a crash.
 Cancellation and timeouts retain their own outcomes. Stderr is only used
 for [local diagnostics](headless-projects.md#local-worker-diagnostics).
+
+## Label extension
+
+A worker with the `labels` feature acknowledges support with
+`supports_labels: true`. The coordinator requires this acknowledgement before
+reporting label operations or publishing requested artifacts. The optional v1
+fields `include_labels`, `label_edits`, `staged_labels`, `export_label_track`,
+and `label_dry_run` extend ordinary project requests. Label edits run after
+audio edits; import operations carry parsed `records` instead of source file
+paths. The label section of the response is bounded independently of the
+existing project response limits and omitted unless requested. In a dry-run
+request `export_label_track` validates the selected track and its serializable
+label data without a `staged_labels` path. Missing references report
+`label_track_not_found` or `label_not_found` with `label_edit_index` for the
+failed edit; the coordinator validates the index before exposing it. See
+[Project labels](labels.md) for the public operation fields and format.

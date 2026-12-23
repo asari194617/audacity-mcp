@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include "labels.h"
 
 #include <cstddef>
 #include <optional>
@@ -41,6 +42,11 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    bool includeLabels = false;
+    bool labelDryRun = false;
+    std::vector<LabelEdit> labelEdits;
+    QString stagedLabels;
+    std::optional<int> exportLabelTrack;
 };
 
 struct ClipInterval {
@@ -84,6 +90,8 @@ struct Response {
     int labelCount;
     Eligibility eligibility;
     std::optional<StemFormat> stem;
+    std::optional<std::vector<LabelTrackDescription>> labelTracks;
+    bool labelTracksTruncated = false;
 };
 
 Request readRequest(const QString& path);

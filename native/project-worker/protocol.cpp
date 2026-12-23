@@ -123,6 +123,7 @@ Request parseRequest(const QJsonObject& object)
         || ((!request.stemSnapshot.isEmpty() || request.stemTrack) && (request.saveProject || !edits.toArray().isEmpty()))) {
         throw std::runtime_error("stem preparation and export must be separate from saves and edits");
     }
+    parseLabelRequest(object, request);
     if (edits.isNull() || edits.isUndefined()) {
         return request;
     }
@@ -232,6 +233,7 @@ void writeResponse(const QString& path, const Response& response)
         }
         result.insert("stem", format);
     }
+    encodeLabelResponse(response, result);
     writeDocument(path, QJsonDocument(result));
 }
 

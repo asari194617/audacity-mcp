@@ -23,10 +23,11 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if err := validateJob(job); err != nil {
 		return result, jobs.WithCode(jobs.InvalidJob, err)
 	}
+	labelDestination := job.OutputLabels
 	if dryRun {
 		// Only stage a private inspection snapshot. Keep caller destinations
 		// out of both output preparation and the worker request.
-		job.OutputProject, job.OutputWAV = "", ""
+		job.OutputProject, job.OutputWAV, job.OutputLabels = "", "", ""
 	}
 	var source string
 	if e.policy == nil {
@@ -55,6 +56,14 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 		defer wav.close()
 	}
+	var labelOutput stagedOutput
+	if job.OutputLabels != "" {
+		labelOutput, err = prepareOutput(e.policy, scratch, job.OutputLabels, "staged-labels.txt", "stage scoped label output")
+		if err != nil {
+			return result, publicationError(err)
+		}
+		defer labelOutput.close()
+	}
 	if e.policy != nil {
 		source = filepath.Join(scratch, "source"+strings.ToLower(filepath.Ext(job.Input)))
 		if err := copyScopedProject(ctx, e.policy, job.Input, source); err != nil {
@@ -62,6 +71,20 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 	}
 	request := makeWorkerRequest(job, source, project.path, wav.path)
+	request.IncludeLabels = job.IncludeLabels
+	request.LabelEdits, err = e.prepareLabelEdits(ctx, job.LabelEdits)
+	if err != nil {
+		return result, err
+	}
+	if labelDestination != "" {
+		request.ExportLabelTrack = job.ExportLabelTrack
+		if request.ExportLabelTrack == nil {
+			zero := 0
+			request.ExportLabelTrack = &zero
+		}
+		request.StagedLabels = labelOutput.path
+	}
+	request.LabelDryRun = dryRun && (len(job.LabelEdits) > 0 || labelDestination != "")
 	if dryRun {
 		request.PreflightEdits, request.Edits = request.Edits, nil
 	}
@@ -73,10 +96,16 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	if (job.IncludeLabels || len(job.LabelEdits) != 0 || labelDestination != "") && !result.supportsLabels {
+		return result, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the configured Audacity project worker does not support labels; update it to the current version"))
+	}
+	if job.IncludeLabels && result.LabelTracks == nil {
+		return result, jobs.WithCode(jobs.WorkerFailed, errors.New("Audacity worker omitted the requested label inspection"))
+	}
 	if dryRun {
 		return result, nil
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputProject != "" || job.OutputWAV != "" || job.OutputLabels != "" {
 		progress.Report(ctx, progress.Publishing, 0)
 	}
 	if job.OutputProject != "" {
@@ -94,6 +123,12 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 			return result, publicationError(err)
 		}
 		result.ExportedWAV = job.OutputWAV
+	}
+	if job.OutputLabels != "" {
+		if err := publishLabelOutput(ctx, labelOutput.path, job.OutputLabels, labelOutput.scope); err != nil {
+			return result, publicationError(err)
+		}
+		result.ExportedLabels = job.OutputLabels
 	}
 	return result, nil
 }
@@ -124,7 +159,7 @@ func validateJob(job Job) error {
 			return errors.New("project edit has invalid gain, pan or split values")
 		}
 	}
-	return nil
+	return validateLabelJob(job)
 }
 
 func between(value *float64, lo, hi float64) bool {
