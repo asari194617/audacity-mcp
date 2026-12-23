@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,6 +55,14 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if err != nil {
 		writeWorkerLog(e.debugDir, "decode worker response", err, &stdout, &stderr)
 		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("could not decode Audacity worker response", err))
+	}
+	if !decoded.SupportsTrackEdits {
+		if requiresTrackEdits(request.Edits) {
+			return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the Audacity project worker does not support track editing; update the worker"))
+		}
+		if requiresTrackEdits(request.PreflightEdits) {
+			decoded.SupportsPreflightEdits = false
+		}
 	}
 	return decoded.jobResult(), nil
 }

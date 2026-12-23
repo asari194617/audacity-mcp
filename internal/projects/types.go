@@ -21,11 +21,16 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
+	Track          *int     `json:"track,omitempty"`
 	Name           *string  `json:"name,omitempty"`
 	GainDB         *float64 `json:"gain_db,omitempty"`
 	Pan            *float64 `json:"pan,omitempty"`
 	Mute           *bool    `json:"mute,omitempty"`
+	Solo           *bool    `json:"solo,omitempty"`
+	CreateChannels *int     `json:"create_channels,omitempty"`
+	Delete         bool     `json:"delete,omitempty"`
+	Duplicate      bool     `json:"duplicate,omitempty"`
+	MoveTo         *int     `json:"move_to,omitempty"`
 	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
 }
 
@@ -53,6 +58,7 @@ type Track struct {
 	GainLinear             float64         `json:"gain_linear"`
 	Pan                    float64         `json:"pan"`
 	Mute                   bool            `json:"mute"`
+	Solo                   *bool           `json:"solo,omitempty"`
 	StartSeconds           float64         `json:"start_seconds"`
 	EndSeconds             float64         `json:"end_seconds"`
 	ClipIntervals          *[]ClipInterval `json:"clip_intervals,omitempty"`
@@ -80,7 +86,7 @@ type JobResult struct {
 	supportsPreflightEdits bool
 
 	jobs.JobOutcome
-	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found or invalid_split_point."`
+	EditIndex    *int         `json:"edit_index,omitempty" jsonschema:"Zero-based position in edits for track_not_found, invalid_track_position or invalid_split_point."`
 	Checks       []jobs.Check `json:"checks,omitempty"`
 	Input        string       `json:"input,omitempty" jsonschema:"Untrusted input path from the request. Omitted in reduced-detail mode."`
 	SavedProject string       `json:"saved_project,omitempty" jsonschema:"Untrusted published project path. Omitted in reduced-detail mode."`

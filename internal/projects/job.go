@@ -113,9 +113,8 @@ func validateJob(job Job) error {
 		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)
 	}
 	for _, edit := range job.Edits {
-		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
-			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
-			return errors.New("each edit requires a nonnegative track index and at least one operation")
+		if err := validateTrackEdit(edit); err != nil {
+			return err
 		}
 		if edit.Name != nil && (strings.TrimSpace(*edit.Name) == "" || len(*edit.Name) > MaxTrackNameBytes || strings.ContainsRune(*edit.Name, '\x00')) {
 			return fmt.Errorf("a track name must be nonblank and at most %d bytes", MaxTrackNameBytes)

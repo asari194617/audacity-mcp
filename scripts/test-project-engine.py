@@ -19,6 +19,7 @@ from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
 from stem_checks import check_stems
+from track_edit_checks import check_track_edits
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
@@ -619,6 +620,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_clip_intervals(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
+        check_track_edits(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder, manifest, mcp_call)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")
