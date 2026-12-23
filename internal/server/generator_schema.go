@@ -7,7 +7,7 @@ import (
 
 func describeGenerator(job *jsonschema.Schema) {
 	generator := job.Properties["generator"]
-	generator.Description = "Generate a new complete WAV source from tone, noise or silence. Supply either input or generator. Process the generated file in a later request to apply edits."
+	generator.Description = "Generate audio from a new source from tone, noise or silence. Supply either input or generator. Configure final audio with export; process the generated file in a later request to apply effects and edits."
 	fields := generator.Properties
 	fields["duration_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
 	fields["sample_rate"].Minimum = jsonschema.Ptr(1.)

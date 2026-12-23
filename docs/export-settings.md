@@ -48,6 +48,18 @@ audacity-desktop-mcp projects - <<'JSON'
 JSON
 ```
 
+Compressed exports select the format using the direct audio job's `output`
+extension or the project job's `output_audio` field. For example:
+
+```json
+{"jobs":[{"input":"source.wav","output":"mix.mp3",
+          "export":{"sample_rate":44100,"channels":2,"bitrate_kbps":192,
+                    "tags":{"title":"Example"}}}]}
+```
+
+See [optional codecs](audio-formats.md) for installed encoder discovery.
+Generator jobs can also supply export settings.
+
 ## WAV settings
 
 | Field | Description |
@@ -91,9 +103,15 @@ specified.
 ## Validation and publication
 
 Explicit export settings require an output audio path. WAV encoding and
-dither options apply to WAV output; encoder-specific bitrate and quality
-options are only available to supporting compressed encoders. Format
-capabilities list available settings.
+dither options apply to WAV output. Compressed exports accept
+`bitrate_kbps` (1–1024 where supported) or `quality` (MP3 0–9, Vorbis −1–10,
+AAC 0.1–5), with at most one of those options. FLAC does not accept either
+control. Metadata uses the encoder and container's tag support; raw ADTS AAC
+does not support tags. The final encoder may add padding or delay or store an
+audio rate mandated by the codec (such as the 48 kHz Opus timeline). For
+compressed output, result dimensions describe the rendered audio submitted to
+the encoder. Unsupported explicit sample rates or channel counts fail before
+publication.
 
 Use `"dry_run": true` beside the batch's jobs to validate settings, ranges,
 channel dimensions and RIFF size without writing audio or reserving output

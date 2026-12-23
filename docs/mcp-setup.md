@@ -115,7 +115,7 @@ job's outcome for file-specific results.
 ## WAV processing
 
 When `wav.inspect.available` is true, probe the source for its sample rate and
-duration. Call `audacity_list_effects` for effect parameters. With
+duration. Call `audacity_list_effects` for typed [effect parameters and ranges](destructive-effects.md). With
 `wav.process.available` true, use an absolute path for the input and a new output
 path.
 

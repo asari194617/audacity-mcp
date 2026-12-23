@@ -3,11 +3,9 @@ package server
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/filters"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -86,7 +84,7 @@ func wavBatchSchema() *jsonschema.Schema {
 	preview.Properties["end_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
 	preview.Properties["start_seconds"].Description = "Inclusive preview start, rounded to the nearest frame."
 	preview.Properties["end_seconds"].Description = "Exclusive preview end, rounded to the nearest frame."
-	job["effects"].Description = "Apply these effects in order after trimming. Omit or use an empty array for no effects."
+	job["effects"].Description = "Apply these effects in order after trimming. Optional effect bounds are relative to the trim start. Omit or use an empty array for no effects."
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
 	describeNormalization(job["normalization"])
@@ -135,15 +133,6 @@ func describeNormalization(schema *jsonschema.Schema) {
 func describeEffect(schema *jsonschema.Schema) {
 	properties := schema.Properties
 	properties["type"].Description = "Effect name. Supply the arguments for that effect."
-	properties["db"].Description = "Gain in decibels."
-	properties["db"].Minimum, properties["db"].Maximum = jsonschema.Ptr(float64(audio.MinAmplifyDB)), jsonschema.Ptr(float64(audio.MaxAmplifyDB))
-	properties["cutoff_hz"].Description = "Cutoff frequency in Hz, strictly below Nyquist (half the source sample rate)."
-	properties["cutoff_hz"].ExclusiveMinimum = jsonschema.Ptr(0.)
-	properties["order"].Description = fmt.Sprintf("Butterworth filter order. Omit or use null for order %d.", filters.DefaultOrder)
-	properties["order"].Minimum, properties["order"].Maximum = jsonschema.Ptr(float64(filters.MinOrder)), jsonschema.Ptr(float64(filters.MaxOrder))
-	properties["seconds"].Description = "Fade duration in seconds. Omit or use null for the entire trimmed clip. A longer duration is capped at the clip length."
-	properties["seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
-
 	for _, effect := range audio.Effects() {
 		variant := &jsonschema.Schema{
 			Description: effect.Description,
@@ -151,14 +140,30 @@ func describeEffect(schema *jsonschema.Schema) {
 			Required:    append([]string{"type"}, effect.Required...),
 		}
 		for field := range properties {
-			switch {
-			case field == "type", slices.Contains(effect.Optional, field):
-			case slices.Contains(effect.Required, field):
-				variant.Properties[field] = &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
-			default:
+			if field != "type" {
 				// A null pointer argument has the same meaning as an omitted one.
 				variant.Properties[field] = &jsonschema.Schema{Type: "null"}
 			}
+		}
+		for _, parameter := range effect.Parameters {
+			if properties[parameter.Name].Description == "" {
+				properties[parameter.Name].Description = parameter.Description
+			}
+			field := &jsonschema.Schema{
+				Description:      parameter.Description,
+				Minimum:          parameter.Minimum,
+				ExclusiveMinimum: parameter.ExclusiveMinimum,
+				Maximum:          parameter.Maximum,
+			}
+			if parameter.Required {
+				field.Type = parameter.Type
+			} else {
+				field.Types = []string{parameter.Type, "null"}
+			}
+			if parameter.Default != nil {
+				field.Default = []byte(strconv.FormatFloat(*parameter.Default, 'f', -1, 64))
+			}
+			variant.Properties[parameter.Name] = field
 		}
 		properties["type"].Enum = append(properties["type"].Enum, effect.Type)
 		schema.OneOf = append(schema.OneOf, variant)
@@ -204,7 +209,7 @@ func projectBatchSchema() *jsonschema.Schema {
 		{Required: []string{"output_audio"}, Properties: map[string]*jsonschema.Schema{"output_audio": {MinLength: jsonschema.Ptr(1)}}},
 	}}
 	describeProjectEdit(edits.Items)
-	describeExport(job.Properties["export"], "Configure project mix export, including the timeline interval. Requires output_wav and a compatible worker. Defaults to PCM16 WAV.")
+	describeExport(job.Properties["export"], "Configure project mix export, including the timeline interval. Requires output_wav or output_audio and a compatible worker. Defaults to PCM16 WAV.")
 	return schema
 }
 

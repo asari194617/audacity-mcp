@@ -115,3 +115,49 @@ func TestAudioCodecFailuresDoNotPublish(t *testing.T) {
 		t.Fatalf("native WAV must work without codecs: %+v (%v)", result, err)
 	}
 }
+
+func TestGeneratedCodecEffectsToWaveform(t *testing.T) {
+	flac := false
+	for _, format := range codecs.Discover(t.Context()) {
+		if format.Codec == "flac" && format.Encode && format.Decode {
+			flac = true
+			break
+		}
+	}
+	if !flac {
+		t.Skip("FLAC codec unavailable")
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "generated.wav")
+	encoded := filepath.Join(dir, "encoded.flac")
+	output := filepath.Join(dir, "processed.wav")
+	engine := NewEngine()
+	for _, job := range []Job{
+		{Output: source, Generator: &Generator{Type: GenerateTone, DurationSeconds: 1,
+			SampleRate: 16000, Channels: 2, Amplitude: ptr(.8), FrequencyHz: ptr(500.), Waveform: ptr("sine")}},
+		{Input: source, Output: encoded, Effects: []Effect{{Type: equalizer, FrequencyHz: ptr(500.), DB: ptr(-3.)}}},
+		{Input: encoded, Output: output, Effects: []Effect{
+			{Type: noiseReduction, ProfileStartSeconds: ptr(0.), ProfileEndSeconds: ptr(.25), ReductionDB: ptr(2.)},
+			{Type: limiter, ThresholdDB: ptr(-12.)},
+		}},
+	} {
+		result, err := engine.Run(t.Context(), Batch{Jobs: []Job{job}})
+		if err != nil || result.Failed() {
+			t.Fatalf("processing %s: %+v, %v", job.Output, result, err)
+		}
+	}
+	waveform, err := engine.WaveformWAV(t.Context(), WaveformRequest{
+		VisualizationRangeRequest: VisualizationRangeRequest{Path: output}, Bins: ptr(16),
+	})
+	if err != nil || waveform.TotalFrames != 16000 || waveform.Channels != 2 || len(waveform.Bins) != 16 {
+		t.Fatalf("waveform: %+v, %v", waveform, err)
+	}
+	ceiling := gainFromDB(-12)
+	for _, bin := range waveform.Bins {
+		for _, peak := range bin.PerChannel {
+			if math.Abs(peak.Min) > ceiling+1e-7 || math.Abs(peak.Max) > ceiling+1e-7 {
+				t.Fatalf("waveform exceeded limiter ceiling: %+v", peak)
+			}
+		}
+	}
+}

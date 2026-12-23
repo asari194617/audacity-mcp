@@ -30,7 +30,10 @@ JSON
 Generate a complete source and submit its published WAV as input to a
 subsequent processing or project import request. Generator jobs accept no
 input, trim, preview, effects or normalization parameters. The output must
-have a `.wav` extension, compared case-insensitively. To place the calibration
+use a supported audio extension, compared case-insensitively. WAV is available
+without optional codecs, and [compressed formats](audio-formats.md) require
+FFmpeg. [Export settings](export-settings.md) can configure the generated
+audio's final format, sample rate, mapping and metadata. To place the calibration
 tone on a new track at 1.25 seconds in a new Audacity project, run the
 `projects` batch separately after generation succeeds. The
 `audacity_process_projects` MCP tool accepts the same manifest with absolute

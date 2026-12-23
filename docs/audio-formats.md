@@ -52,7 +52,10 @@ step. Samples outside the representable integer range clip on FLAC encoding.
 MP3, Vorbis, Opus and AAC are lossy and may have encoder padding, delay or
 sample-rate conversion. Batch frame counts, preview intervals and level
 measurements describe the WAV render immediately before encoding.
-Source metadata is discarded by default.
+Source metadata is discarded by default. [Export settings](export-settings.md)
+provide target sample rate, channel mapping, caller-supplied tags and compatible
+codec-specific bitrate or quality controls. Generator jobs can also create
+compressed files using the same output extensions.
 
 The WAV-only read tools (`probe`, `analyze`, `detect-silence` and their MCP
 equivalents) continue to consume WAV. Convert a compressed source to a new WAV

@@ -138,7 +138,10 @@ Each job trims the requested time range and applies its effects in order.
 Supported inputs are RIFF/WAVE PCM 16-, 24-, and 32-bit or IEEE float 32-bit
 with one to eight channels. Outputs are float 32-bit WAV at the source sample
 rate and keep the source channel order. Effects include Butterworth low-pass
-and high-pass, amplify, invert, and linear fades. Consult `effects` for parameters.
+and high-pass, amplify, invert, linear fades, notch and peaking EQ, compressor,
+limiter, reverb, and profile-based noise reduction. Consult `effects` and
+[headless destructive effects](docs/destructive-effects.md) for typed parameters
+and per-effect ranges.
 
 [Generate tone, noise, and silence](docs/generation.md) as new WAV files by
 using a `generator` object in place of the input path.
