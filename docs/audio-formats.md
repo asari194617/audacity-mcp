@@ -6,7 +6,7 @@ server's `PATH`.
 
 ```sh
 brew install ffmpeg
-audacity-desktop-mcp formats
+audacity-cli formats
 ```
 
 The `formats` command lists optional codec candidates and reports whether the
@@ -37,7 +37,7 @@ The output extension selects the format. Trimming, preview ranges, effects
 and normalization run on the decoded audio with the existing WAV engine.
 
 ```sh
-audacity-desktop-mcp batch - <<'JSON'
+audacity-cli batch - <<'JSON'
 {"jobs":[{"input":"source.mp3","output":"processed.flac",
           "effects":[{"type":"amplify","db":-3}]}]}
 JSON
@@ -69,7 +69,7 @@ The worker first renders a private equivalent WAV with the supported realtime
 effects, then the coordinator encodes it.
 
 ```sh
-audacity-desktop-mcp projects - <<'JSON'
+audacity-cli projects - <<'JSON'
 {"jobs":[{"input":"project.aup4","output_audio":"mix.opus"}]}
 JSON
 ```

@@ -3,7 +3,7 @@
 Measured on an Apple Silicon Mac with macOS 27.3, Audacity 4.0.2 running,
 CPython 3.13.18, and Go 1.27.5. Python is the installed console script from
 commit 6880b4b. Go is the stripped, universal distribution binary. Both were
-launched directly with `serve`, with dependencies already present.
+launched directly using their MCP entry points, with dependencies already present.
 
 | Measurement (median) | Python | Go |
 | --- | ---: | ---: |
@@ -20,5 +20,5 @@ outside these measurements.
 ```sh
 python3 scripts/benchmark.py \
   --python-exe /path/to/python-checkout/.venv/bin/audacity-desktop-mcp \
-  --go-exe "$PWD/dist/audacity-desktop-mcp" --runs 15
+  --go-exe "$PWD/dist/audacity-cli" --runs 15
 ```

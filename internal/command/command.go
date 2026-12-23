@@ -10,18 +10,18 @@ import (
 	"io"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/projects"
-	"github.com/asari194617/audacity-mcp/internal/recording"
-	"github.com/asari194617/audacity-mcp/internal/server"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/desktop"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/recording"
+	"github.com/asari194617/audacity-tools/internal/server"
 )
 
-const help = `Usage: audacity-desktop-mcp COMMAND
+const help = `Usage: audacity-cli COMMAND
 
-  --version                            Show the build version, revision and bundled runtime status
+  -v, --version [--json]                Show the build version (optionally as JSON)
   probe WAV                            Inspect a WAV file header
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
   waveform [OPTIONS] WAV               Read downsampled waveform peak envelopes
@@ -44,12 +44,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   status [--request-access]            Report desktop status and Accessibility access
   menu [TITLE ...]                     Inspect desktop menus
   invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
-  serve [OPTIONS]                      Run a local MCP server over stdio
-    --enable-file-output               Expose headless WAV and project processing
-    --enable-desktop-writes            Expose desktop menu dispatch
-    --enable-writes                    Enable both write permissions (compatibility)
-    --read-root DIR                    Allow headless reads under an absolute directory (repeatable)
-    --output-root DIR                  Allow headless outputs under an absolute directory (repeatable)
+
 `
 
 type App struct {
@@ -71,13 +66,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	case "--help", "-h", "help":
 		fmt.Fprint(out, help)
 		return 0
-	case "--version":
-		if len(args) != 1 {
-			return inputError(diagnostics, "--version takes no arguments")
-		}
-		value = version()
-	case "serve":
-		return app.serve(ctx, args[1:], diagnostics)
+	case "-v", "--version":
+		return writeVersion("audacity-cli", args[1:], out, diagnostics)
 	case "status":
 		flags := flag.NewFlagSet("status", flag.ContinueOnError)
 		flags.SetOutput(diagnostics)
@@ -218,11 +208,11 @@ func invokeFlags(args []string) ([]string, *string, error) {
 }
 
 func inputError(diagnostics io.Writer, message string) int {
-	fmt.Fprintln(diagnostics, "audacity-desktop-mcp:", message)
+	fmt.Fprintln(diagnostics, "audacity-cli:", message)
 	return 2
 }
 
 func executionError(diagnostics io.Writer, err error) int {
-	fmt.Fprintln(diagnostics, "audacity-desktop-mcp:", err)
+	fmt.Fprintln(diagnostics, "audacity-cli:", err)
 	return 1
 }

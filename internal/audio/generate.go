@@ -9,9 +9,9 @@ import (
 	"math/bits"
 	"math/rand"
 
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 const (

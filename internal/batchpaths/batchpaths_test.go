@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 func TestCheckMatchesPathsThroughExistingAliases(t *testing.T) {

@@ -29,7 +29,11 @@ mapping = {str((Path("internal/projects") / name).resolve()): str(assets / name)
 PY_OVERLAY
 
 mkdir -p "$(dirname "$output")"
-scripts/build-launcher.sh -tags projectruntime -overlay "$scratch/overlay.json" -o "$scratch/audacity-desktop-mcp"
-codesign --force --sign - "$scratch/audacity-desktop-mcp"
-codesign --verify --strict "$scratch/audacity-desktop-mcp"
-mv "$scratch/audacity-desktop-mcp" "$output"
+scripts/build-launcher.sh -tags projectruntime -overlay "$scratch/overlay.json" -o "$scratch/audacity-cli"
+codesign --force --sign - "$scratch/audacity-cli"
+codesign --verify --strict "$scratch/audacity-cli"
+mv "$scratch/audacity-cli" "$output"
+
+if [[ "$(basename "$output")" == audacity-cli ]]; then
+    ln -sfn audacity-cli "$(dirname "$output")/audacity-mcp"
+fi

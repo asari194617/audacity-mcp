@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseBytes int, dryRun bool) (result JobResult, err error) {

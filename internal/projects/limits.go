@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
 )
 
 const (

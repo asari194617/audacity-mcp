@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // See docs/project-worker-protocol.md for the v1 compatibility rules.

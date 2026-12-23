@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func TestConfiguredWAVExport(t *testing.T) {

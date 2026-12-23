@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // Format describes the codecs actually available in the local FFmpeg build.

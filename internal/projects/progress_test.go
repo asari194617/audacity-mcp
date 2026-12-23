@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 func TestExportProgressRecords(t *testing.T) {

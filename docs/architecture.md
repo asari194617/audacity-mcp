@@ -1,6 +1,6 @@
 # Architecture
 
-Audacity MCP provides terminal commands and a local MCP server in one Go
+Audacity Tools provides terminal commands and a local MCP server in one Go
 executable using the official Go SDK. The CLI and MCP share the headless WAV
 and project engines and the optional desktop controller. MCP exposes
 inspection by default and gates file output and desktop dispatch independently.

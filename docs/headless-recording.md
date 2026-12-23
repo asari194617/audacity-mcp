@@ -21,13 +21,13 @@ macOS microphone authorization status.
 ## Capture a WAV with the CLI
 
 ```sh
-audacity-desktop-mcp record-devices
+audacity-cli record-devices
 
-audacity-desktop-mcp record <<'JSON'
+audacity-cli record <<'JSON'
 {"action":"capture","settings":{"duration_seconds":5,"channels":[0],"sample_rate_hz":48000,"output":"take.wav"}}
 JSON
 
-audacity-desktop-mcp probe take.wav
+audacity-cli probe take.wav
 ```
 
 `record` reads one JSON request per input line, writes one JSON result per line,
@@ -53,7 +53,7 @@ contains `state` and, on failure, `error`. Example successive requests:
 
 ## MCP workflow
 
-Configure `serve --enable-file-output` to expose `audacity_record_audio`.
+Configure `audacity-mcp --enable-file-output` to expose `audacity_record_audio`.
 `audacity_list_audio_inputs` and `audacity_recording_status` are always available.
 `audacity_capabilities` includes recording/monitoring availability, microphone
 permission, limits, and file-output permission status. Desktop writes are

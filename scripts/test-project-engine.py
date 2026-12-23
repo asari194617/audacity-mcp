@@ -551,12 +551,14 @@ def main():
             isolated.mkdir()
             cli = isolated / cli.name
             shutil.copy2(args.cli, cli)
+            mcp = isolated / "audacity-mcp"
+            mcp.symlink_to(cli.name)
             temporary = root / "tmp"
             temporary.mkdir()
             environment.update(PATH="/usr/bin:/bin", TMPDIR=str(temporary))
             notices = subprocess.check_output([cli, "project-licenses"], env=environment, text=True, timeout=30)
             assert f"Qt {QT['version']}" in notices and "GNU GENERAL PUBLIC LICENSE" in notices
-            assert list(isolated.iterdir()) == [cli]
+            assert set(isolated.iterdir()) == {cli, mcp}
         exercise(str(cli), environment, legacy, upstream_modern, contract_worker)
         if not args.worker:
             assert not list(temporary.glob("audacity-runtime-*")), "embedded runtime was not cleaned up"

@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, responseBytes int, request workerRequest) (JobResult, error) {

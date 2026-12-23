@@ -3,7 +3,7 @@
 ## Headless
 
 1. Use the universal portable executable from CI and verify its slices with
-   `xcrun lipo -archs dist/audacity-desktop-mcp`. Quit Audacity before testing
+   `xcrun lipo -archs dist/audacity-cli`. Quit Audacity before testing
    the headless workflows.
 2. Run `effects` and use the README manifest with a disposable WAV. Compare
    output file lengths and listen to the filtered outputs.

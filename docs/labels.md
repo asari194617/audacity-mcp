@@ -85,7 +85,7 @@ Example manifest for a project with no label tracks:
 }
 ```
 
-Run with `audacity-desktop-mcp projects manifest.json`, or pass the same
+Run with `audacity-cli projects manifest.json`, or pass the same
 object to `audacity_process_projects`. A top-level `dry_run: true` checks label
 imports, index references, text export compatibility and output destinations
 without saving or publishing anything. The `label_track_not_found` and

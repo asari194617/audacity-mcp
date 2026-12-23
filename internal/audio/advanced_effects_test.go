@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func renderEffects(t *testing.T, rate, channels int, samples []float32, effects []Effect) []float32 {

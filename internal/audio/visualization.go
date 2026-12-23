@@ -9,8 +9,8 @@ import (
 	"math/cmplx"
 	"os"
 
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 const (

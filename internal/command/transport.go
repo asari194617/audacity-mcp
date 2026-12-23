@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/headless"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/transport"
+	"github.com/asari194617/audacity-tools/internal/headless"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/transport"
 )
 
 // Keep one transport alive for the lifetime of a JSON-lines CLI session.

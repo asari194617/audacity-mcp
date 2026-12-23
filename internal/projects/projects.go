@@ -8,11 +8,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/batchpaths"
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/headless"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/batchpaths"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/headless"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 type Engine struct {

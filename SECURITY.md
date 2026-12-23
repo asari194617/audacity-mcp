@@ -7,7 +7,7 @@ build, include its release tag or commit in your report.
 ## Report a vulnerability
 
 Use GitHub's
-[private vulnerability reporting form](https://github.com/asari194617/audacity-mcp/security/advisories/new).
+[private vulnerability reporting form](https://github.com/asari194617/audacity-tools/security/advisories/new).
 Submit the report in English and keep vulnerability details in the private
 report while maintainers investigate.
 

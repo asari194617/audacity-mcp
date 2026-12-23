@@ -41,20 +41,20 @@ request. Replace the input path and use an existing output directory.
 
 ```sh
 mkdir -p "$PWD/history"
-audacity-desktop-mcp project-history - > history-initial.json <<JSON
+audacity-cli project-history - > history-initial.json <<JSON
 {"action":"begin","input":"$PWD/source.aup3","output_project":"$PWD/history/initial.aup4","include_project_details":true}
 JSON
 
 jq --arg output "$PWD/history/renamed.aup4" '
   {action:"apply", state:.state, expected_observation_id:.state.observation_id,
    output_project:$output, description:"Rename track", edits:[{track:0,name:"Dialogue"}]}
-' history-initial.json | audacity-desktop-mcp project-history - > history-edited.json
+' history-initial.json | audacity-cli project-history - > history-edited.json
 
 jq '{action:"undo",state:.state,expected_observation_id:.state.observation_id,include_project_details:true}' \
-  history-edited.json | audacity-desktop-mcp project-history - > history-undone.json
+  history-edited.json | audacity-cli project-history - > history-undone.json
 
 jq '{action:"redo",state:.state,expected_observation_id:.state.observation_id,include_project_details:true}' \
-  history-undone.json | audacity-desktop-mcp project-history - > history-redone.json
+  history-undone.json | audacity-cli project-history - > history-redone.json
 ```
 
 Check that each result's `status` is `succeeded` before using its state. To
@@ -62,7 +62,7 @@ inspect the selected project without moving history, submit:
 
 ```sh
 jq '{action:"status",state:.state,include_project_details:true}' \
-  history-redone.json | audacity-desktop-mcp project-history -
+  history-redone.json | audacity-cli project-history -
 ```
 
 ## MCP workflow

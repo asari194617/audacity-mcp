@@ -7,7 +7,7 @@ Both tools still require `--enable-file-output` or `--enable-writes`, including
 for dry runs. Use absolute paths for MCP.
 
 ```sh
-audacity-desktop-mcp batch - <<'JSON'
+audacity-cli batch - <<'JSON'
 {
   "dry_run": true,
   "jobs": [
@@ -18,7 +18,7 @@ audacity-desktop-mcp batch - <<'JSON'
 }
 JSON
 
-audacity-desktop-mcp projects - <<'JSON'
+audacity-cli projects - <<'JSON'
 {
   "dry_run": true,
   "jobs": [

@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // LoadPlayback renders the project's saved mix to private staging and loads the

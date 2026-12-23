@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/desktop"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

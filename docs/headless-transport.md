@@ -23,7 +23,7 @@ availability; the output device is checked when playback starts.
 
 ## MCP
 
-Use `serve --enable-file-output` to expose `audacity_transport`. It uses
+Use `audacity-mcp --enable-file-output` to expose `audacity_transport`. It uses
 the existing headless permission profile, without requiring
 `--enable-desktop-writes`. Scoped playback needs a configured read root and
 never uses a configured output root.
@@ -100,7 +100,7 @@ server closes the player.
 Run an interactive JSON-lines session:
 
 ```sh
-audacity-desktop-mcp transport
+audacity-cli transport
 ```
 
 Send each action on a single line. Begin with:

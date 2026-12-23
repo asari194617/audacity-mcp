@@ -2,7 +2,7 @@
 
 To audition part of an edit, add `preview` to a WAV job and give `output` a
 fresh path. Keep the same source, trim bounds, range edits and effects as the final job.
-Save this manifest for `audacity-desktop-mcp batch manifest.json` or send it
+Save this manifest for `audacity-cli batch manifest.json` or send it
 as the arguments to `audacity_process_batch`.
 
 ```json

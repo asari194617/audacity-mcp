@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/codecs"
 )
 
 // The legacy output_wav field remains WAV-only. Compressed output uses a

@@ -4,7 +4,7 @@ Homebrew and the portable release include the pinned Audacity
 console worker and Qt runtime. The worker opens, edits and exports saved
 projects without the Audacity desktop app or macOS Accessibility permission.
 
-Run `audacity-desktop-mcp projects manifest.json` or register the executable
+Run `audacity-cli projects manifest.json` or register the executable
 for local MCP. Project jobs run in separate processes and share a private,
 per-launcher copy of the native runtime. The launcher extracts it on the first
 project request or capability probe and removes it when the CLI command or MCP
@@ -12,7 +12,7 @@ server exits. For Homebrew, use the stable executable path shown below.
 For a manual installation, substitute the absolute path to your executable.
 
 ```sh
-codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
+codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-mcp" --enable-file-output
 ```
 
 For saved-project undo, redo and guarded history snapshots, see
@@ -28,18 +28,18 @@ dependencies during configuration.
 
 ### Rebuild from the release archives
 
-Download the contents of `audacity-mcp-macos-universal` and
-`audacity-mcp-native-source` from the same CI run or release into an empty
+Download the contents of `audacity-tools-macos-universal` and
+`audacity-tools-native-source` from the same CI run or release into an empty
 directory. [Authenticate both checksum lists](release-provenance.md#verify-a-download)
 before using the archives. Run these commands from that directory.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 shasum -a 256 -c NATIVE-SHA256SUMS
-tar -xzf audacity-mcp-source.tar.gz
+tar -xzf audacity-tools-source.tar.gz
 mkdir audacity-upstream
 tar -xzf audacity-4.0.2-source.tar.gz -C audacity-upstream
-cd audacity-mcp-source
+cd audacity-tools-source
 qt=/absolute/path/to/Qt/6.10.1/macos
 scripts/build-project-worker.sh ../audacity-upstream ../audacity-build "$qt"
 ../audacity-build/project-worker/audacity-project-worker --protocol-version
@@ -51,18 +51,18 @@ executable bits and contents against a SHA-256 digest pinned in
 recursive submodules. Keep the extraction separate from the build directory. If the
 check fails, verify the downloads and extract into a new empty directory.
 
-To rebuild the portable launcher too, stay in `audacity-mcp-source` and pass
+To rebuild the portable launcher too, stay in `audacity-tools-source` and pass
 the directory containing the two Qt source archives. Those archives supply
 license texts for packaging. The worker still needs the installed Qt SDK.
 
 ```sh
 scripts/build-macos-portable.sh ../audacity-build/project-worker/audacity-project-worker \
-  "$qt" .. dist/audacity-desktop-mcp
+  "$qt" .. dist/audacity-cli
 ```
 
 ### Build from a Git checkout
 
-From an Audacity MCP checkout, clone the pinned Audacity release and its
+From an Audacity Tools checkout, clone the pinned Audacity release and its
 submodules. The build checks the checkout's own Git revision.
 
 ```sh
@@ -71,7 +71,7 @@ git -C audacity-upstream submodule update --init --recursive --depth 1
 qt=/absolute/path/to/Qt/6.10.1/macos
 scripts/build-project-worker.sh audacity-upstream audacity-build "$qt"
 scripts/build-macos-portable.sh audacity-build/project-worker/audacity-project-worker \
-  "$qt" dist/qt-source dist/audacity-desktop-mcp
+  "$qt" dist/qt-source dist/audacity-cli
 ```
 
 This builds one executable for the host's architecture. GitHub Actions builds
@@ -80,7 +80,14 @@ launchers into one universal binary. It also publishes the corresponding Go,
 Audacity and Qt source archives. Use `project-licenses` to display the embedded
 notices.
 
-A plain `go build ./cmd/audacity-desktop-mcp` makes a development launcher.
+A plain build makes a development launcher. The two command names use
+the same executable.
+
+```sh
+mkdir -p dist
+scripts/build-launcher.sh -o dist/audacity-cli
+ln -sfn audacity-cli dist/audacity-mcp
+```
 Set `AUDACITY_PROJECT_WORKER` to the worker path to use a separately built
 worker and its libraries with either launcher. The plain build also looks
 for `audacity-project-worker` beside the launcher when the variable is unset.
@@ -106,7 +113,7 @@ Keep the build directory and Qt libraries in place when using this override.
 }
 ```
 
-Run `audacity-desktop-mcp projects manifest.json` or pass the same object to
+Run `audacity-cli projects manifest.json` or pass the same object to
 `audacity_process_projects` with file output enabled. A job with all outputs
 omitted inspects the saved project. The read-only `audacity_inspect_projects`
 tool accepts an `inputs` array and optional `workers`, `recover_autosave` and
@@ -356,7 +363,7 @@ with local diagnostics enabled.
 
 ```sh
 debug_dir="$(mktemp -d)"
-AUDACITY_PROJECT_DEBUG_DIR="$debug_dir" ./audacity-desktop-mcp projects manifest.json
+AUDACITY_PROJECT_DEBUG_DIR="$debug_dir" ./audacity-cli projects manifest.json
 ```
 
 Each failed worker run or protocol check can write one

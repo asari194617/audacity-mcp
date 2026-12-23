@@ -5,7 +5,7 @@
   <key>CFBundleIdentifier</key>
   <string>com.github.asari194617.audacity-mcp</string>
   <key>CFBundleName</key>
-  <string>Audacity MCP</string>
+  <string>Audacity Tools</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Capture audio from an explicitly selected input device when requested.</string>
 </dict>

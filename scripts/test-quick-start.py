@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import wave
 
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def example(command):
     # Use the exact documented input without executing shell code from Markdown.
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    _, start, rest = readme.partition(f"audacity-desktop-mcp {command} - <<'JSON'\n")
+    _, start, rest = readme.partition(f"audacity-cli {command} - <<'JSON'\n")
     manifest, end, _ = rest.partition("\nJSON\n")
     assert start and end, f"Missing {command} quick start"
     return manifest
@@ -34,7 +35,15 @@ def check_examples(cli, tag, revision, portable):
         worker.write_text('#!/bin/sh\ntouch "$0-started"\n', encoding="utf-8")
         worker.chmod(0o700)
         env = dict(os.environ, AUDACITY_PROJECT_WORKER=str(worker))
-        build = cli_call(cli, "--version", environment=env)
+        modern = Path(cli).name == "audacity-cli"
+        build = cli_call(cli, "--version", *(["--json"] if modern else []), environment=env)
+        if modern:
+            mcp = Path(cli).with_name("audacity-mcp")
+            for executable in (cli, mcp):
+                for flag in ("-v", "--version"):
+                    run = subprocess.run([executable, flag], env=env, capture_output=True, text=True, check=True)
+                    assert not run.stderr and run.stdout == f"{Path(executable).name} version {build['version']}\n", run
+                    assert cli_call(executable, flag, "--json", environment=env) == build
         assert not Path("worker-started").exists(), "--version started a worker"
         assert not tag or build["version"] == tag, build
         assert not revision or build["revision"] == revision, build
@@ -57,7 +66,7 @@ def check_examples(cli, tag, revision, portable):
         result = cli_call(cli, "projects", "-", stdin=example("projects"))
         assert result["status"] == "succeeded", result
 
-    if tag in {"v0.4.0", "v0.4.1"}:
+    if tag in {"v0.4.0", "v0.4.1", "v0.4.2"}:
         generated = {
             "jobs": [{
                 "output": "generated.wav",
@@ -84,12 +93,12 @@ def check_examples(cli, tag, revision, portable):
         names = {tool["name"] for tool in client.send("tools/list")["tools"]}
         assert "audacity_process_batch" in names, names
         assert ("audacity_invoke_menu" in names) == legacy, names
-        if tag in {"v0.4.0", "v0.4.1"}:
+        if tag in {"v0.4.0", "v0.4.1", "v0.4.2"}:
             assert {
                 "audacity_waveform", "audacity_spectrogram", "audacity_project_history",
                 "audacity_transport", "audacity_record_audio", "audacity_apply_audio_unit",
             } <= names, names
-        if tag == "v0.4.1":
+        if tag in {"v0.4.1", "v0.4.2"}:
             capabilities = client.call("audacity_capabilities")["structuredContent"]
             assert {"create_import", "export_settings", "envelope_edits"} <= set(
                 capabilities["projects"]["worker"]["features"]

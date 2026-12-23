@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/recording"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/recording"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

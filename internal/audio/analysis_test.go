@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 func analysisSine(rate, frames, hz int, amplitudes ...float64) []float32 {

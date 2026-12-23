@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 revision="$(git rev-parse --verify HEAD)"
-binary=dist/audacity-desktop-mcp
+binary=dist/audacity-cli
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
@@ -23,13 +23,13 @@ trap 'rm -rf "$staging"' EXIT
             exit 1
         fi
         # Replace the temporary slice path on the first line with the release executable name.
-        sed "1s|^[^:]*:|audacity-desktop-mcp:|" "$staging/build-info"
+        sed "1s|^[^:]*:|audacity-cli:|" "$staging/build-info"
     done
 } > "$staging/dependency-inventory.txt"
 
-tar -czf dist/audacity-mcp-macos-universal.tar.gz -C dist audacity-desktop-mcp LICENSES.txt
-tar -xzf dist/audacity-mcp-macos-universal.tar.gz -C "$staging"
-checks=(--cli "$staging/audacity-desktop-mcp" --revision "$revision")
+tar -czf dist/audacity-tools-macos-universal.tar.gz -C dist audacity-cli audacity-mcp LICENSES.txt
+tar -xzf dist/audacity-tools-macos-universal.tar.gz -C "$staging"
+checks=(--cli "$staging/audacity-cli" --revision "$revision")
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     checks+=(--portable)
 fi
@@ -41,6 +41,6 @@ scripts/package-source.sh "$revision"
 mv "$staging/dependency-inventory.txt" dist/dependency-inventory.txt
 (
     cd dist
-    shasum -a 256 audacity-mcp-macos-universal.tar.gz audacity-mcp-source.tar.gz dependency-inventory.txt > SHA256SUMS
+    shasum -a 256 audacity-tools-macos-universal.tar.gz audacity-tools-source.tar.gz dependency-inventory.txt > SHA256SUMS
     shasum -a 256 -c SHA256SUMS
 )

@@ -6,7 +6,7 @@ Both ordinary and generator jobs can appear together in one independent batch.
 No Audacity session or project worker is required.
 
 ```sh
-audacity-desktop-mcp batch - <<'JSON'
+audacity-cli batch - <<'JSON'
 {
   "jobs": [
     {"id": "calibration", "output": "tone.wav", "generator": {
@@ -40,7 +40,7 @@ tone on a new track at 1.25 seconds in a new Audacity project, run the
 paths.
 
 ```sh
-audacity-desktop-mcp projects - <<'JSON'
+audacity-cli projects - <<'JSON'
 {
   "jobs": [{
     "create_sample_rate": 48000,

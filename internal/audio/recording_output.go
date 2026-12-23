@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 // RecordingOutput checks a new recording destination and pins it in a

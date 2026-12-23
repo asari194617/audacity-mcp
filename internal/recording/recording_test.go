@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 type controlledInput struct {

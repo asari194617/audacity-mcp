@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 const audioUnitOperationTimeout = audioUnitOperationTimeoutMS * time.Millisecond

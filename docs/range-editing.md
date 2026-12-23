@@ -17,7 +17,7 @@ All positions are in seconds on the current timeline, rounded to the nearest sam
 
 ## Audio files
 
-Pass `range_edits` to `audacity_process_batch` or to the existing `audacity-desktop-mcp batch` JSON manifest. For example, this deletes two pauses, inserts silence, and copies material to the beginning of the edited timeline:
+Pass `range_edits` to `audacity_process_batch` or to the existing `audacity-cli batch` JSON manifest. For example, this deletes two pauses, inserts silence, and copies material to the beginning of the edited timeline:
 
 ```json
 {
@@ -62,7 +62,7 @@ Use an entry in `edits` with the selected zero-based audio track index and a `ra
 }
 ```
 
-Send the example to `audacity_process_projects` or `audacity-desktop-mcp projects`. Use the track indices as they exist at the start of the edit. The optional `additional_tracks` list applies the same operation to distinct audio tracks in synchronization. This list and `track` must reference audio tracks with the same sample rate, which is used to round the timeline positions. Unselected tracks and label tracks keep their positions. For `copy_from_range` only, `source_track` can identify a different audio track to copy; the source's rate and channel count must match each target. Its selection is captured before editing any target. Without `source_track`, each target uses its own selected material. All bounds are measured relative to the project's audio timeline, including gaps and shorter tracks.
+Send the example to `audacity_process_projects` or `audacity-cli projects`. Use the track indices as they exist at the start of the edit. The optional `additional_tracks` list applies the same operation to distinct audio tracks in synchronization. This list and `track` must reference audio tracks with the same sample rate, which is used to round the timeline positions. Unselected tracks and label tracks keep their positions. For `copy_from_range` only, `source_track` can identify a different audio track to copy; the source's rate and channel count must match each target. Its selection is captured before editing any target. Without `source_track`, each target uses its own selected material. All bounds are measured relative to the project's audio timeline, including gaps and shorter tracks.
 
 Range edits operate on whole, explicitly selected wave tracks. Ungroup any grouped clips on participating tracks before applying them so a range edit can never split a clip group across tracks. A project range edit is a separate entry from a clip edit, track state edit, or other operation. Split deletions and ripple deletions preserve surviving clip audio through trimming; inserting or pasting creates clip boundaries where needed, and copying across gaps preserves whitespace. Silence is destructive to the samples inside intersecting clips. Native Audacity may render an affected clip's pitch or speed before silencing it. Saved project duration derives from the last visible clip, so trailing gaps with no audio do not extend it.
 

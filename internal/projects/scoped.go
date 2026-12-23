@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 var sqliteSidecars = []string{"-wal", "-shm", "-journal"}

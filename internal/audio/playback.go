@@ -7,7 +7,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
 )
 
 // MaxPlaybackPCMBytes bounds the decoded in-memory playback snapshot.

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 

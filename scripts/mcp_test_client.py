@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 import os
+from pathlib import Path
 import select
 import subprocess
 import time
@@ -64,11 +65,18 @@ class MCPClient:
         return self.send("tools/call", params, error_code=error_code, on_progress=on_progress)
 
 
+def mcp_command(cli, *flags):
+    path = Path(cli)
+    if path.name == "audacity-cli":
+        return [path.with_name("audacity-mcp"), *flags]
+    return [cli, "serve", *flags]
+
+
 @contextmanager
 def mcp_client(cli, environment, *serve_flags, name, timeout=10):
     # Inherit stderr so server diagnostics are visible even if its protocol fails.
     with subprocess.Popen(
-        [cli, "serve", *serve_flags],
+        mcp_command(cli, *serve_flags),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env=environment,

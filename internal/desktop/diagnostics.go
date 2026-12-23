@@ -3,7 +3,7 @@ package desktop
 import (
 	"errors"
 
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
 )
 
 // Backend diagnostics can contain process or system detail. Preserve their

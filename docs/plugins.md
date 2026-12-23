@@ -7,7 +7,7 @@ response limits, offline Audio Unit subtypes, file-output permission, and
 saved-project worker compatibility.
 
 ```sh
-audacity-desktop-mcp plugins
+audacity-cli plugins
 ```
 
 The default registry is the file `known_audio_plugins.json` in
@@ -61,7 +61,7 @@ component supplies no factory presets. Discovery uses the requested source
 sample rate and channel count, so use the same settings when rendering.
 
 ```sh
-audacity-desktop-mcp audio-unit-info --sample-rate 48000 --channels 2 lpas
+audacity-cli audio-unit-info --sample-rate 48000 --channels 2 lpas
 ```
 
 For an explicitly selected third-party `aufx` Audio Unit, specify both the
@@ -74,7 +74,7 @@ attempts to initialize the unit with matching mono or stereo input and output
 streams. This command illustrates a hypothetical installed effect:
 
 ```sh
-audacity-desktop-mcp audio-unit-info --manufacturer Tst1 --sample-rate 48000 --channels 2 gain
+audacity-cli audio-unit-info --manufacturer Tst1 --sample-rate 48000 --channels 2 gain
 ```
 
 Third-party effects execute in a disposable child process, with a ten-second
@@ -109,7 +109,7 @@ returned by discovery. Example `unit.json`:
 ```
 
 ```sh
-audacity-desktop-mcp apply-audio-unit unit.json
+audacity-cli apply-audio-unit unit.json
 ```
 
 The MCP equivalent is `audacity_apply_audio_unit` with the same JSON object.
