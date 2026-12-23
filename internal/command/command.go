@@ -22,6 +22,8 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   --version                            Show the build version, revision and bundled runtime status
   probe WAV                            Inspect a WAV file header
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
+  waveform [OPTIONS] WAV               Read downsampled waveform peak envelopes
+  spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
   batch [MANIFEST.json|-]              Process independent WAV or generator jobs in parallel
@@ -106,6 +108,10 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "waveform":
+		return app.waveform(ctx, args[1:], out, diagnostics)
+	case "spectrogram":
+		return app.spectrogram(ctx, args[1:], out, diagnostics)
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")

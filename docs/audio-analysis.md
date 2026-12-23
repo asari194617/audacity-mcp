@@ -1,7 +1,8 @@
 # Measure WAV levels
 
 Run the read-only scan on a source or rendered WAV. Use `probe` for a faster
-header-only check of duration, format and speaker positions.
+header-only check of duration, format and speaker positions. For visual data,
+see [waveform envelopes and spectrograms](waveform-spectrogram.md).
 
 ```sh
 audacity-desktop-mcp analyze source.wav

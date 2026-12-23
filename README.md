@@ -146,12 +146,14 @@ using a `generator` object in place of the input path.
 ### WAV inspection and output in v0.3.0
 
 Check the format, [measure levels](docs/audio-analysis.md)
-and [find pauses](docs/silence.md). These commands leave the file unchanged.
+and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
 
 ```sh
 audacity-desktop-mcp probe source.wav
 audacity-desktop-mcp analyze source.wav
 audacity-desktop-mcp detect-silence --threshold-dbfs -40 --min-duration-seconds 0.5 source.wav
+audacity-desktop-mcp waveform --bins 256 source.wav
+audacity-desktop-mcp spectrogram --fft-size 1024 --hop-frames 512 source.wav
 ```
 
 To hear a short section before rendering a full edit, add a
@@ -279,6 +281,8 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
 | `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
+| `audacity_waveform` | Reads a downsampled, per-channel waveform envelope |
+| `audacity_spectrogram` | Reads a bounded page of per-channel time-frequency spectra |
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
