@@ -326,8 +326,10 @@ variables when adding the new path.
 Start a fresh Codex session and use `/mcp` to see the registration. The tool
 list and scoped access example below apply to `v0.4.2`. Call
 `audacity_capabilities` before selecting a workflow. Check `tools/list`
-for batch schemas, WAV effect parameters, and project edit constraints. Use
-absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
+for batch schemas, WAV effect parameters, and project edit constraints. If the
+client hides nested job fields, server builds with `audacity_describe_batch`
+expose [batch schemas and examples directly](docs/mcp-setup.md#discover-batch-arguments).
+Use absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
 full configurations, worker environment setup, and requests for each workflow.
 
 | Tool | What it does |

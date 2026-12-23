@@ -113,6 +113,35 @@ native output are excluded. The report also lists file formats, limits,
 desktop Accessibility, and the active `filesystem_scope`. Inspect each
 job's outcome for file-specific results.
 
+## Discover batch arguments
+
+Some MCP clients reduce complex nested input schemas to generic job arrays.
+For server builds exposing `audacity_describe_batch` in `tools/list`, retrieve
+the argument schema and examples directly through MCP even when the client
+does not display nested fields. The tool works with either file-output or
+read-only registration and does not open any files.
+
+```jsonl
+{"jsonrpc":"2.0","id":"batch-arguments","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_batch"}}}
+{"jsonrpc":"2.0","id":"generator-fields","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_batch","field":"jobs.generator"}}}
+{"jsonrpc":"2.0","id":"clip-members","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_projects","field":"jobs.edits.clip_edit.members"}}}
+```
+
+Parse `result.structuredContent.schema_json` as JSON to read the same schema
+that `tools/list` advertises. Both this field and each example's
+`arguments_json` are strings, so clients with limited nested-schema support
+can retain the full JSON. Omit `field` to return the entire argument schema
+and example requests. For a smaller response, choose a dot-separated property
+path; the tool traverses array items automatically. Constraints on enclosing
+objects can still apply, so consult the complete schema for cross-field
+requirements.
+
+Replace the absolute paths in the examples with paths appropriate to the
+session. Use `file_output_enabled` to see whether the batch tools are
+registered and `audacity_capabilities` to check worker, codec and scope
+availability. Use `dry_run` to validate the resulting batch before publishing
+outputs.
+
 ## WAV processing
 
 When `wav.inspect.available` is true, probe the source for its sample rate and
