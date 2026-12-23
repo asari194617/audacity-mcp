@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -58,6 +59,54 @@ std::optional<double> numericEditField(const QJsonObject& object, const char* ke
     return value;
 }
 
+RangeEdit parseRangeEdit(const QJsonValue& field, int track)
+{
+    if (!field.isObject()) {
+        throw std::runtime_error("range_edit must be an object");
+    }
+    const auto object = field.toObject();
+    const auto maximum = std::numeric_limits<double>::max();
+    RangeEdit edit{
+        object.value("type").toString(),
+        numericEditField(object, "start_seconds", 0, maximum),
+        numericEditField(object, "end_seconds", 0, maximum),
+        numericEditField(object, "at_seconds", 0, maximum),
+        numericEditField(object, "duration_seconds", 0, maximum),
+        {},
+        std::nullopt,
+    };
+    const auto rangeOnly = edit.type == "delete" || edit.type == "split_delete" || edit.type == "silence";
+    const auto insert = edit.type == "insert_silence";
+    const auto transfer = edit.type == "copy_from_range" || edit.type == "cut_and_paste";
+    if ((!rangeOnly && !insert && !transfer)
+        || ((rangeOnly || transfer) && (!edit.start || !edit.end || *edit.start >= *edit.end || edit.duration))
+        || (rangeOnly && edit.at) || (transfer && !edit.at)
+        || (insert && (edit.start || edit.end || !edit.at || !edit.duration || *edit.duration <= 0))) {
+        throw std::runtime_error("invalid range edit parameters");
+    }
+    if (object.contains("additional_tracks")) {
+        const auto targets = object.value("additional_tracks");
+        if (!targets.isArray() || targets.toArray().size() >= maxEdits) {
+            throw std::runtime_error("invalid additional_tracks");
+        }
+        for (const auto value : targets.toArray()) {
+            const auto target = value.toInt(-1);
+            if (target < 0 || target == track || std::find(edit.additionalTracks.begin(),
+                    edit.additionalTracks.end(), target) != edit.additionalTracks.end()) {
+                throw std::runtime_error("additional_tracks must be distinct nonnegative indices");
+            }
+            edit.additionalTracks.push_back(target);
+        }
+    }
+    if (object.contains("source_track")) {
+        edit.sourceTrack = object.value("source_track").toInt(-1);
+        if (edit.type != "copy_from_range" || *edit.sourceTrack < 0) {
+            throw std::runtime_error("invalid copy source track");
+        }
+    }
+    return edit;
+}
+
 Edit parseEdit(const QJsonValue& field)
 {
     if (!field.isObject()) {
@@ -79,10 +128,17 @@ Edit parseEdit(const QJsonValue& field)
     const auto pan = numericEditField(object, "pan", -1, 1);
     const auto mute = booleanField(object, "mute");
     const auto split = numericEditField(object, "split_at_seconds", 0, std::numeric_limits<double>::max());
-    if (!name && !gain && !pan && !mute && !split) {
+    std::optional<RangeEdit> rangeEdit;
+    if (object.contains("range_edit")) {
+        if (name || gain || pan || mute || split) {
+            throw std::runtime_error("range_edit must be a separate edit operation");
+        }
+        rangeEdit = parseRangeEdit(object.value("range_edit"), track);
+    }
+    if (!name && !gain && !pan && !mute && !split && !rangeEdit) {
         throw std::runtime_error("each edit requires at least one operation");
     }
-    return {track, name, gain, pan, mute, split};
+    return {track, name, gain, pan, mute, split, rangeEdit};
 }
 
 Request parseRequest(const QJsonObject& object)
@@ -215,6 +271,7 @@ void writeResponse(const QString& path, const Response& response)
     QJsonObject result{
         {"sample_rate", response.sampleRate},
         {"supports_preflight_edits", true},
+        {"supports_range_edits", true},
         {"tracks", tracks},
     };
     if (!response.stem || !response.stem->track) {

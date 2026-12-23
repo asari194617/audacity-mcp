@@ -20,6 +20,9 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 	validation.Record("wav_header", err)
 	if err != nil {
 		validation.Skip("trim", "prerequisite_failed")
+		if len(job.RangeEdits) > 0 {
+			validation.Skip("range_edits", "prerequisite_failed")
+		}
 		validation.Skip("effects", "prerequisite_failed")
 		skipWAVOutput(&validation, job.Preview)
 	} else {
@@ -31,11 +34,30 @@ func (e *Engine) validateWAV(ctx context.Context, job Job) (JobResult, error) {
 		start, end, trimErr := frameRange(w, job)
 		if trimErr != nil {
 			validation.Record("trim", jobs.WithCode(jobs.InvalidJob, trimErr))
+			if len(job.RangeEdits) > 0 {
+				validation.Skip("range_edits", "prerequisite_failed")
+			}
 			skipWAVOutput(&validation, job.Preview)
 		} else {
 			effectFrames = end - start
 			validation.Record("trim", nil)
-			result.Frames = validateWAVOutput(&validation, w, effectFrames, job.Preview)
+			var rangeErr error
+			if len(job.RangeEdits) > 0 {
+				var editedFrames int64
+				_, editedFrames, rangeErr = buildTimeline(w, start, end, job.RangeEdits)
+				if rangeErr != nil {
+					rangeErr = jobs.WithCode(jobs.InvalidJob, rangeErr)
+				}
+				validation.Record("range_edits", rangeErr)
+				if rangeErr == nil {
+					effectFrames = editedFrames
+				}
+			}
+			if rangeErr != nil {
+				skipWAVOutput(&validation, job.Preview)
+			} else {
+				result.Frames = validateWAVOutput(&validation, w, effectFrames, job.Preview)
+			}
 		}
 		if len(job.Effects) > MaxEffects {
 			validation.Skip("effects", "prerequisite_failed")

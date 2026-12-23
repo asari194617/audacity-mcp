@@ -28,6 +28,7 @@
 #include "mod-pcm/ExportPCM.h"
 
 #include "runtime.h"
+#include "range-edits.h"
 #include "snapshot.h"
 
 namespace project_worker {
@@ -103,6 +104,10 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
             throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
         }
         auto& track = *tracks[edit.track];
+        if (edit.rangeEdit) {
+            range_edits::apply(tracks, edit.track, *edit.rangeEdit, index);
+            continue;
+        }
         if (edit.name) {
             track.SetName(wxPath(*edit.name));
         }

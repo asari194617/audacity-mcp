@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,6 +55,18 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if err != nil {
 		writeWorkerLog(e.debugDir, "decode worker response", err, &stdout, &stderr)
 		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, diagnostic.Wrap("could not decode Audacity worker response", err))
+	}
+	if !decoded.SupportsRangeEdits {
+		for _, edit := range request.Edits {
+			if edit.RangeEdit != nil {
+				return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support range edits; update the worker"))
+			}
+		}
+		for _, edit := range request.PreflightEdits {
+			if edit.RangeEdit != nil {
+				decoded.SupportsPreflightEdits = false
+			}
+		}
 	}
 	return decoded.jobResult(), nil
 }

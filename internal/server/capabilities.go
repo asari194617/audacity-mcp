@@ -8,6 +8,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/headless"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/timeline"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -22,6 +23,7 @@ type wavCapabilities struct {
 	Process       availability `json:"process"`
 	InputFormats  []string     `json:"input_formats"`
 	OutputFormats []string     `json:"output_formats"`
+	RangeEdits    []string     `json:"range_edits"`
 	Limits        audio.Limits `json:"limits"`
 }
 
@@ -89,6 +91,7 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 				Process:       writeAvailability(wavProcess, options.FileOutput, fileSetup),
 				InputFormats:  []string{"RIFF/WAVE PCM 16-bit", "RIFF/WAVE PCM 24-bit", "RIFF/WAVE PCM 32-bit", "RIFF/WAVE IEEE float 32-bit"},
 				OutputFormats: []string{"RIFF/WAVE IEEE float 32-bit"},
+				RangeEdits:    timeline.Types(),
 				Limits:        engine.Limits(),
 			},
 			Projects: projectCapabilities{

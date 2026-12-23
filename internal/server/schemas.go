@@ -9,6 +9,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/audio"
 	"github.com/asari194617/audacity-mcp/internal/filters"
 	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-mcp/internal/timeline"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -76,7 +77,7 @@ func wavBatchSchema() *jsonschema.Schema {
 	job["end_seconds"].Minimum = jsonschema.Ptr(0.)
 	job["end_seconds"].Description = "Trim end in seconds from the source beginning. Omit or use null to end at the source duration. Bounds are rounded to the nearest frame."
 	preview := job["preview"]
-	preview.Description = "Write only this interval after effects. Both bounds are in seconds from the trim start and must be within the trimmed clip. The rounded end must be at least one frame after the rounded start. Earlier frames are processed for filter history. Omit or use null for the whole clip."
+	preview.Description = "Write only this interval after effects. Both bounds are in seconds from the edited timeline start and must be within the edited clip. The rounded end must be at least one frame after the rounded start. Earlier frames are processed for filter history. Omit or use null for the whole clip."
 	preview.Required = []string{"start_seconds", "end_seconds"}
 	for _, name := range preview.Required {
 		bound := preview.Properties[name]
@@ -86,11 +87,50 @@ func wavBatchSchema() *jsonschema.Schema {
 	preview.Properties["end_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
 	preview.Properties["start_seconds"].Description = "Inclusive preview start, rounded to the nearest frame."
 	preview.Properties["end_seconds"].Description = "Exclusive preview end, rounded to the nearest frame."
+	rangeEdits := job["range_edits"]
+	rangeEdits.Description = "Ordered edits on the current timeline, after trimming and before effects."
+	rangeEdits.MaxItems = jsonschema.Ptr(timeline.MaxEdits)
+	describeRangeEdit(rangeEdits.Items)
 	job["effects"].Description = "Apply these effects in order after trimming. Omit or use an empty array for no effects."
 	job["effects"].MaxItems = jsonschema.Ptr(audio.MaxEffects)
 	describeEffect(job["effects"].Items)
 	describeNormalization(job["normalization"])
 	return schema
+}
+
+func describeRangeEdit(schema *jsonschema.Schema) {
+	fields := schema.Properties
+	for _, name := range timeline.Types() {
+		fields["type"].Enum = append(fields["type"].Enum, name)
+	}
+	for _, name := range []string{"start_seconds", "end_seconds", "at_seconds", "duration_seconds"} {
+		fields[name].Minimum = jsonschema.Ptr(0.)
+	}
+	fields["duration_seconds"].ExclusiveMinimum = jsonschema.Ptr(0.)
+	for _, kind := range timeline.Types() {
+		required := []string{"start_seconds", "end_seconds"}
+		switch kind {
+		case timeline.InsertSilence:
+			required = []string{"at_seconds", "duration_seconds"}
+		case timeline.CopyFromRange, timeline.CutAndPaste:
+			required = append(required, "at_seconds")
+		}
+		variant := &jsonschema.Schema{
+			Properties: map[string]*jsonschema.Schema{"type": {Const: jsonschema.Ptr[any](kind)}},
+			Required:   append([]string{"type"}, required...),
+		}
+		for _, field := range []string{"start_seconds", "end_seconds", "at_seconds", "duration_seconds"} {
+			if slices.Contains(required, field) {
+				variant.Properties[field] = &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
+			} else {
+				variant.Properties[field] = &jsonschema.Schema{Type: "null"}
+			}
+		}
+		if fields["source_track"] != nil && kind != timeline.CopyFromRange {
+			variant.Properties["source_track"] = &jsonschema.Schema{Type: "null"}
+		}
+		schema.OneOf = append(schema.OneOf, variant)
+	}
 }
 
 func describeNormalization(schema *jsonschema.Schema) {
@@ -203,6 +243,11 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["mute"].Description = "Set the track mute state. Use false to unmute."
 	fields["split_at_seconds"].Description = "Time in seconds on the project timeline. The point must be inside a clip on the selected audio track."
 	fields["split_at_seconds"].Minimum = jsonschema.Ptr(0.)
+	fields["range_edit"].Description = "Apply one timeline edit to the selected wave track and optionally additional tracks."
+	describeRangeEdit(fields["range_edit"])
+	fields["range_edit"].Properties["additional_tracks"].MaxItems = jsonschema.Ptr(projects.MaxEdits - 1)
+	fields["range_edit"].Properties["additional_tracks"].Items.Minimum = jsonschema.Ptr(0.)
+	fields["range_edit"].Properties["source_track"].Minimum = jsonschema.Ptr(0.)
 	edit.Description = "Supply a track index and at least one non-null operation."
 	for _, field := range edit.PropertyOrder {
 		if field != "track" {

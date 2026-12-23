@@ -69,6 +69,7 @@ and at least one operation.
 | `pan` | Finite number from −1 to 1, inclusive. |
 | `mute` | Boolean, including explicit false. |
 | `split_at_seconds` | Finite nonnegative number. The position must be inside a clip on the selected track. |
+| `range_edit` | An ordered [time-range operation](range-editing.md#saved-projects), supplied separately from other operations. |
 
 The worker validates the request before opening a snapshot. Track existence and
 whether a split is inside a clip are checked against the opened project.
@@ -93,6 +94,7 @@ response file supplies the authoritative result.
 | --- | --- | --- |
 | `sample_rate` | Required positive number | Project sample rate in Hz. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
+| `supports_range_edits` | Optional boolean | True when the worker understands `range_edit`. The coordinator requires this acknowledgement before publication and skips range preflight findings without it. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
 | `eligibility` | Optional object | `save_project` and `export_wav` checks, each with `supported` and an optional `reason` and `message` when blocked. |
@@ -124,7 +126,9 @@ the second edit selected an audio track that the project does not contain.
 `edit_index` is the zero-based position of the first rejected edit in the
 request. The coordinator accepts `track_not_found` for a missing audio track
 and `invalid_split_point` for a split outside a clip or on its boundary. The
-latter requires a `split_at_seconds` operation at that index. Both reasons
+latter requires a `split_at_seconds` operation at that index. An
+`invalid_range_edit` error requires a `range_edit` at that index and indicates
+invalid timeline bounds or incompatible or grouped audio tracks. These reasons
 require an in-range integer index. The coordinator supplies the public error
 message and never publishes staged files after a failed exit.
 

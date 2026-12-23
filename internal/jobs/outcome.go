@@ -33,6 +33,7 @@ const (
 	WorkerFailed       Code = "worker_failed"
 	TrackNotFound      Code = "track_not_found"
 	InvalidSplitPoint  Code = "invalid_split_point"
+	InvalidRangeEdit   Code = "invalid_range_edit"
 	RequestCanceled    Code = "canceled"
 	DeadlineExceeded   Code = "deadline_exceeded"
 )

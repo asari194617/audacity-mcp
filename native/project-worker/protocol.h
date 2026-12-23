@@ -13,6 +13,16 @@ namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
 inline constexpr int protocolVersion = 1;
 
+struct RangeEdit {
+    QString type;
+    std::optional<double> start;
+    std::optional<double> end;
+    std::optional<double> at;
+    std::optional<double> duration;
+    std::vector<int> additionalTracks;
+    std::optional<int> sourceTrack;
+};
+
 struct Edit {
     int track;
     std::optional<QString> name;
@@ -20,6 +30,7 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<RangeEdit> rangeEdit;
 };
 
 struct EditError final : std::runtime_error {

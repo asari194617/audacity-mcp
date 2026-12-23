@@ -144,6 +144,7 @@ and high-pass, amplify, invert, and linear fades. Consult `effects` for paramete
 
 Check the format, [measure levels](docs/audio-analysis.md)
 and [find pauses](docs/silence.md). These commands leave the file unchanged.
+Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
 audacity-desktop-mcp probe source.wav

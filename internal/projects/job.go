@@ -113,6 +113,15 @@ func validateJob(job Job) error {
 		return fmt.Errorf("up to %d edits are supported, and edits require an output path", MaxEdits)
 	}
 	for _, edit := range job.Edits {
+		if edit.RangeEdit != nil {
+			if edit.Name != nil || edit.GainDB != nil || edit.Pan != nil || edit.Mute != nil || edit.SplitAtSeconds != nil {
+				return errors.New("range_edit must be a separate edit operation")
+			}
+			if err := validateRangeEdit(edit.Track, edit.RangeEdit); err != nil {
+				return err
+			}
+			continue
+		}
 		if edit.Track == nil || *edit.Track < 0 || *edit.Track > math.MaxInt32 ||
 			(edit.Name == nil && edit.GainDB == nil && edit.Pan == nil && edit.Mute == nil && edit.SplitAtSeconds == nil) {
 			return errors.New("each edit requires a nonnegative track index and at least one operation")

@@ -21,12 +21,13 @@ const (
 )
 
 type Edit struct {
-	Track          *int     `json:"track"`
-	Name           *string  `json:"name,omitempty"`
-	GainDB         *float64 `json:"gain_db,omitempty"`
-	Pan            *float64 `json:"pan,omitempty"`
-	Mute           *bool    `json:"mute,omitempty"`
-	SplitAtSeconds *float64 `json:"split_at_seconds,omitempty"`
+	Track          *int       `json:"track"`
+	Name           *string    `json:"name,omitempty"`
+	GainDB         *float64   `json:"gain_db,omitempty"`
+	Pan            *float64   `json:"pan,omitempty"`
+	Mute           *bool      `json:"mute,omitempty"`
+	SplitAtSeconds *float64   `json:"split_at_seconds,omitempty"`
+	RangeEdit      *RangeEdit `json:"range_edit,omitempty"`
 }
 
 type Job struct {
