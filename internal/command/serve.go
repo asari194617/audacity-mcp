@@ -27,8 +27,7 @@ func (app App) RunMCP(ctx context.Context, args []string, out, diagnostics io.Wr
 		flags.SetOutput(out)
 	}
 	fileOutput := flags.Bool("enable-file-output", false, "expose headless processing and playback tools")
-	desktopWrites := flags.Bool("enable-desktop-writes", false, "expose desktop menu dispatch")
-	allWrites := flags.Bool("enable-writes", false, "enable both write permissions (compatibility)")
+	legacyWrites := flags.Bool("enable-writes", false, "alias for --enable-file-output (compatibility)")
 	var readRoots, outputRoots []string
 	flags.Func("read-root", "allow headless reads under this absolute directory (repeatable)", func(path string) error {
 		readRoots = append(readRoots, path)
@@ -54,10 +53,7 @@ func (app App) RunMCP(ctx context.Context, args []string, out, diagnostics io.Wr
 		return 2
 	}
 	defer policy.Close()
-	options := server.Options{
-		FileOutput:    *fileOutput || *allWrites,
-		DesktopWrites: *desktopWrites || *allWrites,
-	}
+	options := server.Options{FileOutput: *fileOutput || *legacyWrites}
 	if err := app.Serve(ctx, options, policy); err != nil {
 		fmt.Fprintln(diagnostics, "audacity-mcp:", err)
 		return 1

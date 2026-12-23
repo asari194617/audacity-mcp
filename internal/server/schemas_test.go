@@ -12,7 +12,6 @@ import (
 
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/command"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/server"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -27,7 +26,7 @@ func connectJobClient(t *testing.T, app command.App) *mcp.ClientSession {
 func connectTestClient(t *testing.T, app command.App, enableWrites bool) *mcp.ClientSession {
 	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, enableWrites)
+	service := server.New(app.Audio, app.Projects, enableWrites)
 	session, err := service.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)

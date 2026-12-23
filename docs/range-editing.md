@@ -70,6 +70,6 @@ Range edits operate on whole, explicitly selected wave tracks. Ungroup any group
 
 `audacity_capabilities` reports WAV range edit types and job limits, and the project worker's `range_edits` feature indicates support for project range editing. A project worker that does not acknowledge that feature cannot publish a range-edited project. Use a compatible worker from the same installation.
 
-File output must be enabled for the MCP processing tools, and all inputs and outputs use the configured filesystem scope. The existing no-overwrite publication behavior applies. No desktop-write permission is needed.
+File output must be enabled for the MCP processing tools, and all inputs and outputs use the configured filesystem scope. The existing no-overwrite publication behavior applies.
 
 Set `dry_run` to true on the batch to validate without publishing. For WAV jobs, validation checks the range plan and resulting duration through the `range_edits` check. Invalid types, time bounds, excessive plans, or an empty result cause an `invalid_job` error. For projects, the worker applies the plan to a private snapshot for preflight. Invalid track indices produce `track_not_found`; incompatible layouts, grouped clips, and invalid timeline bounds produce `invalid_range_edit`. The result includes the edit index for runtime edit validation errors. Fix the plan and retry with new output paths if necessary. Cancellation or an unsuccessful edit never modifies the source or publishes a partially edited snapshot.

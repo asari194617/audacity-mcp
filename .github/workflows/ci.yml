@@ -8,11 +8,6 @@ on:
   schedule:
     - cron: '19 2 * * 1'
   workflow_dispatch:
-    inputs:
-      require_desktop:
-        description: Fail if Accessibility is unavailable for desktop E2E
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -293,86 +288,6 @@ jobs:
             dist/dependency-inventory.txt
             dist/SHA256SUMS
           if-no-files-found: error
-
-      - name: Read native dependency pins
-        id: pins
-        run: python3 scripts/native_pins.py github-outputs >> "$GITHUB_OUTPUT"
-      - name: Check out the pinned Audacity project engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: audacity/audacity
-          ref: ${{ steps.pins.outputs.audacity_revision }}
-          submodules: recursive
-          path: .audacity-source
-          persist-credentials: false
-      - name: Install pinned Audacity desktop for E2E
-        env:
-          AUDACITY_DESKTOP_URL: ${{ steps.pins.outputs.desktop_url }}
-          AUDACITY_DESKTOP_SHA256: ${{ steps.pins.outputs.desktop_sha256 }}
-        run: |
-          dmg="$RUNNER_TEMP/audacity.dmg"
-          curl --fail --location --retry 3 --output "$dmg" "$AUDACITY_DESKTOP_URL"
-          printf '%s  %s\n' "$AUDACITY_DESKTOP_SHA256" "$dmg" \
-            | shasum -a 256 -c
-          mount="$RUNNER_TEMP/audacity-dmg"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
-          trap 'hdiutil detach "$mount"' EXIT
-          apps=("$mount"/*.app)
-          test "${#apps[@]}" -eq 1
-          ditto "${apps[0]}" "$RUNNER_TEMP/Audacity 4.app"
-          # This runner has a fresh user profile. Start with the project window unobstructed.
-          defaults write org.audacityteam.Audacity4 application.hasCompletedFirstLaunchSetup -bool true
-          # Audacity compares this preference with the marketing version and build number.
-          info="$RUNNER_TEMP/Audacity 4.app/Contents/Info.plist"
-          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$info")"
-          build="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$info")"
-          defaults write org.audacityteam.Audacity4 application.welcomeDialogLastShownVersion -string "$version.$build"
-          defaults write org.audacityteam.Audacity4 application.welcomeDialogShowOnStartup -bool false
-          defaults write org.audacityteam.Audacity4 application.checkForUpdate -bool false
-      - name: Exercise Audacity desktop through CLI and MCP
-        timeout-minutes: 5
-        env:
-          REQUIRE_DESKTOP: ${{ inputs.require_desktop }}
-        run: |
-          command_file="$RUNNER_TEMP/audacity-gui.command"
-          out="$RUNNER_TEMP/audacity-gui.log"
-          result="$RUNNER_TEMP/audacity-gui.exit"
-          python="$(command -v python3)"
-          args=(--cli "$PWD/dist/audacity-cli"
-                --app "$RUNNER_TEMP/Audacity 4.app"
-                --without-system-audio
-                --project "$PWD/.audacity-source/src/trackedit/tests/data/testClipboard.aup4")
-          if [[ "$REQUIRE_DESKTOP" != "true" ]]; then
-            args+=(--allow-access-denied)
-          fi
-          {
-            printf '#!/bin/bash\nexec >%q 2>&1\nresult=%q\n' "$out" "$result"
-            printf '%q ' "$python" -u "$PWD/scripts/test-desktop.py" "${args[@]}"
-            printf '\n'
-            cat <<'COMMAND'
-          code=$?
-          printf '%s\n' "$code" > "$result.tmp"
-          mv "$result.tmp" "$result"
-          COMMAND
-          } > "$command_file"
-          chmod +x "$command_file"
-          # Terminal is preconfigured for Accessibility on the hosted runner image.
-          open -b com.apple.Terminal "$command_file"
-          for ((second = 0; second < 180; second++)); do
-            if [[ -f "$result" ]]; then
-              cat "$out"
-              /usr/bin/grep '^Desktop E2E:' "$out" >> "$GITHUB_STEP_SUMMARY" || true
-              if /usr/bin/grep -q 'GUI actions were skipped' "$out"; then
-                echo "::warning::Accessibility is unavailable. Only desktop denial paths were verified."
-              fi
-              status="$(cat "$result")"
-              exit "$status"
-            fi
-            sleep 1
-          done
-          if [[ -f "$out" ]]; then cat "$out"; fi
-          echo "::error::Audacity desktop E2E did not finish in the Terminal session."
-          exit 1
 
   attest:
     name: Attest macOS release files

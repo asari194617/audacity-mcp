@@ -3,7 +3,7 @@
 Waveform envelopes and time-frequency spectra can be read directly from WAV
 files without starting Audacity. The commands also work on WAVs published by
 headless project export. They return JSON for client-side visualization and
-create no files; file output and desktop writes can remain disabled.
+create no files; file output can remain disabled.
 
 For MCP, check `wav.inspect.available` in `audacity_capabilities`. The
 `wav.limits` fields `max_waveform_bins`, `max_spectrogram_values`,

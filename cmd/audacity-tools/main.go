@@ -10,7 +10,6 @@ import (
 
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/command"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/filescope"
 	"github.com/asari194617/audacity-tools/internal/headless"
 	"github.com/asari194617/audacity-tools/internal/plugins"
@@ -29,8 +28,6 @@ func main() {
 func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	controller := desktop.New(desktop.Native{})
-	defer controller.Close()
 
 	name := "audacity-cli"
 	mcpMode := filepath.Base(os.Args[0]) == "audacity-mcp"
@@ -60,7 +57,6 @@ func run() int {
 	debugDir := os.Getenv("AUDACITY_PROJECT_DEBUG_DIR")
 	projectOptions := projects.Options{JobTimeout: timeout, DebugDir: debugDir, Runtime: projectRuntime}
 	app := command.App{
-		Desktop:  controller,
 		Audio:    audio.NewEngineWithOptions(audio.Options{JobTimeout: timeout}),
 		Projects: projects.NewEngineWithOptions("", projectOptions),
 		Serve: func(ctx context.Context, options server.Options, policy *filescope.Policy) error {
@@ -70,7 +66,7 @@ func run() int {
 			scopedProjects := projects.NewEngineWithOptions("", scopedProjectOptions)
 			options.Transport = transport.New(scopedAudio, scopedProjects)
 			defer options.Transport.Close()
-			return server.RunStdio(ctx, server.NewWithOptions(controller, scopedAudio, scopedProjects, options))
+			return server.RunStdio(ctx, server.NewWithOptions(scopedAudio, scopedProjects, options))
 		},
 	}
 	if mcpMode {

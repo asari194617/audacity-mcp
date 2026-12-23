@@ -114,8 +114,5 @@ and inspection observe cancellation. If a call is interrupted after an output
 has been published, that output remains available. Check whether it exists
 before retrying and use a fresh destination when necessary.
 
-The desktop Audacity application maintains its own in-memory undo stack for an
-open project; it can still receive guarded menu commands using the desktop
-workflow. Headless histories have explicit saved-project snapshots and can
-cross CLI and MCP process lifetimes. They do not consume or modify Audacity's
-open-window history.
+Headless histories have explicit saved-project snapshots and can cross CLI
+and MCP process lifetimes.

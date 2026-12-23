@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -32,7 +31,7 @@ func TestReadOnlyWAVProbeInspectsBatchOutput(t *testing.T) {
 
 	// A fresh server with writes disabled may inspect the finished artifact.
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	server := New(desktop.New(desktop.Native{}), engine, projects.NewEngine(""), false)
+	server := New(engine, projects.NewEngine(""), false)
 	session, err := server.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)

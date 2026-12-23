@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/jobs"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/transport"
@@ -17,7 +16,7 @@ func TestTransportMCPPermissionsAndGuard(t *testing.T) {
 		wav, project := audio.NewEngine(), projects.NewEngine("")
 		player := transport.New(wav, project)
 		t.Cleanup(player.Close)
-		conn := connect(t, NewWithOptions(desktop.New(trustedDesktop{}), wav, project, Options{FileOutput: enabled, Transport: player}))
+		conn := connect(t, NewWithOptions(wav, project, Options{FileOutput: enabled, Transport: player}))
 		status, err := conn.CallTool(t.Context(), &mcp.CallToolParams{Name: "audacity_transport_status"})
 		if err != nil || status.IsError {
 			t.Fatal(status, err)

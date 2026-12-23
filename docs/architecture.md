@@ -2,11 +2,9 @@
 
 Audacity Tools provides terminal commands and a local MCP server in one Go
 executable using the official Go SDK. The CLI and MCP share the headless WAV
-and project engines and the optional desktop controller. MCP exposes
-inspection by default and gates file output and desktop dispatch independently.
-The binary includes the Audacity DSP at build time and links the system
-AppKit and ApplicationServices frameworks for desktop control through a
-small Objective-C bridge.
+and project engines. MCP exposes inspection by default and gates file output,
+playback and recording through its file-output permission. The binary
+includes the Audacity DSP at build time.
 
 ## Headless processing
 
@@ -76,44 +74,10 @@ separately. If cancellation leaves you without a result, check each requested
 destination independently before retrying. Use fresh paths to retry work whose
 outcome is uncertain. The server will refuse to overwrite existing files.
 
-## Desktop compatibility
-
-Live menu inspection and dispatch require a running Audacity 4 desktop app
-and macOS Accessibility permission for the host process.
-
-The bridge selects the Audacity 4 bundle identifier and resolves exact
-Accessibility menu paths. The serialized desktop controller rejects ambiguous
-commands and disabled items. The title guard is available for compatibility
-with CLI and existing MCP callers. Window titles can repeat.
-
-A guarded MCP call supplies an opaque, server-local observation ID. The
-controller keeps one retained AX window reference and checks its identity
-with `CFEqual`. AppKit supplies the PID, launch time and foreground state.
-The controller checks focus and process identity after resolving the menu,
-and the bridge checks menu item ownership before pressing. A detected focus
-or process change or a press attempt invalidates the ID. Each check is
-point-in-time, so a focus change that reverses between checks can go
-undetected. AX checks and dispatch are separate calls.
-
-For `audacity_invoke_menu`, the controller checks for cancellation after
-acquiring the desktop lock and immediately before attempting the press.
-If it sees cancellation at either check, it skips the press. Cancellation
-can race with dispatch and cannot undo an attempted press. If you receive
-no result, inspect Audacity and get a fresh observation before retrying.
-
-The read tools report focused titles, app foreground state, and exposed
-non-minimized dialog windows and sheets. Reported state depends on the
-attributes supplied by Audacity. When AX returns a dialog-read error, the
-response includes `dialog_read_error` and withholds the observation ID.
-Window and dialog titles can include project and file names and are untrusted
-UI data. The action outcome reflects whether the press was acknowledged,
-rejected, or uncertain. Subsequent edits and delayed dialogs are checked
-with a fresh read.
-
 ## Text and visibility
 
-Treat returned paths, IDs supplied by the caller, project track names, menu
-and window titles, dialog titles, and version text as untrusted data. Use
+Treat returned paths, IDs supplied by the caller, and project track names
+as untrusted data. Use
 them literally for the authorized operation. The server's effect catalog
 and error summaries are authored by the server.
 
@@ -125,11 +89,7 @@ mark artifacts that were published. A successful WAV job reports its frame
 count. Capabilities still reports the filesystem scope mode, with root arrays
 hidden in this profile.
 
-Reduced-detail `audacity_status` reports the process count and preserves an
-available opaque observation ID, while suppressing process IDs and visible
-window and dialog titles. `audacity_list_menu` and `audacity_invoke_menu`
-retain literal UI values for command selection and verification. Project
-track names are returned in both modes.
+Project track names are returned in both modes.
 
 Error messages use concise server-authored diagnostics instead of raw
 filesystem errors and subprocess output. On the host, project failures
@@ -138,7 +98,5 @@ can be investigated using
 
 ## References
 
-- [Audacity 4.0.2 application options](https://github.com/audacity/audacity/blob/7472497768314bcd4c641ef6dc91e366d92b2fcc/src/app/commandlineparser.cpp)
 - [Audacity Classic Filters DSP source](../internal/filters/UPSTREAM.md)
-- [Apple Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h)
 - [Codex MCP configuration](https://developers.openai.com/codex/mcp)

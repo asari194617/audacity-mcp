@@ -340,9 +340,10 @@ honors bypass. When all tracks are muted, WAV export and its eligibility
 check skip the master chain. Otherwise, export fails if an active effect
 on an exported track or the master cannot be loaded. Saving a new `.aup4`
 requires every effect to be available so the copy retains its settings,
-including bypassed effects. Third-party saved chains such as VST3 and Audio Units require the desktop
-workflow. [Plug-in discovery and standalone Audio Unit rendering](plugins.md)
-are available for independent audio-file workflows.
+including bypassed effects. Third-party saved chains such as VST3 and Audio
+Units are unsupported by the project worker. [Plug-in discovery and standalone
+Audio Unit rendering](plugins.md) are available for independent audio-file
+workflows.
 
 The `eligibility` result has a `supported` boolean for `save_project` and
 `export_wav`. When blocked, `reason` gives the first code and `message` supplies

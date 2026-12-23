@@ -58,7 +58,7 @@ func registerRecordingBackend(service *mcp.Server, engine *audio.Engine, backend
 		return
 	}
 	mcp.AddTool(service, &mcp.Tool{
-		Name: "audacity_record_audio", Description: "Explicitly start, capture, monitor, pause, resume, stop, cancel or retry session-owned audio input. Starting or monitoring activates the selected input device. Use only at the user's request. For pause/resume/stop/cancel/retry, use the recording ID from current status. Stop publishes a new PCM16 WAV; capture waits through automatic completion. No Audacity desktop controls are used.",
+		Name: "audacity_record_audio", Description: "Explicitly start, capture, monitor, pause, resume, stop, cancel or retry session-owned audio input. Starting or monitoring activates the selected input device. Use only at the user's request. For pause/resume/stop/cancel/retry, use the recording ID from current status. Stop publishes a new PCM16 WAV; capture waits through automatic completion.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input recording.Request) (*mcp.CallToolResult, recording.State, error) {
 		state, err := managerFor(req.Session).Apply(ctx, input)

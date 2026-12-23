@@ -4,15 +4,11 @@ package command
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/codecs"
-	"github.com/asari194617/audacity-tools/internal/desktop"
 	"github.com/asari194617/audacity-tools/internal/filescope"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/recording"
@@ -41,14 +37,10 @@ const help = `Usage: audacity-cli COMMAND
   project-history [MANIFEST.json|-]    Begin, inspect, edit, undo or redo saved-project history
   transport                           Control headless playback over JSON lines
   project-licenses                    Print embedded project runtime notices
-  status [--request-access]            Report desktop status and Accessibility access
-  menu [TITLE ...]                     Inspect desktop menus
-  invoke [--expect-window TITLE] TITLE ...  Dispatch a desktop command
 
 `
 
 type App struct {
-	Desktop  *desktop.Controller
 	Audio    *audio.Engine
 	Projects *projects.Engine
 	Serve    func(context.Context, server.Options, *filescope.Policy) error
@@ -61,47 +53,12 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	}
 	var value any
 	var err error
-	exit := 0
 	switch args[0] {
 	case "--help", "-h", "help":
 		fmt.Fprint(out, help)
 		return 0
 	case "-v", "--version":
 		return writeVersion("audacity-cli", args[1:], out, diagnostics)
-	case "status":
-		flags := flag.NewFlagSet("status", flag.ContinueOnError)
-		flags.SetOutput(diagnostics)
-		requestAccess := flags.Bool("request-access", false, "ask macOS to show its Accessibility prompt")
-		if err := flags.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			return 2
-		}
-		if flags.NArg() != 0 {
-			return inputError(diagnostics, "unexpected command arguments")
-		}
-		status, statusErr := app.Desktop.Status(*requestAccess)
-		if status.Desktop != nil {
-			status.Desktop.ID = ""
-		}
-		value, err = status, statusErr
-	case "menu":
-		menu, menuErr := app.Desktop.Menu(args[1:])
-		if menu.Desktop != nil {
-			menu.Desktop.ID = ""
-		}
-		value, err = menu, menuErr
-	case "invoke":
-		path, expected, parseErr := invokeFlags(args[1:])
-		if parseErr != nil {
-			return inputError(diagnostics, parseErr.Error())
-		}
-		result, _ := app.Desktop.Invoke(ctx, path, expected, nil)
-		value = result
-		if result.Outcome != desktop.Dispatched {
-			exit = executionError(diagnostics, errors.New(result.Message))
-		}
 	case "probe":
 		if len(args) != 2 || args[1] == "" {
 			return inputError(diagnostics, "probe requires one WAV path")
@@ -164,7 +121,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 	if err != nil {
 		return executionError(diagnostics, err)
 	}
-	return writeJSON(out, diagnostics, value, exit)
+	return writeJSON(out, diagnostics, value, 0)
 }
 
 func writeJSON(out, diagnostics io.Writer, value any, exit int) int {
@@ -175,36 +132,6 @@ func writeJSON(out, diagnostics io.Writer, value any, exit int) int {
 		return executionError(diagnostics, err)
 	}
 	return exit
-}
-
-func invokeFlags(args []string) ([]string, *string, error) {
-	path := make([]string, 0, len(args))
-	var window *string
-	for len(args) > 0 {
-		arg := args[0]
-		args = args[1:]
-		if arg == "--" {
-			return append(path, args...), window, nil
-		}
-		if title, ok := strings.CutPrefix(arg, "--expect-window="); ok {
-			if window != nil {
-				return nil, nil, errors.New("--expect-window requires one title")
-			}
-			window = &title
-			continue
-		}
-		if arg != "--expect-window" {
-			path = append(path, arg)
-			continue
-		}
-		if len(args) == 0 || window != nil {
-			return nil, nil, errors.New("--expect-window requires one title")
-		}
-		title := args[0]
-		window = &title
-		args = args[1:]
-	}
-	return path, window, nil
 }
 
 func inputError(diagnostics io.Writer, message string) int {

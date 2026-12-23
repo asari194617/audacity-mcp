@@ -10,7 +10,7 @@ import tempfile
 from urllib.request import Request, urlopen
 
 from audacity_source import tree_digest
-from native_pins import LOCK, PINS, audacity_desktop_url, qt_source_url
+from native_pins import LOCK, PINS, qt_source_url
 
 ROOT = LOCK.parent.parent
 GO_VERSION = ROOT / ".go-version"
@@ -91,19 +91,7 @@ def git(source, *args):
     return subprocess.check_output(["git", "-C", str(source), *args], text=True)
 
 
-def audacity_pins(source, release, version):
-    # The GitHub release asset digest is authoritative; CI verifies the
-    # downloaded DMG against it before mounting the image.
-    name = f"audacity-macOS-{version}-arm64.dmg"
-    asset = next((asset for asset in release["assets"] if asset["name"] == name), None)
-    if asset is None:
-        raise ValueError(f"Audacity release is missing {name}")
-    if asset["browser_download_url"] != audacity_desktop_url(version):
-        raise ValueError("Unexpected Audacity desktop download URL")
-    digest = asset["digest"]
-    if not digest or not digest.startswith("sha256:"):
-        raise ValueError("Audacity release is missing its desktop SHA-256")
-
+def audacity_pins(source, version):
     submodules = {}
     for line in git(source, "submodule", "status", "--recursive").splitlines():
         match = re.fullmatch(r" ([0-9a-f]{40}) (.+?)(?: \(.*\))?", line)
@@ -120,7 +108,6 @@ def audacity_pins(source, release, version):
         "revision": git(source, "rev-parse", "HEAD^{commit}").strip(),
         "submodules": submodules,
         "tree_sha256": tree_digest(source, paths),
-        "desktop_sha256": sha256(digest.removeprefix("sha256:")),
     }
 
 
@@ -143,7 +130,7 @@ def update_audacity(version):
         subprocess.run(["git", "clone", "--depth", "1", "--branch", release["tag_name"],
                         "--recurse-submodules", "--shallow-submodules", AUDACITY_REPO, str(source)],
                        check=True)
-        pins = audacity_pins(source, release, version)
+        pins = audacity_pins(source, version)
         filters = source / "au3/libraries/au3-math"
         # Keep the separately vendored Biquad implementation and its provenance
         # aligned with the worker release. Any compatibility change goes through CI.

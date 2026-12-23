@@ -24,12 +24,15 @@ ANALYZE_TOOL = "audacity_analyze_audio"
 SILENCE_TOOL = "audacity_detect_silence"
 READ_TOOLS = {
     CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL,
-    "audacity_list_effects", "audacity_list_menu", "audacity_status",
+    "audacity_list_effects", "audacity_waveform", "audacity_spectrogram",
     "audacity_list_plugins", "audacity_audio_unit_info",
+    "audacity_transport_status", "audacity_list_audio_inputs", "audacity_recording_status",
 }
-FILE_OUTPUT_TOOLS = {WAV_TOOL, "audacity_process_projects", "audacity_export_stems", "audacity_apply_audio_unit"}
-DESKTOP_WRITE_TOOLS = {"audacity_invoke_menu"}
-WRITE_TOOLS = FILE_OUTPUT_TOOLS | DESKTOP_WRITE_TOOLS
+BATCH_TOOLS = {WAV_TOOL, "audacity_process_projects", "audacity_export_stems"}
+FILE_OUTPUT_TOOLS = BATCH_TOOLS | {
+    "audacity_apply_audio_unit", "audacity_project_history", "audacity_transport", "audacity_record_audio",
+}
+REMOVED_DESKTOP_TOOLS = {"audacity_status", "audacity_list_menu", "audacity_invoke_menu"}
 
 
 def write_wav(path):
@@ -61,8 +64,9 @@ def check_tools(client, expected_writes=frozenset()):
     response = client.send("tools/list")
     tools = {tool["name"]: tool for tool in response["tools"]}
     assert READ_TOOLS <= tools.keys(), response
-    assert WRITE_TOOLS & tools.keys() == expected_writes, response
-    for name in {PROJECT_TOOL} | ((FILE_OUTPUT_TOOLS - {"audacity_apply_audio_unit"}) & tools.keys()):
+    assert FILE_OUTPUT_TOOLS & tools.keys() == expected_writes, response
+    assert not REMOVED_DESKTOP_TOOLS & tools.keys(), response
+    for name in {PROJECT_TOOL} | (BATCH_TOOLS & tools.keys()):
         jobs = tools[name]["outputSchema"]["properties"]["jobs"]
         assert {"requested", "published"} <= jobs["items"]["properties"].keys(), tools[name]
 
@@ -103,7 +107,7 @@ def check_processing(client, folder, good, bad):
     assert not reply.get("isError"), reply
     capabilities = reply["structuredContent"]
     assert capabilities["wav"]["process"]["available"] is True, reply
-    assert capabilities["desktop"]["invoke"]["reason"] == "writes_disabled", reply
+    assert "desktop" not in capabilities, reply
 
     effects = client.call("audacity_list_effects")
     assert not effects.get("isError") and {"amplify", "invert"} <= {
@@ -189,12 +193,8 @@ def main():
         }
         bad = {"id": "retry-me", "input": str(folder / "missing.wav"), "output": str(folder / "recovered.wav")}
 
-        for flag, expected_writes in [
-            ("--enable-desktop-writes", DESKTOP_WRITE_TOOLS),
-            ("--enable-writes", WRITE_TOOLS),
-        ]:
-            with mcp_client(cli, environment, flag, name="agent-smoke-discovery") as client:
-                check_tools(client, expected_writes)
+        with mcp_client(cli, environment, "--enable-writes", name="agent-smoke-discovery") as client:
+            check_tools(client, FILE_OUTPUT_TOOLS)
 
         with mcp_client(cli, environment, name="agent-smoke-read-only") as client:
             check_tools(client)
