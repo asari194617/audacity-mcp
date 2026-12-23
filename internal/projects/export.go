@@ -7,28 +7,39 @@ import (
 	"path/filepath"
 
 	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/diagnostic"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
 // validateProjectExportSource requires a worker that advertises the native
 // high-precision render path and describes the post-edit, pre-tail timeline.
-func validateProjectExportSource(settings *audio.ExportSettings, result *JobResult) error {
+func validateProjectExportSource(settings *audio.ExportSettings, destination string, result *JobResult) error {
 	source := result.exportSource
 	if source == nil || source.Encoding != audio.EncodingFloat32 {
 		return jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support configurable WAV export; update the project worker"))
 	}
-	info, err := audio.PlanExport(source.SampleRate, source.Channels, source.Frames, settings, audio.EncodingPCM16)
+	requested := settings
+	encoding := audio.EncodingPCM16
+	if codecs.IsCompressedOutput(destination) {
+		settings = audio.IntermediateWAVSettings(settings)
+		encoding = audio.EncodingFloat32
+	}
+	info, err := audio.PlanExport(source.SampleRate, source.Channels, source.Frames, settings, encoding)
 	if err != nil {
 		return jobs.WithCode(jobs.InvalidJob, err)
 	}
+	if err := audio.ValidateCodecDimensions(info, requested, destination); err != nil {
+		return jobs.WithCode(jobs.InvalidJob, err)
+	}
+	info = info.ForDestination(destination)
 	result.Export = &info
 	return nil
 }
 
 // Re-encode the private high-precision mix next to the staged worker output.
 // Both render and conversion must finish before either caller output is published.
-func convertProjectWAV(ctx context.Context, path string, settings *audio.ExportSettings) (audio.ExportInfo, error) {
+func convertProjectWAV(ctx context.Context, path string, settings *audio.ExportSettings, destination string) (audio.ExportInfo, error) {
 	probe, err := audio.NewEngine().ProbeWAV(ctx, path)
 	if err != nil {
 		return audio.ExportInfo{}, diagnostic.Wrap("invalid staged project mix", err)
@@ -47,7 +58,12 @@ func convertProjectWAV(ctx context.Context, path string, settings *audio.ExportS
 	}
 	defer os.Remove(dest.Name())
 	defer dest.Close()
-	info, err := audio.TransformWAV(ctx, source, dest, settings, audio.EncodingPCM16)
+	encoding := audio.EncodingPCM16
+	if codecs.IsCompressedOutput(destination) {
+		settings = audio.IntermediateWAVSettings(settings)
+		encoding = audio.EncodingFloat32
+	}
+	info, err := audio.TransformWAV(ctx, source, dest, settings, encoding)
 	if err != nil {
 		return audio.ExportInfo{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -31,7 +32,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		// A specific edit rejection means the worker opened the project.
 		// A generic failure can also indicate an unreadable project.
 		switch jobs.NewOutcome(inspectionErr).ErrorCode {
-		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
+		case jobs.TrackNotFound, jobs.InvalidTrackPosition, jobs.InvalidSplitPoint:
 			editErr, inspectionErr = inspectionErr, nil
 		}
 		validation.Record("project", inspectionErr)
@@ -70,16 +71,21 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 	if job.OutputWAV != "" {
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
-		if job.Export != nil {
-			switch {
-			case paramsErr != nil || skip == "prerequisite_failed":
-				validation.Skip("export_format", "prerequisite_failed")
-			default:
-				validation.Record("export_format", validateProjectExportSource(job.Export, &result))
-			}
+	}
+	if job.OutputAudio != "" {
+		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
+		validation.Destination("audio_destination", e.policy.CheckDestination(job.OutputAudio))
+		validation.Record("codec_output", codecs.ValidateOutputOptions(ctx, job.OutputAudio, job.Export.CodecOptions()))
+	}
+	if job.Export != nil {
+		switch {
+		case paramsErr != nil || skip == "prerequisite_failed":
+			validation.Skip("export_format", "prerequisite_failed")
+		default:
+			validation.Record("export_format", validateProjectExportSource(job.Export, job.audioDestination(), &result))
 		}
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputProject != "" || job.audioDestination() != "" {
 		validation.Skip("publication", "execution_only")
 	}
 	result.Checks = validation.Checks

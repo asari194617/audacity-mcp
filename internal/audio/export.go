@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/asari194617/audacity-mcp/internal/codecs"
 	"github.com/asari194617/audacity-mcp/internal/jobs"
 )
 
@@ -269,6 +270,48 @@ func PlanExport(sampleRate, channels int, frames int64, settings *ExportSettings
 	w.dataSize = frames * int64(w.frameBytes())
 	p, err := planExport(w, 0, frames, settings, defaultEncoding)
 	return p.info(), err
+}
+
+// CodecOptions passes compressed-encoder controls without copying source tags.
+func (s *ExportSettings) CodecOptions() codecs.EncodeOptions {
+	if s == nil {
+		return codecs.EncodeOptions{}
+	}
+	return codecs.EncodeOptions{BitrateKbps: s.BitrateKbps, Quality: s.Quality, Tags: s.Tags}
+}
+
+// For compressed outputs, the dimensions describe the audio submitted to the
+// encoder. Lossy formats may add padding or store a rate mandated by the codec.
+func (info ExportInfo) ForDestination(path string) ExportInfo {
+	if codec := codecs.OutputCodec(path); codec != "" {
+		info.Encoding = codec
+	}
+	return info
+}
+
+// ValidateCodecDimensions checks explicit requests rather than relying on
+// FFmpeg's automatic resampling or channel downmix for unsupported parameters.
+func ValidateCodecDimensions(info ExportInfo, settings *ExportSettings, path string) error {
+	if settings == nil || !codecs.IsCompressedOutput(path) {
+		return nil
+	}
+	rate, channels := settings.SampleRate, settings.Channels
+	if settings.ChannelMap != nil {
+		channels = info.Channels
+	}
+	return codecs.ValidateOutputDimensions(path, rate, channels)
+}
+
+func planJobExport(w wave, start, end int64, settings *ExportSettings, path string) (exportPlan, error) {
+	requested := settings
+	if codecs.IsCompressedOutput(path) {
+		settings = IntermediateWAVSettings(settings)
+	}
+	p, err := planExport(w, start, end, settings, EncodingFloat32)
+	if err != nil {
+		return p, err
+	}
+	return p, ValidateCodecDimensions(p.info(), requested, path)
 }
 
 func (p exportPlan) info() ExportInfo {
