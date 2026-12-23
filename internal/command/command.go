@@ -24,6 +24,9 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
+  plugins [REGISTRY.json]              Inspect cached VST3 and Audio Unit metadata and installed bundles
+  audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for a system Audio Unit
+  apply-audio-unit [MANIFEST.json|-]   Apply a system Audio Unit offline to a new WAV
   batch [MANIFEST.json|-]              Process independent WAV jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
@@ -106,6 +109,15 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "plugins":
+		return app.listPlugins(ctx, args[1:], out, diagnostics)
+	case "audio-unit-info":
+		return app.audioUnitInfo(ctx, args[1:], out, diagnostics)
+	case "apply-audio-unit":
+		if len(args) > 2 {
+			return inputError(diagnostics, "apply-audio-unit accepts one manifest path or stdin")
+		}
+		return runManifest(ctx, args[1:], in, out, diagnostics, app.Audio.ApplyAudioUnit)
 	case "effects":
 		if len(args) != 1 {
 			return inputError(diagnostics, "effects takes no arguments")

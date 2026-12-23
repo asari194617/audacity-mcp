@@ -7,6 +7,7 @@ import (
 	"github.com/asari194617/audacity-mcp/internal/desktop"
 	"github.com/asari194617/audacity-mcp/internal/filescope"
 	"github.com/asari194617/audacity-mcp/internal/headless"
+	"github.com/asari194617/audacity-mcp/internal/plugins"
 	"github.com/asari194617/audacity-mcp/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -43,12 +44,18 @@ type desktopCapabilities struct {
 	MaxMenuTitleLength int          `json:"max_menu_title_length"`
 }
 
+type thirdPartyCapabilities struct {
+	plugins.Capabilities
+	ApplyAudioUnit availability `json:"apply_audio_unit"`
+}
+
 type capabilityReport struct {
-	FilesystemScope          filescope.Description `json:"filesystem_scope"`
-	MaxHeadlessArgumentBytes int                   `json:"max_headless_argument_bytes"`
-	WAV                      wavCapabilities       `json:"wav"`
-	Projects                 projectCapabilities   `json:"projects"`
-	Desktop                  desktopCapabilities   `json:"desktop"`
+	FilesystemScope          filescope.Description  `json:"filesystem_scope"`
+	MaxHeadlessArgumentBytes int                    `json:"max_headless_argument_bytes"`
+	WAV                      wavCapabilities        `json:"wav"`
+	Projects                 projectCapabilities    `json:"projects"`
+	Desktop                  desktopCapabilities    `json:"desktop"`
+	ThirdPartyPlugins        thirdPartyCapabilities `json:"third_party_plugins"`
 }
 
 func registerCapabilities(service *mcp.Server, controller *desktop.Controller, engine *audio.Engine, projectEngine *projects.Engine, options Options, reducedDetail bool) {
@@ -79,9 +86,14 @@ func registerCapabilities(service *mcp.Server, controller *desktop.Controller, e
 		if reducedDetail {
 			scope.ReadRoots, scope.OutputRoots = []string{}, []string{}
 		}
+		audioUnitProcess := wavProcess
+		if len(plugins.AudioUnitSubtypes()) == 0 {
+			audioUnitProcess = availability{Reason: "audio_unit_host_unavailable", SetupHint: "Use a macOS build with cgo and an installed system Audio Unit."}
+		}
 		ready := controller.Readiness()
 		desktopInspect := availability{Available: ready.Reason == "", Reason: ready.Reason, SetupHint: ready.SetupHint}
 		return nil, capabilityReport{
+			ThirdPartyPlugins:        thirdPartyCapabilities{Capabilities: plugins.Describe(), ApplyAudioUnit: writeAvailability(audioUnitProcess, options.FileOutput, fileSetup)},
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
 			WAV: wavCapabilities{

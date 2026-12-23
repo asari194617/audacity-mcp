@@ -31,6 +31,7 @@ func NewWithOptions(controller *desktop.Controller, engine *audio.Engine, projec
 	registerCapabilities(service, controller, engine, projectEngine, options, reducedDetail)
 	registerDesktopTools(service, controller, options.DesktopWrites, reducedDetail)
 	registerWAVTools(service, engine, options.FileOutput, reducedDetail)
+	registerPluginTools(service, engine, options.FileOutput, reducedDetail)
 	registerProjectTools(service, projectEngine, options.FileOutput, reducedDetail)
 	return service
 }
