@@ -50,7 +50,7 @@ configures the track effect, bypasses it, and saves to a new AUP4 file.
 ```
 
 Call `audacity_process_projects` with this manifest, or pass it to
-`audacity-desktop-mcp projects manifest.json`. Both use the existing output and
+`audacity-cli projects manifest.json`. Both use the existing output and
 filesystem permissions. Existing output files are protected. Add
 `"dry_run": true` to apply the edits to a private inspection snapshot and
 check the requested outputs without publishing them.

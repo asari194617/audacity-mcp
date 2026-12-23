@@ -1,4 +1,4 @@
-module github.com/asari194617/audacity-mcp
+module github.com/asari194617/audacity-tools
 
 go 1.25.0
 

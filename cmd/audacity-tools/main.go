@@ -5,17 +5,18 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/command"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/headless"
-	"github.com/asari194617/audacity-mcp/internal/plugins"
-	"github.com/asari194617/audacity-mcp/internal/projects"
-	"github.com/asari194617/audacity-mcp/internal/server"
-	"github.com/asari194617/audacity-mcp/internal/transport"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/command"
+	"github.com/asari194617/audacity-tools/internal/desktop"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/headless"
+	"github.com/asari194617/audacity-tools/internal/plugins"
+	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/server"
+	"github.com/asari194617/audacity-tools/internal/transport"
 )
 
 func main() {
@@ -31,16 +32,27 @@ func run() int {
 	controller := desktop.New(desktop.Native{})
 	defer controller.Close()
 
+	name := "audacity-cli"
+	mcpMode := filepath.Base(os.Args[0]) == "audacity-mcp"
+	if mcpMode {
+		name = "audacity-mcp"
+	}
 	timeout := headless.DefaultJobTimeout
+	needsTimeout := mcpMode
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "analyze", "batch", "detect-silence", "waveform", "spectrogram", "projects", "stems", "project-history", "transport", "serve", "apply-audio-unit":
-			var err error
-			timeout, err = headless.ParseJobTimeout(os.Getenv(headless.JobTimeoutEnv))
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "audacity-desktop-mcp:", err)
-				return 1
-			}
+		case "-v", "--version", "-h", "--help":
+			needsTimeout = false
+		case "analyze", "batch", "detect-silence", "waveform", "spectrogram", "projects", "stems", "project-history", "transport", "apply-audio-unit":
+			needsTimeout = true
+		}
+	}
+	if needsTimeout {
+		var err error
+		timeout, err = headless.ParseJobTimeout(os.Getenv(headless.JobTimeoutEnv))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, name+":", err)
+			return 1
 		}
 	}
 	projectRuntime := projects.NewWorkerRuntime()
@@ -60,6 +72,9 @@ func run() int {
 			defer options.Transport.Close()
 			return server.RunStdio(ctx, server.NewWithOptions(controller, scopedAudio, scopedProjects, options))
 		},
+	}
+	if mcpMode {
+		return app.RunMCP(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	}
 	return app.Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 }

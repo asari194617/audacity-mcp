@@ -6,7 +6,7 @@ import (
 	"io"
 	"sort"
 
-	"github.com/asari194617/audacity-mcp/internal/timeline"
+	"github.com/asari194617/audacity-tools/internal/timeline"
 )
 
 const maxTimelinePieces = 8192

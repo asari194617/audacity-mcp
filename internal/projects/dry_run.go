@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func (e *Engine) validateProject(ctx context.Context, worker string, job Job, responseBytes int, workerErr error) (JobResult, error) {

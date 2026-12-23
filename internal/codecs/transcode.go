@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // The WAV engine uses RIFF sizes with 32-bit length fields. Treat reaching the

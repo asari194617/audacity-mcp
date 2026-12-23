@@ -3,7 +3,7 @@ package batchpaths
 import (
 	"syscall"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 func volumeName(path, name string) (string, bool) {

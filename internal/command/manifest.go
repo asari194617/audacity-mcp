@@ -9,8 +9,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/asari194617/audacity-mcp/internal/headless"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/headless"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func (app App) runBatch(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) int {

@@ -1,6 +1,6 @@
 # Headless destructive effects
 
-Use `audacity-desktop-mcp effects` or the read-only `audacity_list_effects`
+Use `audacity-cli effects` or the read-only `audacity_list_effects`
 MCP tool to discover effect names and typed parameters, including units,
 required fields, bounds and defaults. The `wav.effects` array in
 `audacity_capabilities` lists the same names. Every listed effect runs without

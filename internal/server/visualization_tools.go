@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

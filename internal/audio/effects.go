@@ -7,8 +7,8 @@ import (
 	"math"
 	"slices"
 
-	"github.com/asari194617/audacity-mcp/internal/filters"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/filters"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 const (

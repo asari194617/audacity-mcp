@@ -27,10 +27,13 @@ def check_cli_errors(cli):
     for command, error in [
         ([], "Usage:"),
         (["unknown"], "unknown command"),
-        (["serve", "--unknown"], "flag provided but not defined"),
+        (["serve"], "unknown command"),
         (["invoke", "--expect-window"], "requires one title"),
     ]:
         cli_call(cli, *command, status=2, error=error, json_output=False)
+
+    cli_call(Path(cli).with_name("audacity-mcp"), "--unknown", status=2,
+             error="flag provided but not defined", json_output=False)
 
     for manifest, message in [
         ("{", "invalid manifest"),

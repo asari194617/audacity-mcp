@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // validateProjectExportSource requires a worker that advertises the native

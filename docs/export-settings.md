@@ -3,13 +3,13 @@
 The `batch` and `projects` CLI commands and their MCP equivalents
 `audacity_process_batch` and `audacity_process_projects` accept optional
 per-job `export` settings. Discover the native WAV options with
-`audacity-desktop-mcp export-formats` or the `audio_export` section of
+`audacity-cli export-formats` or the `audio_export` section of
 `audacity_capabilities`.
 
 For example, convert a stereo file to a mono 24-bit WAV at 24 kHz:
 
 ```sh
-audacity-desktop-mcp batch - <<'JSON'
+audacity-cli batch - <<'JSON'
 {
   "jobs": [{
     "input": "source.wav",
@@ -31,7 +31,7 @@ editing it. The same JSON manifest works with `audacity_process_projects`
 when file output is enabled (use absolute paths for MCP).
 
 ```sh
-audacity-desktop-mcp projects - <<'JSON'
+audacity-cli projects - <<'JSON'
 {
   "jobs": [{
     "input": "song.aup4",

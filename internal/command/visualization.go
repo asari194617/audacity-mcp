@@ -7,8 +7,8 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func visualizationRangeFlags(flags *flag.FlagSet, request *audio.VisualizationRangeRequest) {

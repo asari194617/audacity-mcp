@@ -78,7 +78,7 @@ char *recording_devices(void) {
                 AudioObjectPropertyAddress rateProperty = address(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal);
                 if (AudioObjectGetPropertyData(device, &rateProperty, 0, NULL, &rateSize, &rate) != noErr) continue;
                 [result addObject:@{ @"id": uid, @"name": name, @"input_channels": @(channels),
-                    @"nominal_sample_rate_hz": @((int)rate), @"default": @(device == defaultDevice) }];
+                    @"nominal_sample_rate_hz": @((int)rate), @"default": device == defaultDevice ? @YES : @NO }];
             }
             free(devices);
         }

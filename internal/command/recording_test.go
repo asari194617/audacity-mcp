@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/recording"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/recording"
 )
 
 type testRecordingBackend struct{}

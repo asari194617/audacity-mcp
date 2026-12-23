@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/command"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/command"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/projects"
 )
 
 func TestPreviewRequestParity(t *testing.T) {

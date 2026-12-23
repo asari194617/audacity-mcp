@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/codecs"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // validateWAV uses the same header scan, frame rounding, effect constructors and

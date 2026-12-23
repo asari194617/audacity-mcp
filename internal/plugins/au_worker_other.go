@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func newIsolatedAudioUnit(_ context.Context, _, _ string, _, _ int) (AudioUnit, error) {

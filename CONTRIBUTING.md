@@ -6,9 +6,9 @@ documentation, and other project communication. Follow the
 
 ## Open an issue
 
-Search [existing issues](https://github.com/asari194617/audacity-mcp/issues)
+Search [existing issues](https://github.com/asari194617/audacity-tools/issues)
 before reporting a bug or proposing a feature. Use the appropriate
-[issue template](https://github.com/asari194617/audacity-mcp/issues/new/choose)
+[issue template](https://github.com/asari194617/audacity-tools/issues/new/choose)
 and include enough context for someone else to understand the problem.
 Report vulnerabilities through the [security policy](SECURITY.md).
 
@@ -31,7 +31,7 @@ After building the launcher with `scripts/build-macos.sh`, run the headless
 agent workflow smoke test with Audacity closed:
 
 ```sh
-python3 scripts/test-mcp-workflows.py --cli dist/audacity-desktop-mcp \
+python3 scripts/test-mcp-workflows.py --cli dist/audacity-cli \
     --project testdata/projects/tone.aup3
 ```
 
@@ -56,7 +56,7 @@ archive and checks the revision, runtime and, on tag builds, version.
 
 In [`Casks/audacity-mcp.rb`](Casks/audacity-mcp.rb), set `version` to the
 tag without `v` and `sha256` to the verified `SHA256SUMS` entry for
-`audacity-mcp-macos-universal.tar.gz`. Update the README compatibility table
+`audacity-tools-macos-universal.tar.gz`. Update the README compatibility table
 and Homebrew examples in the same pull request.
 
 The [Homebrew workflow](.github/workflows/homebrew.yml) tests cask pull
@@ -72,10 +72,10 @@ Set `previous` to the tag installed by the current tap.
 
 ```sh
 export HOMEBREW_NO_AUTO_UPDATE=1
-tap=asari194617/audacity-mcp
+tap=asari194617/audacity-tools
 cask="$tap/audacity-mcp"
 cli="$(brew --prefix)/bin/audacity-desktop-mcp"
-brew tap "$tap" https://github.com/asari194617/audacity-mcp.git
+brew tap "$tap" https://github.com/asari194617/audacity-tools.git
 # Review the cask before trusting it on Homebrew versions that require trust.
 if brew help trust >/dev/null 2>&1; then
   brew trust --cask "$cask"

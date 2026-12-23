@@ -3,7 +3,7 @@ package server
 import (
 	"encoding/json"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

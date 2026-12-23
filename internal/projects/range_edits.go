@@ -4,7 +4,7 @@ import (
 	"errors"
 	"math"
 
-	"github.com/asari194617/audacity-mcp/internal/timeline"
+	"github.com/asari194617/audacity-tools/internal/timeline"
 )
 
 // RangeEdit applies an operation to the selected audio track and optionally

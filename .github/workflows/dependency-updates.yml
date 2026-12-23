@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   update:
-    if: github.repository == 'asari194617/audacity-mcp' && github.ref == 'refs/heads/main'
+    if: github.repository == 'asari194617/audacity-tools' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

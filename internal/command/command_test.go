@@ -12,12 +12,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/projects"
-	"github.com/asari194617/audacity-mcp/internal/server"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/desktop"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/server"
 )
 
 func TestHeadlessCLI(t *testing.T) {
@@ -41,6 +41,7 @@ func TestHeadlessCLI(t *testing.T) {
 		{[]string{"project-history", "-", "-"}, "", 2, "one manifest"},
 		{[]string{"batch", "missing-manifest.json"}, "", 1, "missing-manifest"},
 		{[]string{"other"}, "", 2, "unknown command"},
+		{[]string{"serve"}, "", 2, "unknown command"},
 		{[]string{"status", "extra"}, "", 2, "unexpected"},
 		{[]string{"status", "--bad"}, "", 2, "not defined"},
 		{[]string{"invoke", "--expect-window"}, "", 2, "requires one title"},
@@ -80,7 +81,7 @@ func TestServeWriteOptions(t *testing.T) {
 				return nil
 			}}
 			var out, diagnostics bytes.Buffer
-			if code := app.Run(t.Context(), append([]string{"serve"}, test.args...), nil, &out, &diagnostics); code != 0 || !called || out.Len() != 0 {
+			if code := app.RunMCP(t.Context(), test.args, &out, &diagnostics); code != 0 || !called || out.Len() != 0 {
 				t.Fatalf("serve exit = %d, called = %t, stdout = %q, stderr = %q", code, called, &out, &diagnostics)
 			}
 		})
@@ -105,8 +106,8 @@ func TestServeDiagnostics(t *testing.T) {
 			return errors.New("server failed")
 		}}
 		var out, diagnostics bytes.Buffer
-		code := app.Run(t.Context(), append([]string{"serve"}, test.args...), nil, &out, &diagnostics)
-		if code != test.code || called != (test.code == 1) || out.Len() != 0 || !strings.Contains(diagnostics.String(), test.want) {
+		code := app.RunMCP(t.Context(), test.args, &out, &diagnostics)
+		if code != test.code || called != (test.code == 1) || !strings.Contains(out.String()+diagnostics.String(), test.want) {
 			t.Errorf("serve %v: exit = %d, called = %t, stdout = %q, stderr = %q", test.args, code, called, &out, &diagnostics)
 		}
 	}
@@ -123,8 +124,8 @@ func TestServeFilesystemScope(t *testing.T) {
 		return nil
 	}}
 	var out, diagnostics bytes.Buffer
-	args := []string{"serve", "--enable-file-output", "--read-root", first, "--read-root=" + second, "--output-root", output}
-	if code := app.Run(t.Context(), args, nil, &out, &diagnostics); code != 0 || scope.Mode != "restricted" ||
+	args := []string{"--enable-file-output", "--read-root", first, "--read-root=" + second, "--output-root", output}
+	if code := app.RunMCP(t.Context(), args, &out, &diagnostics); code != 0 || scope.Mode != "restricted" ||
 		!slices.Equal(scope.ReadRoots, []string{first, second}) || !slices.Equal(scope.OutputRoots, []string{output}) {
 		t.Fatal(code, scope, diagnostics.String())
 	}

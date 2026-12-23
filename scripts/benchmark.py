@@ -7,6 +7,8 @@ import statistics
 import subprocess
 import time
 
+from mcp_test_client import mcp_command
+
 
 def send(process, **message):
     process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
@@ -33,7 +35,7 @@ def rss(process):
 def sample(executable):
     start = time.perf_counter_ns()
     with subprocess.Popen(
-        [executable, "serve"],
+        mcp_command(executable),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

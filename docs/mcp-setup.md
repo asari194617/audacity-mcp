@@ -1,20 +1,22 @@
 # Configure the local MCP server
 
-Homebrew and the portable `v0.4.1` release include the
+Homebrew and the portable `v0.4.2` release include the
 [Audacity 4.0.2 worker](headless-projects.md). WAV and saved-project tools
 run over local stdio. Only live desktop tools need the Audacity app and
-macOS Accessibility permission. For `v0.2.0`, see the
-[legacy registration and write flag](../README.md#codex-and-other-mcp-clients).
+macOS Accessibility permission. For `v0.2.0`, use `audacity-desktop-mcp serve --enable-writes` to enable both write permissions.
 
 Use the stable Homebrew executable path so the client picks up upgrades
 when it restarts. Print the path and check the build before registering it.
 
 ```sh
-printf '%s\n' "$(brew --prefix)/bin/audacity-desktop-mcp"
-"$(brew --prefix)/bin/audacity-desktop-mcp" --version
+printf '%s\n' "$(brew --prefix)/bin/audacity-mcp"
+"$(brew --prefix)/bin/audacity-mcp" --version
 ```
 
-Expect `"version": "v0.4.1"` and `"project_runtime_bundled": true`.
+Expect `audacity-mcp version v0.4.2`. Use `--version --json` to verify
+`"project_runtime_bundled": true`. When migrating from `v0.4.1` or earlier,
+replace `audacity-desktop-mcp` with `audacity-mcp` and remove `serve`
+from the argument list.
 For a manual installation, substitute the executable's absolute path in
 the examples below. Set `AUDACITY_PROJECT_WORKER` in the MCP environment
 only when using a separate worker.
@@ -24,7 +26,7 @@ only when using a separate worker.
 For inspection, register the default profile.
 
 ```sh
-codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-mcp"
 ```
 
 For WAV or project outputs, enable file output. The default profile also
@@ -32,14 +34,14 @@ supports read-only project inspection when the worker is available. The
 portable executable configures its bundled worker automatically.
 
 ```sh
-codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
+codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-mcp" --enable-file-output
 ```
 
 For a desktop session that dispatches menu commands, enable desktop writes.
 
 ```sh
 codex mcp add audacity-desktop \
-  -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-desktop-writes
+  -- "$(brew --prefix)/bin/audacity-mcp" --enable-desktop-writes
 ```
 
 Start a new Codex session after registration. Use one or more registrations
@@ -60,9 +62,8 @@ which directories and kinds of access to allow.
 {
   "mcpServers": {
     "audacity": {
-      "command": "/opt/homebrew/bin/audacity-desktop-mcp",
+      "command": "/opt/homebrew/bin/audacity-mcp",
       "args": [
-        "serve",
         "--enable-file-output",
         "--read-root", "/absolute/path/audio",
         "--output-root", "/absolute/path/audio/output"

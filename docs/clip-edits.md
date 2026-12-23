@@ -99,7 +99,7 @@ Inspect clip details first, then submit a manifest such as:
 Here the source clip has at least 2.5 seconds of underlying audio, the
 second audio track has matching channels and sample rate, and that track is
 empty. The input project is preserved. Run
-`audacity-desktop-mcp projects manifest.json` or submit the same object to
+`audacity-cli projects manifest.json` or submit the same object to
 `audacity_process_projects`. Add `"dry_run": true` at the manifest root to
 validate and inspect the edited snapshot without publishing it.
 

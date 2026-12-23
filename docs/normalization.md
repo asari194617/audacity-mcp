@@ -1,7 +1,7 @@
 # Normalize WAV levels
 
 Add `normalization` to each WAV job that should match a target. For example,
-save this manifest and run `audacity-desktop-mcp batch manifest.json`.
+save this manifest and run `audacity-cli batch manifest.json`.
 MCP clients can pass the same JSON to `audacity_process_batch` with
 [file output enabled](mcp-setup.md). Use absolute paths for MCP and a new
 output path for each job. Existing files stay intact.
@@ -79,7 +79,7 @@ multichannel layouts and audio below the loudness gate. Use `peak` for those
 inputs. If gain moves all output below the gate, `achieved_level` is `null`
 in `lufs` mode even when there is a measurable sample peak.
 
-Run `audacity-desktop-mcp analyze` on the path in `published.wav`, or use
+Run `audacity-cli analyze` on the path in `published.wav`, or use
 `audacity_analyze_audio`. Compare `sample_peak_dbfs` or `integrated_lufs`
 to `achieved_level`. Tests allow 0.00001 dB for sample peaks and 0.1 LU for
 a steady 1 kHz tone. Gating can change which parts of a varying signal count

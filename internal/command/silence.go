@@ -6,8 +6,8 @@ import (
 	"flag"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func (app App) detectSilence(ctx context.Context, args []string, out, diagnostics io.Writer) int {

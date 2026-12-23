@@ -3,7 +3,7 @@ package audio
 import (
 	"fmt"
 
-	"github.com/asari194617/audacity-mcp/internal/filters"
+	"github.com/asari194617/audacity-tools/internal/filters"
 )
 
 type EffectParameter struct {

@@ -6,7 +6,7 @@ import (
 	"flag"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/plugins"
+	"github.com/asari194617/audacity-tools/internal/plugins"
 )
 
 func (app App) listPlugins(ctx context.Context, args []string, out, diagnostics io.Writer) int {

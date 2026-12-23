@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/progress"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

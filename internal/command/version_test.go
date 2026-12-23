@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/projects"
 )
 
 func TestDescribeBuild(t *testing.T) {
@@ -34,17 +34,33 @@ func TestDescribeBuild(t *testing.T) {
 }
 
 func TestVersionRequiresNoEngines(t *testing.T) {
-	var out, diagnostics bytes.Buffer
 	app := App{}
-	code := app.Run(t.Context(), []string{"--version"}, nil, &out, &diagnostics)
-	var result buildVersion
-	if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 0 || diagnostics.Len() != 0 ||
-		result.Version == "" || result.Revision == "" || result.ProjectRuntimeBundled != projects.RuntimeBundled() {
-		t.Fatalf("exit %d, stdout %q, stderr %q, error %v", code, &out, &diagnostics, err)
-	}
-	out.Reset()
-	code = app.Run(t.Context(), []string{"--version", "extra"}, nil, &out, &diagnostics)
-	if code != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "takes no arguments") {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &diagnostics)
+	for _, name := range []string{"audacity-cli", "audacity-mcp"} {
+		t.Run(name, func(t *testing.T) {
+			var out, diagnostics bytes.Buffer
+			run := func(args ...string) int {
+				out.Reset()
+				diagnostics.Reset()
+				if name == "audacity-mcp" {
+					return app.RunMCP(t.Context(), args, &out, &diagnostics)
+				}
+				return app.Run(t.Context(), args, nil, &out, &diagnostics)
+			}
+			for _, flag := range []string{"-v", "--version"} {
+				if code := run(flag); code != 0 || diagnostics.Len() != 0 ||
+					out.String() != name+" version "+version().Version+"\n" {
+					t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &diagnostics)
+				}
+				code := run(flag, "--json")
+				var result buildVersion
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != 0 || diagnostics.Len() != 0 ||
+					result.Version == "" || result.Revision == "" || result.ProjectRuntimeBundled != projects.RuntimeBundled() {
+					t.Fatalf("exit %d, stdout %q, stderr %q, error %v", code, &out, &diagnostics, err)
+				}
+			}
+			if code := run("--version", "extra"); code != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "accepts only --json") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, &out, &diagnostics)
+			}
+		})
 	}
 }

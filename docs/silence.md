@@ -5,7 +5,7 @@ scan reads the entire WAV, leaves the source unchanged and creates no files.
 This example finds quiet stretches lasting at least 350 milliseconds.
 
 ```sh
-audacity-desktop-mcp detect-silence --threshold-dbfs -45 --min-duration-seconds 0.35 speech.wav
+audacity-cli detect-silence --threshold-dbfs -45 --min-duration-seconds 0.35 speech.wav
 ```
 
 With MCP, call `audacity_detect_silence` with an absolute path. The tool is

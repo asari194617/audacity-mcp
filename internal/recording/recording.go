@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/audio"
 )
 
 const (

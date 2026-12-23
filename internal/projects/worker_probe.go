@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
-	"github.com/asari194617/audacity-mcp/internal/diagnostic"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 const (

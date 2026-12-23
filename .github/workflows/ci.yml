@@ -159,7 +159,7 @@ jobs:
           mv "$RUNNER_TEMP/audacity-build" "$RUNNER_TEMP/audacity-build-hidden"
           mv "$RUNNER_TEMP/audacity-qt" "$RUNNER_TEMP/audacity-qt-hidden"
       - name: Embed and sign the native runtime
-        run: scripts/build-macos-portable.sh --runtime "$RUNNER_TEMP/audacity-runtime" dist/audacity-desktop-mcp
+        run: scripts/build-macos-portable.sh --runtime "$RUNNER_TEMP/audacity-runtime" dist/audacity-cli
       - name: Test the executable alone through CLI and MCP
         run: |
           contract_runtime="$RUNNER_TEMP/project-worker-contract"
@@ -167,14 +167,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/audacity-runtime/runtime.tar.gz" -C "$contract_runtime"
           python3 scripts/test-project-engine.py \
             --contract-worker "$contract_runtime/audacity-project-worker" \
-            --cli dist/audacity-desktop-mcp \
+            --cli dist/audacity-cli \
             --legacy testdata/projects/tone.aup3 \
             --modern .audacity-source/src/trackedit/tests/data/testClipboard.aup4
       - name: Upload the tested launcher slice
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-slice-${{ matrix.arch }}
-          path: dist/audacity-desktop-mcp
+          path: dist/audacity-cli
           if-no-files-found: error
       - name: Upload native worker dependency evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -186,7 +186,7 @@ jobs:
         if: matrix.arch == 'arm64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: audacity-mcp-native-source
+          name: audacity-tools-native-source
           path: dist/native-source/
           if-no-files-found: error
           compression-level: 0
@@ -270,26 +270,26 @@ jobs:
           path: dist/slices
       - name: Assemble and sign the universal macOS binary
         run: |
-          scripts/build-macos.sh --assemble dist/slices/macos-slice-arm64/audacity-desktop-mcp \
-            dist/slices/macos-slice-x86_64/audacity-desktop-mcp
+          scripts/build-macos.sh --assemble dist/slices/macos-slice-arm64/audacity-cli \
+            dist/slices/macos-slice-x86_64/audacity-cli
           printf '{"jobs":[{"input":"testdata/projects/tone.aup3"}]}' |
-            dist/audacity-desktop-mcp projects -
+            dist/audacity-cli projects -
       - name: Compare CLI and MCP WAV processing and failures
-        run: python3 scripts/test-cli-mcp.py --cli dist/audacity-desktop-mcp
+        run: python3 scripts/test-cli-mcp.py --cli dist/audacity-cli
       - name: Exercise the agent workflow over MCP stdio
         run: |
           python3 scripts/test-mcp-workflows.py \
-            --cli dist/audacity-desktop-mcp \
+            --cli dist/audacity-cli \
             --project testdata/projects/tone.aup3
       - name: Package the executable, corresponding source and dependency inventory
         run: scripts/package-release.sh
       - name: Upload the macOS release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: audacity-mcp-macos-universal
+          name: audacity-tools-macos-universal
           path: |
-            dist/audacity-mcp-macos-universal.tar.gz
-            dist/audacity-mcp-source.tar.gz
+            dist/audacity-tools-macos-universal.tar.gz
+            dist/audacity-tools-source.tar.gz
             dist/dependency-inventory.txt
             dist/SHA256SUMS
           if-no-files-found: error
@@ -338,7 +338,7 @@ jobs:
           out="$RUNNER_TEMP/audacity-gui.log"
           result="$RUNNER_TEMP/audacity-gui.exit"
           python="$(command -v python3)"
-          args=(--cli "$PWD/dist/audacity-desktop-mcp"
+          args=(--cli "$PWD/dist/audacity-cli"
                 --app "$RUNNER_TEMP/Audacity 4.app"
                 --without-system-audio
                 --project "$PWD/.audacity-source/src/trackedit/tests/data/testClipboard.aup4")
@@ -377,7 +377,7 @@ jobs:
   attest:
     name: Attest macOS release files
     if: >-
-      github.repository == 'asari194617/audacity-mcp' && github.event_name == 'push' &&
+      github.repository == 'asari194617/audacity-tools' && github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [go-vulnerabilities, quality]
     runs-on: ubuntu-latest
@@ -390,11 +390,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: audacity-mcp-macos-universal
+          name: audacity-tools-macos-universal
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: audacity-mcp-native-source
+          name: audacity-tools-native-source
           path: release
       - name: Verify the downloaded checksums
         working-directory: release
@@ -402,8 +402,8 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
-            release/audacity-mcp-macos-universal.tar.gz
-            release/audacity-mcp-source.tar.gz
+            release/audacity-tools-macos-universal.tar.gz
+            release/audacity-tools-source.tar.gz
             release/dependency-inventory.txt
             release/SHA256SUMS
             release/NATIVE-SHA256SUMS

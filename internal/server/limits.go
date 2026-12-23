@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/asari194617/audacity-mcp/internal/headless"
+	"github.com/asari194617/audacity-tools/internal/headless"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

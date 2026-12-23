@@ -64,7 +64,7 @@ of a clip with at least one second of underlying audio.
 }
 ```
 
-Run `audacity-desktop-mcp projects manifest.json` or pass the manifest to
+Run `audacity-cli projects manifest.json` or pass the manifest to
 `audacity_process_projects` with file output enabled. An inspection does
 not require file-output permission.
 

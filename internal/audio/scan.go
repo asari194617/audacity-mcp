@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 // scanWAV visits blocks of interleaved samples, reusing the buffer after

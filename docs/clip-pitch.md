@@ -2,7 +2,7 @@
 
 Use an ordered project edit to change an Audacity clip's playback properties
 without rewriting its underlying audio samples. The same manifest works for
-`audacity-desktop-mcp projects manifest.json` and the
+`audacity-cli projects manifest.json` and the
 `audacity_process_projects` MCP tool. Both operate without opening the desktop
 app. In MCP, file output must be enabled and the input and destination paths
 must satisfy any configured filesystem roots.

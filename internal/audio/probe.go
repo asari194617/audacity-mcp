@@ -3,7 +3,7 @@ package audio
 import (
 	"context"
 
-	"github.com/asari194617/audacity-mcp/internal/batchrun"
+	"github.com/asari194617/audacity-tools/internal/batchrun"
 )
 
 // WAVInfo describes a supported WAV file based on its headers.

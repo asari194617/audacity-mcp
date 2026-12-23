@@ -5,7 +5,7 @@ header-only check of duration, format and speaker positions. For visual data,
 see [waveform envelopes and spectrograms](waveform-spectrogram.md).
 
 ```sh
-audacity-desktop-mcp analyze source.wav
+audacity-cli analyze source.wav
 ```
 
 For MCP, check `wav.inspect.available` in `audacity_capabilities`. Call

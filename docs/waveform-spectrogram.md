@@ -21,7 +21,7 @@ by `sample_rate` (Hz) to get seconds. Channels use interleaved WAV channel order
 ## Waveform envelope
 
 ```sh
-audacity-desktop-mcp waveform --start-seconds 1 --end-seconds 3 --bins 400 source.wav
+audacity-cli waveform --start-seconds 1 --end-seconds 3 --bins 400 source.wav
 ```
 
 ```json
@@ -44,7 +44,7 @@ of the selected duration.
 ## Spectrogram
 
 ```sh
-audacity-desktop-mcp spectrogram --start-seconds 0 --end-seconds 3 --fft-size 1024 --hop-frames 512 --window hann --max-windows 8 source.wav
+audacity-cli spectrogram --start-seconds 0 --end-seconds 3 --fft-size 1024 --hop-frames 512 --window hann --max-windows 8 source.wav
 ```
 
 ```json

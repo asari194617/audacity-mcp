@@ -1,6 +1,6 @@
 # Accessibility
 
-We aim to make the Audacity MCP command-line tools and documentation
+We aim to make the Audacity Tools command-line tools and documentation
 usable with keyboard navigation and assistive technology. We welcome reports
 about barriers in setup, command output, and the documented workflows.
 
@@ -21,7 +21,7 @@ about barriers in setup, command output, and the documented workflows.
 
 ## Report a barrier
 
-Use the [bug report template](https://github.com/asari194617/audacity-mcp/issues/new?template=bug_report.md).
+Use the [bug report template](https://github.com/asari194617/audacity-tools/issues/new?template=bug_report.md).
 Describe the task you were trying to complete, where you encountered the
 barrier, and what would have helped. If relevant and comfortable to share,
 include your macOS version, terminal or MCP client, and assistive technology.

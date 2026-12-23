@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/recording"
+	"github.com/asari194617/audacity-tools/internal/recording"
 )
 
 type recordingResponse struct {

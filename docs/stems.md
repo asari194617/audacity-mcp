@@ -5,7 +5,7 @@ to find the zero-based audio track indices. Track names can repeat. Choose a
 new WAV path for each track, then run the following command.
 
 ```sh
-audacity-desktop-mcp stems - <<'JSON'
+audacity-cli stems - <<'JSON'
 {
   "input": "/audio/session.aup4",
   "workers": 2,
