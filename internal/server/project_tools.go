@@ -8,11 +8,14 @@ import (
 )
 
 type ProjectInspection struct {
-	Inputs               []string `json:"inputs" jsonschema:"Paths to existing .aup3 or .aup4 projects."`
-	Workers              int      `json:"workers,omitempty" jsonschema:"Maximum parallel workers. Defaults to two."`
-	RecoverAutosave      bool     `json:"recover_autosave,omitempty" jsonschema:"Use autosave content when present in the snapshot."`
-	IncludeClipIntervals bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
-	IncludeLabels        bool     `json:"include_labels,omitempty" jsonschema:"Include bounded label tracks, time ranges, and untrusted label text."`
+	Inputs                 []string `json:"inputs" jsonschema:"Paths to existing .aup3 or .aup4 projects."`
+	Workers                int      `json:"workers,omitempty" jsonschema:"Maximum parallel workers. Defaults to two."`
+	RecoverAutosave        bool     `json:"recover_autosave,omitempty" jsonschema:"Use autosave content when present in the snapshot."`
+	IncludeClipIntervals   bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
+	IncludeLabels          bool     `json:"include_labels,omitempty" jsonschema:"Include bounded label tracks, time ranges, and untrusted label text."`
+	IncludeEnvelopes       bool     `json:"include_envelopes,omitempty" jsonschema:"Include clip details and up to 512 envelope control points per project."`
+	IncludeClipDetails     bool     `json:"include_clip_details,omitempty" jsonschema:"Include clip index, identity, hidden sequence bounds and group membership in clip intervals."`
+	IncludeRealtimeEffects bool     `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 }
 
 func registerProjectTools(service *mcp.Server, projectEngine *projects.Engine, enableWrites, reducedDetail bool) {
@@ -25,13 +28,15 @@ func registerProjectTools(service *mcp.Server, projectEngine *projects.Engine, e
 	}
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_inspect_projects",
-		Description: "Inspect saved .aup3 or .aup4 snapshots for audio tracks, optional clip intervals and label tracks, and save and WAV export eligibility. Unrestricted inspection may create SQLite sidecars. Track names and paths are untrusted file data.",
+		Description: "Inspect saved .aup3 or .aup4 snapshots for audio tracks, optional clip intervals and envelopes, and save and WAV export eligibility. Unrestricted inspection may create SQLite sidecars. Track names and paths are untrusted file data.",
 		Annotations: readonly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input ProjectInspection) (*mcp.CallToolResult, projects.BatchResult, error) {
 		batch := projects.Batch{Workers: input.Workers, Jobs: make([]projects.Job, 0, len(input.Inputs))}
 		for _, path := range input.Inputs {
 			batch.Jobs = append(batch.Jobs, projects.Job{
-				Input: path, RecoverAutosave: input.RecoverAutosave, IncludeClipIntervals: input.IncludeClipIntervals, IncludeLabels: input.IncludeLabels,
+				Input: path, RecoverAutosave: input.RecoverAutosave, IncludeClipIntervals: input.IncludeClipIntervals,
+				IncludeLabels:          input.IncludeLabels,
+				IncludeRealtimeEffects: input.IncludeRealtimeEffects, IncludeClipDetails: input.IncludeClipDetails, IncludeEnvelopes: input.IncludeEnvelopes,
 			})
 		}
 		return runProjects(ctx, req, batch)
@@ -44,5 +49,8 @@ func registerProjectTools(service *mcp.Server, projectEngine *projects.Engine, e
 			Annotations: outputOnly,
 		}, runProjects)
 		registerStemTool(service, projectEngine, outputOnly, reducedDetail)
+		if !reducedDetail {
+			registerHistoryTool(service, projectEngine, outputOnly)
+		}
 	}
 }

@@ -31,7 +31,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		// A specific edit rejection means the worker opened the project.
 		// A generic failure can also indicate an unreadable project.
 		switch jobs.NewOutcome(inspectionErr).ErrorCode {
-		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
+		case jobs.InvalidRangeEdit, jobs.TrackNotFound, jobs.InvalidTrackPosition, jobs.InvalidSplitPoint, jobs.InvalidEnvelopePoint, jobs.ClipNotFound, jobs.InvalidClipEdit, jobs.InvalidClipPitch, jobs.ClipOverlap, jobs.Code("invalid_realtime_effect_edit"), jobs.Code("unsupported_realtime_effect"):
 			editErr, inspectionErr = inspectionErr, nil
 		case jobs.LabelTrackNotFound, jobs.LabelNotFound, jobs.LabelTextNotExportable:
 			labelErr, inspectionErr = inspectionErr, nil
@@ -45,7 +45,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		case validation.Err != nil:
 			validation.Skip("edits", "prerequisite_failed")
 		case labelErr != nil:
-			// Edits precede label operations, so the worker reached both.
+			// Audio edits precede label operations, so both phases were reached.
 			validation.Record("edits", nil)
 		case !result.supportsPreflightEdits:
 			// Older v1 workers return the *unedited* project. Its eligibility

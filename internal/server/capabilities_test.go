@@ -104,10 +104,12 @@ func TestDiscoverAvailableWorkflows(t *testing.T) {
 			if tc.writes {
 				checkAvailability(t, report.WAV.Process, "")
 				checkAvailability(t, report.Projects.Process, tc.workerReason)
+				checkAvailability(t, report.Projects.History, tc.workerReason)
 				checkAvailability(t, report.Desktop.Invoke, tc.desktopReason)
 			} else {
 				checkAvailability(t, report.WAV.Process, "writes_disabled")
 				checkAvailability(t, report.Projects.Process, "writes_disabled")
+				checkAvailability(t, report.Projects.History, "writes_disabled")
 				checkAvailability(t, report.Desktop.Invoke, "writes_disabled")
 			}
 			checkAvailability(t, report.Projects.Inspect, tc.workerReason)

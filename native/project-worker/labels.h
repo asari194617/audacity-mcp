@@ -21,7 +21,7 @@ struct LabelRecord {
     QString text;
     std::optional<double> lowHz;
     std::optional<double> highHz;
-    std::optional<int> index;
+    std::optional<int> index = std::nullopt;
 };
 
 struct LabelEdit {
