@@ -1,6 +1,6 @@
 # Configure the local MCP server
 
-Homebrew and the portable `v0.4.2` release include the
+Homebrew and the portable `v0.5.0` release include the
 [Audacity 4.0.2 worker](headless-projects.md). The headless tools run over
 local stdio without requiring the Audacity app or macOS Accessibility
 permission.
@@ -13,7 +13,7 @@ printf '%s\n' "$(brew --prefix)/bin/audacity-mcp"
 "$(brew --prefix)/bin/audacity-mcp" --version
 ```
 
-Expect `audacity-mcp version v0.4.2`. Use `--version --json` to verify
+Expect `audacity-mcp version v0.5.0`. Use `--version --json` to verify
 `"project_runtime_bundled": true`. When migrating from `v0.4.1` or earlier,
 replace `audacity-desktop-mcp` with `audacity-mcp` and remove `serve`
 from the argument list.
