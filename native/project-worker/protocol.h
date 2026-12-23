@@ -3,11 +3,15 @@
 
 #include <QString>
 
+#include "realtime-effects.h"
+
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "clip_edits.h"
 
 namespace project_worker {
 // See docs/project-worker-protocol.md for compatibility rules.
@@ -27,6 +31,13 @@ struct Edit {
     std::optional<double> pan;
     std::optional<bool> mute;
     std::optional<double> splitAtSeconds;
+    std::optional<bool> solo;
+    std::optional<int> createChannels;
+    bool deleteTrack = false;
+    bool duplicateTrack = false;
+    std::optional<int> moveTo;
+    std::optional<RealtimeEffectEdit> realtimeEffect;
+    std::optional<ClipEdit> clipEdit;
     std::optional<ClipPitchEdit> clipPitch;
 };
 
@@ -49,11 +60,18 @@ struct Request {
     bool reportExportProgress = false;
     QString stemSnapshot;
     std::optional<int> stemTrack;
+    bool includeRealtimeEffects = false;
+    bool includeClipDetails = false;
 };
 
 struct ClipInterval {
     double startSeconds;
     double endSeconds;
+    std::optional<int> index;
+    QString clipId;
+    std::optional<double> sequenceStartSeconds;
+    std::optional<double> sequenceEndSeconds;
+    QString groupId;
     double pitchSemitones = 0;
     double stretchRatio = 1;
 };
@@ -70,6 +88,8 @@ struct Track {
     double endSeconds;
     std::optional<std::vector<ClipInterval>> clipIntervals;
     bool clipIntervalsTruncated = false;
+    bool solo = false;
+    std::optional<QJsonObject> realtimeEffects;
 };
 
 struct OutputBlocker {
@@ -94,6 +114,7 @@ struct Response {
     int labelCount;
     Eligibility eligibility;
     std::optional<StemFormat> stem;
+    std::optional<QJsonObject> masterRealtimeEffects;
 };
 
 Request readRequest(const QString& path);

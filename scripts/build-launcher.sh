@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # Keep Go's version tag, pseudo-version and VCS stamps for checkouts. A
 # source archive may have been unpacked inside an unrelated Git repository.
 flags=(-trimpath)
-ldflags="-s -w"
+ldflags='-s -w -extldflags "-Wl,-sectcreate,__TEXT,__info_plist,cmd/audacity-desktop-mcp/Info.plist"'
 if [[ -f SOURCE_REVISION ]]; then
     revision="$(cat SOURCE_REVISION)"
     if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then

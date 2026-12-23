@@ -2,7 +2,6 @@ package projects
 
 import (
 	"errors"
-	"math"
 )
 
 const (
@@ -22,7 +21,7 @@ type ClipPitchEdit struct {
 }
 
 func (edit ClipPitchEdit) validate() error {
-	if edit.Index == nil || *edit.Index < 0 || *edit.Index > math.MaxInt32 {
+	if !validClipIndex(edit.Index) {
 		return errors.New("clip_pitch requires a nonnegative integer index")
 	}
 	if edit.PitchSemitones == nil && edit.TempoRatio == nil && edit.SpeedRatio == nil {

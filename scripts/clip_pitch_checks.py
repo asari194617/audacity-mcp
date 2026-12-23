@@ -85,9 +85,10 @@ def check_clip_pitch(cli, environment, source, folder):
         assert interval.get("pitch_semitones", 0) == pitch and interval.get("stretch_ratio", 1) == stretch, interval
         check_tone(job["output_wav"], duration, frequency, channels)
         reopened = folder / f"clip-{name}-reopened.wav"
-        reopened_job = {"input": job["output_project"], "output_wav": str(reopened), "include_clip_intervals": True}
+        reopened_job = {"input": job["output_project"], "output_wav": str(reopened), "include_clip_details": True}
         result = cli_call(cli, "projects", "-", stdin=json.dumps({"jobs": [reopened_job]}), environment=environment)
         again = result["jobs"][0]["tracks"][0]["clip_intervals"][0]
+        assert again["index"] == 0 and again["clip_id"], again
         # Other inspection fields (such as snapshot-local clip identifiers) may vary.
         for field in ("start_seconds", "end_seconds", "pitch_semitones", "stretch_ratio"):
             assert interval.get(field) == again.get(field), (interval, again)

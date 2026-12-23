@@ -52,6 +52,21 @@ func TestClipPitchValidation(t *testing.T) {
 	}
 }
 
+func TestClipPitchCannotCombineIncompatibleEdits(t *testing.T) {
+	pitch := &ClipPitchEdit{Index: clipPitchValue(0), PitchSemitones: clipPitchValue(5.0)}
+	for _, edit := range []Edit{
+		{Track: clipPitchValue(0), ClipPitch: pitch, ClipEdit: &ClipEdit{Operation: "delete", Index: clipPitchValue(0)}},
+		{Track: clipPitchValue(0), ClipPitch: pitch, SplitAtSeconds: clipPitchValue(0.1)},
+		{Track: clipPitchValue(0), ClipPitch: pitch, RealtimeEffect: &RealtimeEffectEdit{Action: "chain_enable", Enabled: clipPitchValue(true)}},
+		{Track: clipPitchValue(0), ClipPitch: pitch, Delete: true},
+		{ClipPitch: pitch, CreateChannels: clipPitchValue(2)},
+	} {
+		if err := validateJob(Job{Input: "source.aup3", OutputProject: "new.aup4", Edits: []Edit{edit}}); err == nil {
+			t.Fatalf("accepted incompatible clip pitch operation: %+v", edit)
+		}
+	}
+}
+
 func TestClipPitchRequiresWorkerAcknowledgement(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "legacy-worker.aup3")

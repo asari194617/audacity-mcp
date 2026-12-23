@@ -14,12 +14,16 @@ import subprocess
 import tempfile
 import wave
 
+from clip_edit_checks import check_clip_edits
 from clip_pitch_checks import check_clip_pitch
 from e2e_support import cli_call
+from history_checks import check_history
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
 from stem_checks import check_stems
+from realtime_effect_checks import check_realtime_effect_edits
+from track_edit_checks import check_track_edits
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
@@ -531,6 +535,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
 
     with tempfile.TemporaryDirectory(prefix="audacity-engine-test-") as directory:
         folder = Path(directory).resolve()
+        check_history(cli, environment, legacy, folder)
         if contract_worker:
             check_worker_contract(str(contract_worker.resolve()), legacy, folder)
         # Audacity's upstream fixture has silent clips. Generate an audible
@@ -617,10 +622,13 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_realtime_effect_edits(cli, environment, legacy, originals[0]["exported_wav"], folder, manifest, mcp_call, peak)
         check_clip_intervals(cli, environment, legacy, folder)
+        check_clip_edits(cli, environment, legacy, folder, manifest, mcp_call)
         check_clip_pitch(cli, environment, legacy, folder)
         check_dry_run(cli, environment, legacy, folder)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
+        check_track_edits(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder, manifest, mcp_call)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")

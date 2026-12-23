@@ -59,6 +59,30 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if !decoded.SupportsClipPitchSpeed && (containsClipPitchEdit(request.Edits) || containsClipPitchEdit(request.PreflightEdits)) {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("worker does not support clip pitch and speed edits; install the current worker"))
 	}
+	if !decoded.SupportsClipEdits && request.requiresClipEdits() {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the configured project worker does not support clip editing or detailed clip inspection"))
+	}
+	if !decoded.SupportsTrackEdits {
+		if requiresTrackEdits(request.Edits) {
+			return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the Audacity project worker does not support track editing; update the worker"))
+		}
+		if requiresTrackEdits(request.PreflightEdits) {
+			decoded.SupportsPreflightEdits = false
+		}
+	}
+	if requiresRealtimeEffects(request) && !decoded.SupportsRealtimeEffects {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the project worker does not support realtime effects; update the worker"))
+	}
+	if request.IncludeRealtimeEffects && decoded.MasterRealtimeEffects == nil {
+		return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted the master realtime effect chain"))
+	}
+	if request.IncludeRealtimeEffects {
+		for _, track := range decoded.Tracks {
+			if track.RealtimeEffects == nil {
+				return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("the worker omitted a track realtime effect chain"))
+			}
+		}
+	}
 	return decoded.jobResult(), nil
 }
 
