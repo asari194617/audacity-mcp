@@ -29,6 +29,7 @@ const help = `Usage: audacity-desktop-mcp COMMAND
   batch [MANIFEST.json|-]              Process independent WAV or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
+  project-history [MANIFEST.json|-]    Begin, inspect, edit, undo or redo saved-project history
   transport                           Control headless playback over JSON lines
   project-licenses                    Print embedded project runtime notices
   status [--request-access]            Report desktop status and Accessibility access
@@ -130,7 +131,7 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return executionError(diagnostics, err)
 		}
 		return 0
-	case "batch", "projects", "stems":
+	case "batch", "projects", "stems", "project-history":
 		return app.runBatch(ctx, args, in, out, diagnostics)
 	default:
 		return inputError(diagnostics, fmt.Sprintf("unknown command %q", args[0]))

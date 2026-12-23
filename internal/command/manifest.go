@@ -18,6 +18,8 @@ func (app App) runBatch(ctx context.Context, args []string, in io.Reader, out, d
 		return inputError(diagnostics, args[0]+" accepts one manifest path or stdin")
 	}
 	switch args[0] {
+	case "project-history":
+		return runManifest(ctx, args[1:], in, out, diagnostics, app.Projects.History)
 	case "stems":
 		return runManifest(ctx, args[1:], in, out, diagnostics, app.Projects.ExportStems)
 	case "projects":

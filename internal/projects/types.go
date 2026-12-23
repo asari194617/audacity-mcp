@@ -30,6 +30,9 @@ type Edit struct {
 }
 
 type Job struct {
+	historyInputSHA string
+	historyOutput   bool
+
 	ID                   string `json:"id,omitempty" jsonschema:"Caller-provided correlation ID echoed in the result."`
 	Input                string `json:"input"`
 	OutputProject        string `json:"output_project,omitempty"`
@@ -76,6 +79,7 @@ type Eligibility struct {
 }
 
 type JobResult struct {
+	historyOutputSHA       string
 	stem                   *workerStem
 	supportsPreflightEdits bool
 

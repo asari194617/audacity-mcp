@@ -15,6 +15,9 @@ For a manual installation, substitute the absolute path to your executable.
 codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
 ```
 
+For saved-project undo, redo and guarded history snapshots, see
+[headless project history](project-history.md).
+
 ## Build on macOS
 
 Install Git, CMake, Ninja, Python 3.9 or newer, and the Xcode command line
