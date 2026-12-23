@@ -331,7 +331,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | Tool | What it does |
 | --- | --- |
 | `audacity_capabilities` | Reports workflow availability, formats, limits, worker compatibility, and the active filesystem scope |
-| `audacity_list_effects` | Lists available headless effects |
+| `audacity_list_effects` | Lists available headless WAV effects |
 | `audacity_list_plugins` | [Inspects VST3 and Audio Unit plug-in inventory](docs/plugins.md) |
 | `audacity_audio_unit_info` | Discovers parameters and factory presets for a selected installed Audio Unit |
 | `audacity_apply_audio_unit` | Applies a selected installed Audio Unit to a new WAV with file output enabled |
@@ -350,6 +350,9 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_list_audio_inputs` | Lists available audio input devices |
 | `audacity_recording_status` | Inspects the current recording or monitoring state |
 | `audacity_record_audio` | Controls headless recording and monitoring with file output enabled |
+
+In server builds exposing `audacity_list_project_realtime_effects`, use it
+to [discover native project effect factories and editable parameters](docs/realtime-effects.md#discover-native-effects).
 
 For headless batches, clients can opt into
 [MCP progress and cancellation](docs/architecture.md#mcp-batch-progress-and-cancellation).

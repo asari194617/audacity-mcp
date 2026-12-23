@@ -24,6 +24,7 @@ const help = `Usage: audacity-cli COMMAND
   spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
   detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
   effects                              List headless WAV effects
+  project-effects                      Discover native project realtime effects and parameters
   plugins [REGISTRY.json]              Inspect cached VST3 and Audio Unit metadata and installed bundles
   audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for an installed Audio Unit
   apply-audio-unit [MANIFEST.json|-]   Apply an installed Audio Unit offline to a new WAV
@@ -101,6 +102,11 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 			return inputError(diagnostics, "effects takes no arguments")
 		}
 		value = audio.Effects()
+	case "project-effects":
+		if len(args) != 1 {
+			return inputError(diagnostics, "project-effects takes no arguments")
+		}
+		value = app.Projects.ListRealtimeEffects(ctx)
 	case "detect-silence":
 		return app.detectSilence(ctx, args[1:], out, diagnostics)
 	case "transport":

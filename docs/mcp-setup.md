@@ -91,6 +91,7 @@ Read the report in `result.structuredContent`.
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
 | `projects.history.available` | Manage saved-project undo and redo with `audacity_project_history` |
+| `projects.worker.features` contains `realtime_effect_catalog` | Discover [native realtime effect factories and parameters](realtime-effects.md#discover-native-effects) with `audacity_list_project_realtime_effects` |
 | `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
 | `recording.record.available` | Control [headless recording](headless-recording.md) with `audacity_record_audio` |
 

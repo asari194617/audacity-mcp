@@ -26,7 +26,7 @@ ANALYZE_TOOL = "audacity_analyze_audio"
 SILENCE_TOOL = "audacity_detect_silence"
 READ_TOOLS = {
     CAPABILITIES_TOOL, PROBE_TOOL, PROJECT_TOOL, ANALYZE_TOOL, SILENCE_TOOL, DESCRIBE_BATCH_TOOL,
-    "audacity_list_effects", "audacity_waveform", "audacity_spectrogram",
+    "audacity_list_effects", "audacity_list_project_realtime_effects", "audacity_waveform", "audacity_spectrogram",
     "audacity_list_plugins", "audacity_audio_unit_info",
     "audacity_transport_status", "audacity_list_audio_inputs", "audacity_recording_status",
 }
@@ -96,6 +96,13 @@ def check_missing_worker(client, project):
     process = capabilities["wav"]["process"]
     assert process["available"] is False and process["reason"] == "writes_disabled", reply
     assert str(project.parent) not in json.dumps(capabilities), reply
+
+    catalog = client.call("audacity_list_project_realtime_effects")
+    assert not catalog.get("isError"), catalog
+    assert catalog["structuredContent"] == {
+        "available": False, "effects": [], "reason": "worker_missing",
+        "setup_hint": inspect["setup_hint"],
+    }, catalog
 
     result = client.call(PROJECT_TOOL, {"inputs": [str(project)]})
     assert result.get("isError"), result
