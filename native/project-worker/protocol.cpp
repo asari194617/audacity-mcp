@@ -76,7 +76,11 @@ Edit parseEdit(const QJsonValue& field)
         throw std::runtime_error("each edit must be an object");
     }
     const auto object = field.toObject();
-    const auto track = integerEditField(object, "track", -1, std::numeric_limits<int>::max()).value_or(-1);
+    const auto trackField = object.value("track");
+    const auto track = trackField.isUndefined() ? -1 : trackField.toInt(-2);
+    if (track < -1) {
+        throw std::runtime_error("each edit requires a nonnegative integer track index");
+    }
     std::optional<QString> name;
     if (object.contains("name")) {
         name = object.value("name").toString();
@@ -99,8 +103,10 @@ Edit parseEdit(const QJsonValue& field)
         if (track != -1 || indexedOperations || split) {
             throw std::runtime_error("create_channels requires no track index and only optional track properties");
         }
-    } else if (track < 0 || !(indexedOperations || properties)) {
-        throw std::runtime_error("each edit requires a nonnegative integer track index and at least one operation");
+    } else if (track < 0) {
+        throw std::runtime_error("each edit requires a nonnegative integer track index");
+    } else if (!(indexedOperations || properties)) {
+        throw std::runtime_error("each edit requires at least one operation");
     } else if (indexedOperations > 1 || (indexedOperations && properties)) {
         throw std::runtime_error("delete, duplicate and move_to require separate edits");
     }
