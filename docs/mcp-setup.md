@@ -88,6 +88,8 @@ Read the report in `result.structuredContent`.
 | --- | --- |
 | `wav.inspect.available` | Read WAV headers, analyze loudness and silence, or read waveform and spectrogram data |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
+| `wav.generate.available` | Generate new audio with `audacity_process_batch` |
+| `projects.create.available` | Create a project and import audio with `audacity_process_projects` |
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
 | `projects.history.available` | Manage saved-project undo and redo with `audacity_project_history` |
@@ -96,19 +98,22 @@ Read the report in `result.structuredContent`.
 | `recording.record.available` | Control [headless recording](headless-recording.md) with `audacity_record_audio` |
 
 Unavailable operations report a machine-readable `reason` and a `setup_hint`.
-The worker check passes only `--protocol-version` and has five seconds to
-acquire a shared project slot and receive a compatible version response.
-It reports `projects.worker.protocol_version` on success. Worker paths and
-native output are excluded. The report also lists file formats, limits,
+After preparing the worker runtime, the capability check runs
+`--protocol-version` with a one-second deadline that includes acquiring a
+shared project slot. It reports `projects.worker.protocol_version` on success
+and `projects.worker.timeout_ms` as 1000. It then runs `--features` with a
+separate one-second deadline and reports recognized tokens in
+`projects.worker.features`. A compatible older worker can report no features.
+Worker paths and native output are excluded. The report also lists file formats, limits,
 and the active `filesystem_scope`. Inspect each
 job's outcome for file-specific results.
 
 ## Discover batch arguments
 
 Some MCP clients reduce complex nested input schemas to generic job arrays.
-For server builds exposing `audacity_describe_batch` in `tools/list`, retrieve
-the argument schema and examples directly through MCP even when the client
-does not display nested fields. The tool works with either file-output or
+Starting with `v0.5.0`, call `audacity_describe_batch` to retrieve the
+argument schema and examples directly through MCP even when the client does
+not display nested fields. The tool works with either file-output or
 read-only registration and does not open any files.
 
 ```jsonl
