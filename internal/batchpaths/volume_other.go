@@ -2,7 +2,7 @@
 
 package batchpaths
 
-import "github.com/asari194617/audacity-mcp/internal/filescope"
+import "github.com/asari194617/audacity-tools/internal/filescope"
 
 func volumeName(_ string, name string) (string, bool) { return name, false }
 

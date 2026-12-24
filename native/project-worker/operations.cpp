@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -27,7 +30,9 @@
 #include "framework/global/modularity/ioc.h"
 #include "mod-pcm/ExportPCM.h"
 
+#include "envelope.h"
 #include "runtime.h"
+#include "range-edits.h"
 #include "snapshot.h"
 
 namespace project_worker {
@@ -95,14 +100,213 @@ std::vector<WaveTrack*> waveTracks(AudacityProject& project)
     return result;
 }
 
-void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& edits)
+void importAudio(AudacityProject& project, const std::vector<AudioImport>& imports)
 {
+    auto& list = TrackList::Get(project);
+    for (size_t index = 0; index < imports.size(); ++index) {
+        const auto& spec = imports[index];
+        SF_INFO info{};
+        const auto file = std::unique_ptr<SNDFILE, decltype(&sf_close)>{
+            sf_open(spec.input.toUtf8().constData(), SFM_READ, &info), sf_close
+        };
+        const auto format = info.format & SF_FORMAT_TYPEMASK;
+        if (!file || info.frames <= 0 || info.channels < 1 || info.channels > 2
+            || info.samplerate < 1 || info.samplerate > 768000
+            || (format != SF_FORMAT_WAV && format != SF_FORMAT_WAVEX)) {
+            throw ImportError{"invalid_import_audio", index, "cannot open a supported mono or stereo WAV"};
+        }
+        WaveTrack* target = nullptr;
+        if (spec.track) {
+            const auto tracks = waveTracks(project);
+            if (static_cast<size_t>(*spec.track) >= tracks.size()) {
+                throw ImportError{"invalid_import_track", index, "import track index does not exist"};
+            }
+            target = tracks[*spec.track];
+            if (target->NChannels() != static_cast<size_t>(info.channels)) {
+                throw ImportError{"invalid_import_track", index, "import channels do not match the destination track"};
+            }
+        }
+        const auto imported = WaveTrackFactory::Get(project).Create(info.channels, floatSample, info.samplerate);
+        constexpr sf_count_t blockFrames = 8192;
+        std::vector<float> samples(blockFrames * info.channels);
+        sf_count_t remaining = info.frames;
+        while (remaining > 0) {
+            const auto requested = std::min(blockFrames, remaining);
+            const auto read = sf_readf_float(file.get(), samples.data(), requested);
+            if (read != requested || !std::all_of(samples.begin(), samples.begin() + read * info.channels,
+                    [](float sample) { return std::isfinite(sample); })) {
+                throw ImportError{"invalid_import_audio", index, "audio import contains truncated or non-finite samples"};
+            }
+            for (int channel = 0; channel < info.channels; ++channel) {
+                imported->Append(channel, reinterpret_cast<constSamplePtr>(samples.data() + channel),
+                                 floatSample, static_cast<size_t>(read), info.channels);
+            }
+            remaining -= read;
+        }
+        imported->Flush();
+        if (target && target->GetRate() != imported->GetRate()) {
+            imported->Resample(static_cast<int>(target->GetRate()));
+        }
+        const auto clip = imported->GetClip(0);
+        if (!clip || clip->GetPlayEndTime() <= clip->GetPlayStartTime()) {
+            throw ImportError{"invalid_import_audio", index, "audio import has no playable samples"};
+        }
+        const auto start = std::round(spec.startSeconds * imported->GetRate()) / imported->GetRate();
+        clip->SetPlayStartTime(start);
+        clip->SetName(wxPath(spec.name));
+        if (!target) {
+            imported->SetName(wxPath(spec.name));
+            list.Add(imported);
+            continue;
+        }
+        // Insertion preserves all previous clips and does not ripple the
+        // timeline. Reject overlap before transferring the new clip.
+        if (!target->IsEmpty(start, clip->GetPlayEndTime())) {
+            throw ImportError{"import_overlap", index, "import overlaps existing audio"};
+        }
+        imported->RemoveInterval(clip);
+        target->InsertInterval(clip, true);
+    }
+}
+
+void moveTrack(TrackList& list, std::vector<WaveTrack*> tracks, size_t from, size_t to)
+{
+    const auto track = tracks[from];
+    tracks.erase(tracks.begin() + from);
+    tracks.insert(tracks.begin() + to, track);
+    // Keep each non-audio track in its current slot. TrackList::Permute
+    // expects every leader exactly once, including label tracks.
+    std::vector<::Track*> order;
+    size_t next = 0;
+    for (auto* existing : list.Any<::Track>()) {
+        order.push_back(track_cast<WaveTrack*>(existing) ? tracks[next++] : existing);
+    }
+    list.Permute(order);
+}
+
+void duplicateTrack(TrackList& list, WaveTrack& track, const std::vector<WaveTrack*>& tracks)
+{
+    const auto copy = std::static_pointer_cast<WaveTrack>(track.Duplicate());
+    RealtimeEffectList::Get(*copy).CloneStates();
+
+    // Preserve groups contained entirely in this track with new identities.
+    // Clips from a group spanning multiple tracks are independent in the copy.
+    std::map<int64_t, size_t> originalGroups;
+    std::map<int64_t, size_t> copiedGroups;
+    for (const auto* original : tracks) {
+        for (const auto& clip : original->Intervals()) {
+            if (clip->GetGroupId() >= 0) {
+                ++originalGroups[clip->GetGroupId()];
+            }
+        }
+    }
+    for (const auto& clip : copy->Intervals()) {
+        if (clip->GetGroupId() >= 0) {
+            ++copiedGroups[clip->GetGroupId()];
+        }
+    }
+    std::map<int64_t, int64_t> newGroups;
+    int64_t candidate = 0;
+    for (const auto& clip : copy->Intervals()) {
+        const auto old = clip->GetGroupId();
+        if (old < 0) {
+            continue;
+        }
+        if (originalGroups.at(old) != copiedGroups.at(old)) {
+            clip->SetGroupId(-1);
+            continue;
+        }
+        auto [entry, inserted] = newGroups.try_emplace(old, candidate);
+        if (inserted) {
+            while (originalGroups.count(candidate)) {
+                ++candidate;
+            }
+            entry->second = candidate++;
+        }
+        clip->SetGroupId(entry->second);
+    }
+    auto next = list.Find(&track);
+    ++next;
+    list.Insert(*next, copy, true);
+}
+
+void applyClipPitch(WaveTrack& track, const ClipPitchEdit& edit, size_t index)
+{
+    const auto clips = track.SortedIntervalArray();
+    if (static_cast<size_t>(edit.index) >= clips.size()) {
+        throw EditError{"invalid_clip_pitch", index, "clip_pitch index is outside the selected track"};
+    }
+    auto& clip = *clips[edit.index];
+    const auto factor = edit.speedRatio.value_or(edit.tempoRatio.value_or(1.0));
+    // StretchBy changes the duration without altering the pitch. Recreate
+    // ordinary speed changes by adding the matching pitch shift in cents.
+    if (edit.pitchSemitones || edit.speedRatio) {
+        int cents = edit.pitchSemitones
+            ? static_cast<int>(std::lround(*edit.pitchSemitones * 100))
+            : clip.GetCentShift() + static_cast<int>(std::lround(1200 * std::log2(factor)));
+        if (cents < -1200 || cents > 1200 || !clip.SetCentShift(cents)) {
+            throw EditError{"invalid_clip_pitch", index, "resulting pitch must be within +/- 12 semitones"};
+        }
+    }
+    if (factor != 1) {
+        const auto stretch = clip.GetStretchRatio() / factor;
+        if (!std::isfinite(stretch) || stretch < 0.125 || stretch > 8) {
+            throw EditError{"invalid_clip_pitch", index, "resulting stretch ratio is outside 0.125 to 8"};
+        }
+        clip.StretchBy(1 / factor);
+        // Native clip times snap to sample boundaries. Reject a rounded-away
+        // interval or any overlap before the private snapshot can be saved.
+        if (clip.GetPlayDuration() <= 0 || !track.NoPlayRegionsOverlap()) {
+            throw EditError{"invalid_clip_pitch", index, "stretch would remove the clip duration or overlap another clip"};
+        }
+    }
+}
+
+void applyEdits(AudacityProject& project, const std::vector<Edit>& edits)
+{
+    auto& list = TrackList::Get(project);
     for (size_t index = 0; index < edits.size(); ++index) {
         const auto& edit = edits[index];
-        if (static_cast<size_t>(edit.track) >= tracks.size()) {
-            throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
+        if (edit.realtimeEffect && edit.realtimeEffect->master) {
+            editRealtimeEffect(RealtimeEffectList::Get(project), *edit.realtimeEffect, index);
+            continue;
         }
-        auto& track = *tracks[edit.track];
+        const auto tracks = waveTracks(project);
+        if (edit.rangeEdit) {
+            range_edits::apply(tracks, edit.track, *edit.rangeEdit, index);
+            continue;
+        }
+        WaveTrack* selected = nullptr;
+        if (edit.createChannels) {
+            const auto fresh = WaveTrackFactory::Get(project).Create(*edit.createChannels);
+            fresh->SetName(list.MakeUniqueTrackName(WaveTrack::GetDefaultAudioTrackNamePreference()));
+            selected = list.Add(fresh);
+        } else {
+            if (static_cast<size_t>(edit.track) >= tracks.size()) {
+                throw EditError{"track_not_found", index, "edit track index is outside the project's audio tracks"};
+            }
+            selected = tracks[edit.track];
+        }
+        auto& track = *selected;
+        if (edit.realtimeEffect) {
+            editRealtimeEffect(RealtimeEffectList::Get(track), *edit.realtimeEffect, index);
+            continue;
+        }
+        if (edit.deleteTrack) {
+            list.Remove(track);
+            continue;
+        }
+        if (edit.duplicateTrack) {
+            duplicateTrack(list, track, tracks);
+            continue;
+        }
+        if (edit.moveTo) {
+            if (static_cast<size_t>(*edit.moveTo) >= tracks.size()) {
+                throw EditError{"invalid_track_position", index, "move_to is outside the project's audio tracks"};
+            }
+            moveTrack(list, tracks, edit.track, *edit.moveTo);
+            continue;
+        }
         if (edit.name) {
             track.SetName(wxPath(*edit.name));
         }
@@ -115,6 +319,12 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
         if (edit.mute) {
             track.SetMute(*edit.mute);
         }
+        if (edit.solo) {
+            track.SetSolo(*edit.solo);
+        }
+        if (edit.clipPitch) {
+            applyClipPitch(track, *edit.clipPitch, index);
+        }
         if (edit.splitAtSeconds) {
             const auto time = *edit.splitAtSeconds;
             if (time < track.GetStartTime() || time > track.GetEndTime()) {
@@ -124,6 +334,12 @@ void applyEdits(const std::vector<WaveTrack*>& tracks, const std::vector<Edit>& 
             if (!left || !right) {
                 throw EditError{"invalid_split_point", index, "split position must be inside an audio clip"};
             }
+        }
+        if (edit.clipEdit) {
+            applyClipEdit(tracks, edit.track, *edit.clipEdit, index);
+        }
+        if (edit.envelopeEdit) {
+            applyEnvelopeEdit(track, *edit.envelopeEdit, index);
         }
     }
 }
@@ -179,7 +395,7 @@ void finishStem(const QString& path, const StemFormat& stem, double rate)
 }
 
 void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks, const QString& path,
-                double endTime, bool reportProgress, const std::optional<StemFormat>& stem)
+                double endTime, bool reportProgress, const std::optional<StemFormat>& stem, bool floatWave = false)
 {
     const auto rate = ProjectRate::Get(project).GetRate();
     const auto channels = stem ? stem->channels : exportChannels(tracks);
@@ -210,8 +426,13 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
         }
         auto processor = exporter.CreateProcessor(format);
         ExportProcessor::Parameters parameters;
-        if (!exporter.ParseConfig(format, "{}", parameters)
-            || !processor->Initialize(project, parameters, wxPath(path), 0.0, mixerEnd,
+        if (!exporter.ParseConfig(format, "{}", parameters)) {
+            throw std::runtime_error("Audacity could not initialize its WAV exporter");
+        }
+        if (floatWave) {
+            parameters = {{SF_FORMAT_WAV, static_cast<int>(SF_FORMAT_FLOAT)}};
+        }
+        if (!processor->Initialize(project, parameters, wxPath(path), 0.0, mixerEnd,
                                       false, rate, channels)) {
             throw std::runtime_error("Audacity could not initialize its WAV exporter");
         }
@@ -228,18 +449,40 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
     throw std::runtime_error("Audacity has no WAV exporter");
 }
 
-std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit)
+std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit, bool details,
+                                                bool includeEnvelopes, size_t& remainingPoints)
 {
     std::vector<ClipInterval> result;
     if (limit == 0) {
         return result;
     }
 
+    if (details) {
+        const auto sorted = track.SortedIntervalArray();
+        const auto count = std::min(limit, sorted.size());
+        result.reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+            const auto& clip = *sorted[index];
+            ClipInterval interval{
+                clip.GetPlayStartTime(), clip.GetPlayEndTime(), static_cast<int>(index),
+                QString::number(static_cast<qlonglong>(clip.GetId())), clip.GetSequenceStartTime(), clip.GetSequenceEndTime(),
+                clip.GetGroupId() < 0 ? QString{} : QString::number(static_cast<qlonglong>(clip.GetGroupId())),
+                clip.GetCentShift() / 100.0, clip.GetStretchRatio(), std::nullopt,
+            };
+            if (includeEnvelopes) {
+                interval.envelope = describeEnvelope(clip, remainingPoints);
+                remainingPoints -= interval.envelope->points.size();
+            }
+            result.push_back(std::move(interval));
+        }
+        return result;
+    }
     // A max heap retains only the earliest intervals that fit in the response.
-    std::vector<std::array<double, 2>> earliest;
+    std::vector<std::array<double, 4>> earliest;
     earliest.reserve(limit);
     for (const auto& clip : track.Intervals()) {
-        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime()};
+        const std::array bounds{clip->GetPlayStartTime(), clip->GetPlayEndTime(),
+            clip->GetCentShift() / 100.0, clip->GetStretchRatio()};
         if (earliest.size() < limit) {
             earliest.push_back(bounds);
         } else if (bounds < earliest.front()) {
@@ -252,17 +495,22 @@ std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t l
     }
     std::sort_heap(earliest.begin(), earliest.end());
     result.reserve(earliest.size());
-    for (const auto& [start, end] : earliest) {
-        result.push_back({start, end});
+    for (const auto& [start, end, pitch, stretch] : earliest) {
+        ClipInterval interval{start, end};
+        interval.pitchSemitones = pitch;
+        interval.stretchRatio = stretch;
+        result.push_back(interval);
     }
     return result;
 }
 
-std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals)
+std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeClipIntervals,
+                            bool includeClipDetails, bool includeEnvelopes)
 {
     std::vector<Track> result;
     result.reserve(tracks.size());
     size_t remaining = 256;
+    size_t remainingPoints = 512;
     for (const auto* track : tracks) {
         const auto clipCount = track->GetNumClips();
         Track description{
@@ -277,10 +525,12 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
             track->GetEndTime(),
             std::nullopt,
             false,
+            track->GetSolo(),
         };
-        if (includeClipIntervals) {
+        if (includeClipIntervals || includeClipDetails) {
             auto& clips = description.clipIntervals.emplace(
-                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount))));
+                describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount)),
+                                      includeClipDetails, includeEnvelopes, remainingPoints));
             remaining -= clips.size();
             description.clipIntervalsTruncated = clips.size() < static_cast<size_t>(clipCount);
         }
@@ -297,12 +547,12 @@ Response runProject(const Request& request)
     if (!request.stemSnapshot.isEmpty()) {
         snapshot(request.input, request.stemSnapshot);
         snapshot(request.stemSnapshot, request.stagedProject);
-    } else {
+    } else if (!request.createSampleRate) {
         snapshot(request.input, request.stagedProject);
     }
     const auto copy = request.stagedProject.toStdString();
     au::au3::Au3ProjectAccessor accessor(muse::modularity::globalCtx());
-    const auto load = accessor.load(copy, !request.recoverAutosave);
+    const auto load = request.createSampleRate ? accessor.open() : accessor.load(copy, !request.recoverAutosave);
     if (!load) {
         throw std::runtime_error("Audacity could not open the project snapshot: " + load.text());
     }
@@ -311,16 +561,21 @@ Response runProject(const Request& request)
         ~Close() { accessor.close(); }
     } close{accessor};
     auto& project = *reinterpret_cast<AudacityProject*>(accessor.au3ProjectPtr());
-    if (ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
+    if (!request.createSampleRate && ProjectFileIO::Get(project).IsTemporary() && !request.recoverAutosave) {
         throw std::runtime_error("project has no saved document; use recover_autosave for recoverable projects");
     }
-    const auto tracks = waveTracks(project);
+    if (request.createSampleRate) {
+        ProjectRate::Get(project).SetRate(*request.createSampleRate);
+    }
+    importAudio(project, request.imports);
     if (request.saveProject) {
-        if (auto blocker = saveBlocker(project, tracks)) {
+        if (auto blocker = saveBlocker(project, waveTracks(project))) {
             throw std::runtime_error(blocker->message);
         }
     }
-    applyEdits(tracks, request.edits);
+    applyEdits(project, request.edits);
+    applyLabelOperations(project, request);
+    const auto tracks = waveTracks(project);
     auto saving = request.saveProject || request.stemTrack ? std::nullopt : saveBlocker(project, tracks);
     const auto endTime = TrackList::Get(project).GetEndTime();
     std::optional<StemFormat> stem;
@@ -344,7 +599,7 @@ Response runProject(const Request& request)
         if (exporting) {
             throw std::runtime_error(exporting->message);
         }
-        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem);
+        exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem, request.floatWave);
     }
     if (request.stemTrack) {
         // The initial inspection already described every track. Keep each
@@ -358,12 +613,27 @@ Response runProject(const Request& request)
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
         labels += track->GetNumLabels();
     }
-    return {
+    auto descriptions = describe(tracks, request.includeClipIntervals, request.includeClipDetails, request.includeEnvelopes);
+    std::optional<QJsonObject> masterEffects;
+    if (request.includeRealtimeEffects) {
+        std::size_t remaining = 128;
+        masterEffects = describeRealtimeEffects(RealtimeEffectList::Get(project), remaining);
+        for (std::size_t index = 0; index < tracks.size(); ++index) {
+            descriptions[index].realtimeEffects = describeRealtimeEffects(RealtimeEffectList::Get(*tracks[index]), remaining);
+        }
+    }
+    Response response{
         ProjectRate::Get(project).GetRate(),
-        describe(tracks, request.includeClipIntervals),
+        std::move(descriptions),
         labels,
         {std::move(saving), std::move(exporting)},
         stem,
+        StemFormat{std::llround(endTime * ProjectRate::Get(project).GetRate()), exportChannels(tracks), std::nullopt},
+        std::move(masterEffects),
     };
+    if (request.includeLabels) {
+        describeLabels(project, response);
+    }
+    return response;
 }
 } // namespace project_worker

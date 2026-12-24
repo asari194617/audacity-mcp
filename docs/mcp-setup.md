@@ -1,20 +1,22 @@
 # Configure the local MCP server
 
-Homebrew and the portable `v0.3.0` release include the
-[Audacity 4.0.2 worker](headless-projects.md). WAV and saved-project tools
-run over local stdio. Only live desktop tools need the Audacity app and
-macOS Accessibility permission. For `v0.2.0`, see the
-[legacy registration and write flag](../README.md#codex-and-other-mcp-clients).
+Homebrew and the portable `v0.5.0` release include the
+[Audacity 4.0.2 worker](headless-projects.md). The headless tools run over
+local stdio without requiring the Audacity app or macOS Accessibility
+permission.
 
 Use the stable Homebrew executable path so the client picks up upgrades
 when it restarts. Print the path and check the build before registering it.
 
 ```sh
-printf '%s\n' "$(brew --prefix)/bin/audacity-desktop-mcp"
-"$(brew --prefix)/bin/audacity-desktop-mcp" --version
+printf '%s\n' "$(brew --prefix)/bin/audacity-mcp"
+"$(brew --prefix)/bin/audacity-mcp" --version
 ```
 
-Expect `"version": "v0.3.0"` and `"project_runtime_bundled": true`.
+Expect `audacity-mcp version v0.5.0`. Use `--version --json` to verify
+`"project_runtime_bundled": true`. When migrating from `v0.4.1` or earlier,
+replace `audacity-desktop-mcp` with `audacity-mcp` and remove `serve`
+from the argument list.
 For a manual installation, substitute the executable's absolute path in
 the examples below. Set `AUDACITY_PROJECT_WORKER` in the MCP environment
 only when using a separate worker.
@@ -24,7 +26,7 @@ only when using a separate worker.
 For inspection, register the default profile.
 
 ```sh
-codex mcp add audacity -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve
+codex mcp add audacity -- "$(brew --prefix)/bin/audacity-mcp"
 ```
 
 For WAV or project outputs, enable file output. The default profile also
@@ -32,19 +34,12 @@ supports read-only project inspection when the worker is available. The
 portable executable configures its bundled worker automatically.
 
 ```sh
-codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-file-output
-```
-
-For a desktop session that dispatches menu commands, enable desktop writes.
-
-```sh
-codex mcp add audacity-desktop \
-  -- "$(brew --prefix)/bin/audacity-desktop-mcp" serve --enable-desktop-writes
+codex mcp add audacity-files -- "$(brew --prefix)/bin/audacity-mcp" --enable-file-output
 ```
 
 Start a new Codex session after registration. Use one or more registrations
-as needed. A single server can enable both permissions with both flags.
-Existing configurations can continue to use `--enable-writes` to enable both.
+as needed. `--enable-writes` remains a compatibility alias for file output.
+Remove `--enable-desktop-writes` from configurations using the current source.
 
 ## JSON configuration for other clients
 
@@ -60,9 +55,8 @@ which directories and kinds of access to allow.
 {
   "mcpServers": {
     "audacity": {
-      "command": "/opt/homebrew/bin/audacity-desktop-mcp",
+      "command": "/opt/homebrew/bin/audacity-mcp",
       "args": [
-        "serve",
         "--enable-file-output",
         "--read-root", "/absolute/path/audio",
         "--output-root", "/absolute/path/audio/output"
@@ -72,9 +66,8 @@ which directories and kinds of access to allow.
 }
 ```
 
-Add `--enable-desktop-writes` to enable optional desktop dispatch on the same
-server. Omit `--enable-file-output` for read-only file access. This example
-uses the `output` subdirectory for all headless results.
+Omit `--enable-file-output` for read-only file access. This example uses the
+`output` subdirectory for all headless results.
 
 ## Choose a workflow
 
@@ -93,28 +86,61 @@ Read the report in `result.structuredContent`.
 
 | Report field | Operation |
 | --- | --- |
-| `wav.inspect.available` | Read WAV headers or scan samples for loudness and silence |
+| `wav.inspect.available` | Read WAV headers, analyze loudness and silence, or read waveform and spectrogram data |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
+| `wav.generate.available` | Generate new audio with `audacity_process_batch` |
+| `projects.create.available` | Create a project and import audio with `audacity_process_projects` |
 | `projects.inspect.available` | Inspect saved projects with `audacity_inspect_projects` |
 | `projects.process.available` | Edit, save or export projects with `audacity_process_projects` |
-| `desktop.inspect.available` | Browse menus with `audacity_list_menu` |
-| `desktop.invoke.available` | Dispatch commands with `audacity_invoke_menu` |
-
-The report evaluates each workflow independently. A desktop reason such as
-`audacity_not_running` can coexist with available WAV and project tools.
+| `projects.history.available` | Manage saved-project undo and redo with `audacity_project_history` |
+| `projects.worker.features` contains `realtime_effect_catalog` | Discover [native realtime effect factories and parameters](realtime-effects.md#discover-native-effects) with `audacity_list_project_realtime_effects` |
+| `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
+| `recording.record.available` | Control [headless recording](headless-recording.md) with `audacity_record_audio` |
 
 Unavailable operations report a machine-readable `reason` and a `setup_hint`.
-The worker check passes only `--protocol-version` and has five seconds to
-acquire a shared project slot and receive a compatible version response.
-It reports `projects.worker.protocol_version` on success. Worker paths and
-native output are excluded. The report also lists file formats, limits,
-desktop Accessibility, and the active `filesystem_scope`. Inspect each
+After preparing the worker runtime, the capability check runs
+`--protocol-version` with a one-second deadline that includes acquiring a
+shared project slot. It reports `projects.worker.protocol_version` on success
+and `projects.worker.timeout_ms` as 1000. It then runs `--features` with a
+separate one-second deadline and reports recognized tokens in
+`projects.worker.features`. A compatible older worker can report no features.
+Worker paths and native output are excluded. The report also lists file formats, limits,
+and the active `filesystem_scope`. Inspect each
 job's outcome for file-specific results.
+
+## Discover batch arguments
+
+Some MCP clients reduce complex nested input schemas to generic job arrays.
+Starting with `v0.5.0`, call `audacity_describe_batch` to retrieve the
+argument schema and examples directly through MCP even when the client does
+not display nested fields. The tool works with either file-output or
+read-only registration and does not open any files.
+
+```jsonl
+{"jsonrpc":"2.0","id":"batch-arguments","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_batch"}}}
+{"jsonrpc":"2.0","id":"generator-fields","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_batch","field":"jobs.generator"}}}
+{"jsonrpc":"2.0","id":"clip-members","method":"tools/call","params":{"name":"audacity_describe_batch","arguments":{"tool":"audacity_process_projects","field":"jobs.edits.clip_edit.members"}}}
+```
+
+Parse `result.structuredContent.schema_json` as JSON to read the same schema
+that `tools/list` advertises. Both this field and each example's
+`arguments_json` are strings, so clients with limited nested-schema support
+can retain the full JSON. Omit `field` to return the entire argument schema
+and example requests. For a smaller response, choose a dot-separated property
+path; the tool traverses array items automatically. Constraints on enclosing
+objects can still apply, so consult the complete schema for cross-field
+requirements.
+
+Replace the absolute paths in the examples with paths appropriate to the
+session. Use `file_output_enabled` to see whether the batch tools are
+registered and `audacity_capabilities` to check worker, codec and scope
+availability. Use `dry_run` to validate the resulting batch before publishing
+outputs.
 
 ## WAV processing
 
 When `wav.inspect.available` is true, probe the source for its sample rate and
-duration. Call `audacity_list_effects` for effect parameters. With
+duration. Call `audacity_list_effects` for typed [effect parameters and ranges](destructive-effects.md). With
 `wav.process.available` true, use an absolute path for the input and a new output
 path.
 
@@ -125,8 +151,10 @@ path.
 ```
 
 Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
-published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Both
-scans work with file output disabled. For `audacity_process_batch`, each job
+published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Use
+[`audacity_waveform` and `audacity_spectrogram`](waveform-spectrogram.md)
+for range-controlled visualization data. These scans work with file output
+disabled. For `audacity_process_batch`, each job
 can set a [normalization target](normalization.md) after effects and select
 a [preview interval](preview.md) on the trimmed timeline.
 
@@ -155,21 +183,6 @@ as `worker_unavailable`.
 
 ```jsonl
 {"jsonrpc":"2.0","id":"stems","method":"tools/call","params":{"name":"audacity_export_stems","arguments":{"input":"/absolute/path/audio/legacy.aup3","stems":[{"track":0,"output_wav":"/absolute/path/audio/output/track-0.wav"}]}}}
-```
-
-## Desktop commands
-
-Open one Audacity 4 instance and grant the MCP host macOS Accessibility access.
-Use `audacity_list_menu` to confirm the exact path and the command's enabled
-state. When `desktop.invoke.available` is true, replace the sample
-`observation_id` with the value from `result.structuredContent.desktop.observation_id`
-of the preceding read. Substitute the menu path reported by Audacity and keep
-the observed window in the foreground. Read the status again after dispatch.
-
-```jsonl
-{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"audacity_status","arguments":{}}}
-{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"audacity_list_menu","arguments":{"path":["Edit","Clip"]}}}
-{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"audacity_invoke_menu","arguments":{"path":["Edit","Clip","Split"],"observation_id":"OBSERVATION_ID_FROM_MENU_RESULT"}}}
 ```
 
 The project process example uses a progress token. See

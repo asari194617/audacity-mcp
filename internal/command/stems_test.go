@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/projects"
 )
 
 func TestStemManifestCLI(t *testing.T) {

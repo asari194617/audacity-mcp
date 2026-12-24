@@ -7,7 +7,7 @@ Both tools still require `--enable-file-output` or `--enable-writes`, including
 for dry runs. Use absolute paths for MCP.
 
 ```sh
-audacity-desktop-mcp batch - <<'JSON'
+audacity-cli batch - <<'JSON'
 {
   "dry_run": true,
   "jobs": [
@@ -18,7 +18,7 @@ audacity-desktop-mcp batch - <<'JSON'
 }
 JSON
 
-audacity-desktop-mcp projects - <<'JSON'
+audacity-cli projects - <<'JSON'
 {
   "dry_run": true,
   "jobs": [
@@ -66,8 +66,10 @@ be rejected before individual checks run.
   still use the full trimmed clip.
 - For [normalization](normalization.md), the `parameters` check validates the
   mode, target and optional peak ceiling. The `normalization` measurement
-  check is skipped with `execution_only`. Dry runs never decode samples,
-  calculate gain or render audio. A non-finite sample or unavailable loudness
+  check is skipped with `execution_only`. Native WAV dry runs scan headers
+  without decoding samples. [Compressed audio](audio-formats.md) dry runs
+  check codec availability and decode inputs into private scratch storage to
+  establish exact frame counts. No dry run calculates gain or renders effects. A non-finite sample or unavailable loudness
   reading can still cause execution to fail. The `preview` and
   `normalization` result objects are reserved for actual renders.
 - Project jobs load a temporary snapshot with the requested recovery setting.
@@ -89,11 +91,12 @@ be rejected before individual checks run.
   space and hard-link support are tested only during actual processing.
 
 [Project file handling](headless-projects.md#file-handling-and-scope) also
-applies during validation. Unrestricted SQLite reads may create sidecars
-beside a source database. Scoped mode requires a closed, checkpointed project
-and copies it into private temporary storage first. Allow space for that
-copy and the worker snapshot. The coordinator removes job scratch files
-when the worker finishes.
+applies during validation. Clean, closed inputs are copied into private
+temporary storage first, so validation does not create sidecars next to
+them. Unrestricted reads of sources with existing sidecars use SQLite backup
+to include committed WAL pages. Scoped mode requires a closed, checkpointed
+project. Allow space for the private copy and the worker snapshot. The
+coordinator removes job scratch files when the worker finishes.
 
 **A dry run reserves no paths.** To execute, omit `dry_run` or set it to
 `false`. Execution repeats its checks against the current inputs, worker

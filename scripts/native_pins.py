@@ -1,4 +1,4 @@
-"""Read the source, runtime and desktop build pins."""
+"""Read the source and runtime build pins."""
 import argparse
 import json
 from pathlib import Path
@@ -12,11 +12,6 @@ QT = PINS["qt"]
 def qt_source_url(version):
     series = version.rsplit(".", 1)[0]
     return f"https://download.qt.io/archive/qt/{series}/{version}/submodules"
-
-
-def audacity_desktop_url(version):
-    return (f"https://github.com/audacity/audacity/releases/download/Audacity-{version}/"
-            f"audacity-macOS-{version}-arm64.dmg")
 
 
 if __name__ == "__main__":
@@ -38,5 +33,3 @@ if __name__ == "__main__":
         print(f'audacity_version={AUDACITY["version"]}')
         print(f'audacity_revision={AUDACITY["revision"]}')
         print(f'qt_version={QT["version"]}')
-        print(f'desktop_url={audacity_desktop_url(AUDACITY["version"])}')
-        print(f'desktop_sha256={AUDACITY["desktop_sha256"]}')

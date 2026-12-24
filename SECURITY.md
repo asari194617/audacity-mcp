@@ -7,12 +7,12 @@ build, include its release tag or commit in your report.
 ## Report a vulnerability
 
 Use GitHub's
-[private vulnerability reporting form](https://github.com/asari194617/audacity-mcp/security/advisories/new).
+[private vulnerability reporting form](https://github.com/asari194617/audacity-tools/security/advisories/new).
 Submit the report in English and keep vulnerability details in the private
 report while maintainers investigate.
 
 Include the affected release or commit, macOS version, and the affected
-workflow, such as the CLI, MCP server, or desktop controls. Describe the
+workflow, such as the CLI, MCP server, or project worker. Describe the
 conditions under which the issue occurs and its potential impact. Use
 redacted logs or sample data and remove credentials and personal
 information before attaching anything.
@@ -30,8 +30,7 @@ control. Files reached under a configured root include mounted content and
 existing hard links in that tree.
 
 The path policy applies to headless job inputs and destinations. The worker
-and its libraries still run with host permissions. The optional desktop menu
-commands act through the running Audacity application with its usual access.
+and its libraries still run with host permissions.
 Use operating-system isolation when a deployment needs to constrain those
 processes or protect against hostile local changes to the workspace.
 

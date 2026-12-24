@@ -14,11 +14,21 @@ import subprocess
 import tempfile
 import wave
 
+from clip_edit_checks import check_clip_edits
+from clip_pitch_checks import check_clip_pitch
+from envelope_checks import check_envelopes
 from e2e_support import cli_call
+from export_checks import check_configurable_export
+from label_checks import check_labels
+from history_checks import check_history
 from mcp_test_client import mcp_client
 from native_pins import QT
 from project_fixtures import add_clip_tracks, add_realtime_effects
+from project_creation_checks import check_project_creation
 from stem_checks import check_stems
+from range_edit_checks import check_range_edits
+from realtime_effect_checks import check_realtime_effect_edits
+from track_edit_checks import check_track_edits
 
 
 def manifest(cli, jobs, environment, *, expected_exit=0):
@@ -179,9 +189,32 @@ def check_realtime_effects(cli, environment, legacy, reference, folder):
         source = folder / f"{name}.aup3"
         add_realtime_effects(legacy, source, master=(builtin(name), True, True))
         default_jobs.append({"input": str(source), "output_wav": str(folder / f"{name}.wav")})
-    for result in manifest(cli, default_jobs, environment):
+    # Compare the independent destructive DSP stages with the corresponding
+    # native realtime effects on the same reference. Their parameter defaults,
+    # gain staging and output padding can differ.
+    reference_info = cli_call(cli, "analyze", reference, environment=environment)
+    for result, name in zip(manifest(cli, default_jobs, environment), ("Compressor", "Limiter", "Reverb")):
         ratio = peak(result["exported_wav"]) / reference_peak
         assert ratio > 0 and abs(ratio - 1) > 0.01, (ratio, result)
+        effect = {"type": name.lower()}
+        if name == "Limiter":
+            effect["threshold_db"] = -18
+        output = str(folder / f"headless-{name}.wav")
+        rendered = cli_call(cli, "batch", "-", stdin=json.dumps({"jobs": [
+            {"input": str(reference), "output": output, "effects": [effect]}
+        ]}), environment=environment)["jobs"][0]
+        assert rendered["status"] == "succeeded", rendered
+        native = cli_call(cli, "analyze", result["exported_wav"], environment=environment)
+        independent = cli_call(cli, "analyze", output, environment=environment)
+        for field in ("sample_rate", "channels"):
+            assert native[field] == independent[field] == reference_info[field], (native, independent)
+        assert independent["frames"] == reference_info["frames"], independent
+        if name == "Limiter":
+            assert math.isclose(independent["sample_peak"], 10 ** (-18 / 20), abs_tol=1e-6), independent
+        else:
+            assert independent["sample_peak"] > 0, independent
+        print(f"{name}: native peak {native['sample_peak']:.4f} ({native['frames']} frames), "
+              f"headless peak {independent['sample_peak']:.4f} ({independent['frames']} frames)")
 
     missing_master = folder / "realtime-unavailable-master.aup3"
     missing_track = folder / "realtime-unavailable-track.aup3"
@@ -441,6 +474,12 @@ def check_worker_contract(worker, legacy, folder):
     contract = json.loads(fixtures.read_text())
     probe = subprocess.run([worker, "--protocol-version"], capture_output=True, text=True, timeout=30)
     assert probe.returncode == 0 and probe.stdout.strip() == contract["version"], probe
+    feature_probe = subprocess.run([worker, "--features"], capture_output=True, text=True, timeout=30)
+    assert feature_probe.returncode == 0, feature_probe
+    assert {
+        "track_edits", "create_import", "realtime_effects", "clip_edits",
+        "clip_pitch_speed", "envelope_edits", "range_edits", "labels", "export_settings",
+    } <= set(feature_probe.stdout.split()), feature_probe
 
     for index, fixture in enumerate(contract["requests"]):
         case = folder / f"contract-{index}"
@@ -512,12 +551,14 @@ def main():
             isolated.mkdir()
             cli = isolated / cli.name
             shutil.copy2(args.cli, cli)
+            mcp = isolated / "audacity-mcp"
+            mcp.symlink_to(cli.name)
             temporary = root / "tmp"
             temporary.mkdir()
             environment.update(PATH="/usr/bin:/bin", TMPDIR=str(temporary))
             notices = subprocess.check_output([cli, "project-licenses"], env=environment, text=True, timeout=30)
             assert f"Qt {QT['version']}" in notices and "GNU GENERAL PUBLIC LICENSE" in notices
-            assert list(isolated.iterdir()) == [cli]
+            assert set(isolated.iterdir()) == {cli, mcp}
         exercise(str(cli), environment, legacy, upstream_modern, contract_worker)
         if not args.worker:
             assert not list(temporary.glob("audacity-runtime-*")), "embedded runtime was not cleaned up"
@@ -530,6 +571,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
 
     with tempfile.TemporaryDirectory(prefix="audacity-engine-test-") as directory:
         folder = Path(directory).resolve()
+        check_history(cli, environment, legacy, folder)
         if contract_worker:
             check_worker_contract(str(contract_worker.resolve()), legacy, folder)
         # Audacity's upstream fixture has silent clips. Generate an audible
@@ -616,9 +658,18 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_edit_boundaries(cli, environment, legacy, loaded[0]["tracks"], folder)
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
+        check_realtime_effect_edits(cli, environment, legacy, originals[0]["exported_wav"], folder, manifest, mcp_call, peak)
         check_clip_intervals(cli, environment, legacy, folder)
+        check_labels(cli, environment, legacy, folder, manifest, mcp_call)
+        check_range_edits(cli, environment, legacy, folder, manifest, mcp_call)
+        check_clip_edits(cli, environment, legacy, folder, manifest, mcp_call)
+        check_clip_pitch(cli, environment, legacy, folder)
+        check_envelopes(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         check_dry_run(cli, environment, legacy, folder)
+        check_project_creation(cli, environment, folder, manifest, mcp_call)
         check_stems(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
+        check_configurable_export(cli, environment, legacy, folder)
+        check_track_edits(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder, manifest, mcp_call)
         print("Headless CLI and MCP opened, edited, saved, exported and reopened Audacity 3 and 4 projects.")
         print("Mixed CLI and MCP batches isolated rejected edits and preserved exact gain and pan limits.")
         print("Invalid projects and unsafe destinations produced structured failed outcomes without overwriting files.")

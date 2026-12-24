@@ -6,7 +6,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 // Run executes up to workers jobs per batch, with slots limiting concurrent

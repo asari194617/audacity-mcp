@@ -6,16 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestStructuredBatchOutcomes(t *testing.T) {
 	dir := t.TempDir()
-	conn := connect(t, New(desktop.New(trustedDesktop{}), audio.NewEngine(), projects.NewEngine(filepath.Join(dir, "missing-worker")), true))
+	conn := connect(t, New(audio.NewEngine(), projects.NewEngine(filepath.Join(dir, "missing-worker")), true))
 	unavailable := callBatch(t, conn, "audacity_inspect_projects", ProjectInspection{Inputs: []string{filepath.Join(dir, "project.aup4")}}, true)
 	if unavailable.Status != jobs.Failed || unavailable.ErrorCode != jobs.WorkerUnavailable ||
 		len(unavailable.Jobs) != 1 || unavailable.Jobs[0].ErrorCode != jobs.WorkerUnavailable {

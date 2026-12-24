@@ -1,4 +1,4 @@
-The complete audacity-desktop-mcp executable and its combined source are
+The complete audacity-cli executable and its combined source are
 distributed under the GNU General Public License, version 3 (GPLv3).
 
 Audacity's Biquad.cpp and Biquad.h, credited upstream to Norm C and

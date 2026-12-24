@@ -6,7 +6,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 type wavClip struct {
@@ -16,8 +16,16 @@ type wavClip struct {
 	effects       []Effect
 }
 
-func (c wavClip) render(ctx context.Context, out io.Writer, start, end int64, settings *Normalization) (*NormalizationResult, error) {
-	if err := writeWaveHeader(out, c.format, end-start); err != nil {
+func (c wavClip) render(ctx context.Context, out io.Writer, start, end int64, settings *Normalization, export *exportPlan) (*NormalizationResult, error) {
+	var writer *exportWriter
+	if export != nil {
+		var err error
+		writer, err = newExportWriter(out, *export)
+		if err != nil {
+			return nil, err
+		}
+		start, end = export.start, export.end
+	} else if err := writeWaveHeader(out, c.format, end-start); err != nil {
 		return nil, err
 	}
 	var norm *normalizer
@@ -45,6 +53,9 @@ func (c wavClip) render(ctx context.Context, out io.Writer, start, end int64, se
 				return err
 			}
 		}
+		if writer != nil {
+			return writer.add(ctx, block)
+		}
 		for index, value := range block {
 			le.PutUint32(written[index*4:], math.Float32bits(value))
 		}
@@ -53,6 +64,11 @@ func (c wavClip) render(ctx context.Context, out io.Writer, start, end int64, se
 	})
 	if err != nil {
 		return nil, err
+	}
+	if writer != nil {
+		if err := writer.finish(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return norm.result(), nil
 }
@@ -66,6 +82,13 @@ func (c wavClip) process(ctx context.Context, start, end int64, from, to int, co
 		return err
 	}
 	defer closeEffectChain(chain)
+	for _, step := range chain {
+		if step.prepare != nil {
+			if err := step.prepare(ctx, c); err != nil {
+				return err
+			}
+		}
+	}
 	w.dataOffset += c.start * int64(w.frameBytes())
 	w.dataSize = end * int64(w.frameBytes())
 	in := io.NewSectionReader(c.source, w.dataOffset, w.dataSize)

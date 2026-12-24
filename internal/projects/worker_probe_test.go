@@ -46,3 +46,31 @@ func TestWorkerProbeRejectsTruncatedOutput(t *testing.T) {
 		t.Fatal(report)
 	}
 }
+
+func TestWorkerFeatureProbeHasIndependentDeadline(t *testing.T) {
+	worker := filepath.Join(t.TempDir(), "worker")
+	script := "#!/bin/sh\ncase \"$1\" in --protocol-version) sleep 0.6; echo 1;; --features) sleep 0.6; echo 'track_edits envelope_edits';; esac\n"
+	if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	report := NewEngine(worker).ProbeWorker(t.Context())
+	if report.ProtocolVersion != "1" || len(report.Features) != 2 || report.Features[0] != "track_edits" || report.Features[1] != "envelope_edits" {
+		t.Fatalf("feature discovery lost its time budget after protocol verification: %+v", report)
+	}
+}
+
+func TestWorkerFeatureProbeBoundsHangingWorker(t *testing.T) {
+	worker := filepath.Join(t.TempDir(), "worker")
+	script := "#!/bin/sh\ncase \"$1\" in --protocol-version) echo 1;; --features) exec sleep 5;; esac\n"
+	if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	report := NewEngine(worker).ProbeWorker(t.Context())
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("feature probe exceeded its deadline: %v", elapsed)
+	}
+	if report.ProtocolVersion != "1" || len(report.Features) != 0 {
+		t.Fatalf("expected compatible version without discovered features: %+v", report)
+	}
+}

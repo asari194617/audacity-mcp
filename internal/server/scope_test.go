@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -39,7 +38,6 @@ func TestCapabilitiesAndWAVProbeUseTheSameFilesystemScope(t *testing.T) {
 		t.Run(detail, func(t *testing.T) {
 			t.Setenv("AUDACITY_MCP_REDUCED_DETAIL", detail)
 			conn := connect(t, NewWithOptions(
-				desktop.New(trustedDesktop{}),
 				audio.NewEngineWithOptions(audio.Options{Scope: policy}),
 				projects.NewEngine(filepath.Join(root, "missing-worker")),
 				Options{FileOutput: true},

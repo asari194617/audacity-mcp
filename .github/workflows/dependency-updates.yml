@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   update:
-    if: github.repository == 'asari194617/audacity-mcp' && github.ref == 'refs/heads/main'
+    if: github.repository == 'asari194617/audacity-tools' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -39,6 +39,8 @@ jobs:
           persist-credentials: false
       - name: Find a newer stable release
         id: discover
+        env:
+          UPSTREAM_GITHUB_TOKEN: ${{ github.token }}
         run: |
           version="$(python3 scripts/update_dependencies.py "$COMPONENT" --check)"
           if [[ -n "$version" ]]; then
@@ -63,6 +65,7 @@ jobs:
         if: steps.discover.outputs.version != '' && steps.existing.outputs.exists != 'true'
         id: prepare
         env:
+          UPSTREAM_GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.discover.outputs.version }}
         run: |
           python3 scripts/update_dependencies.py "$COMPONENT" --version "$VERSION"

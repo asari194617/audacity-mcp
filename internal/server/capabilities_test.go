@@ -2,55 +2,28 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type preflightDesktop struct {
-	t       *testing.T
-	trusted bool
-	running bool
-}
-
-func (d preflightDesktop) Trusted(prompt bool) (bool, error) {
-	if prompt {
-		d.t.Error("preflight requested Accessibility permission")
-	}
-	return d.trusted, nil
-}
-
-func (d preflightDesktop) Metadata() (*string, []desktop.Application, error) {
-	if d.running {
-		return nil, []desktop.Application{{PID: 987654321}}, nil
-	}
-	return nil, nil, nil
-}
-
-func (d preflightDesktop) Open(int) (desktop.Session, error) {
-	d.t.Error("preflight opened a desktop session")
-	return nil, errors.New("unexpected desktop session")
-}
-
 func TestDiscoverAvailableWorkflows(t *testing.T) {
 	for _, tc := range []struct {
-		name, script, workerReason, desktopReason string
-		writes, trusted, running                  bool
+		name, script, workerReason string
+		writes                     bool
 	}{
-		{name: "stock WAV processing", writes: true, workerReason: "worker_missing", desktopReason: "audacity_not_running"},
-		{name: "incompatible worker", writes: true, trusted: true, running: true, script: "echo 2", workerReason: "worker_protocol_mismatch"},
-		{name: "invalid protocol output", script: "echo /private/incompatible-worker", workerReason: "worker_protocol_mismatch", desktopReason: "audacity_not_running"},
-		{name: "compatible worker, read-only", trusted: true, running: true, script: "echo 1"},
-		{name: "compatible worker, desktop permission denied", writes: true, running: true, script: "echo 1", desktopReason: "accessibility_denied"},
-		{name: "broken worker", writes: true, trusted: true, running: true, script: "echo /private/unavailable-library >&2; exit 1", workerReason: "worker_launch_failed"},
+		{name: "stock WAV processing", writes: true, workerReason: "worker_missing"},
+		{name: "incompatible worker", writes: true, script: "echo 2", workerReason: "worker_protocol_mismatch"},
+		{name: "invalid protocol output", script: "echo /private/incompatible-worker", workerReason: "worker_protocol_mismatch"},
+		{name: "compatible worker, read-only", script: "echo 1"},
+		{name: "compatible worker, file output", writes: true, script: "echo 1"},
+		{name: "broken worker", writes: true, script: "echo /private/unavailable-library >&2; exit 1", workerReason: "worker_launch_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			worker := filepath.Join(t.TempDir(), "private-worker")
@@ -60,9 +33,8 @@ func TestDiscoverAvailableWorkflows(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			controller := desktop.New(preflightDesktop{t: t, trusted: tc.trusted, running: tc.running})
 			engine, projectEngine := audio.NewEngine(), projects.NewEngine(worker)
-			service := New(controller, engine, projectEngine, tc.writes)
+			service := New(engine, projectEngine, tc.writes)
 			serverTransport, clientTransport := mcp.NewInMemoryTransports()
 			session, err := service.Connect(t.Context(), serverTransport, nil)
 			if err != nil {
@@ -92,7 +64,7 @@ func TestDiscoverAvailableWorkflows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, private := range []string{worker, "/private/incompatible-worker", "/private/unavailable-library", "987654321"} {
+			for _, private := range []string{worker, "/private/incompatible-worker", "/private/unavailable-library"} {
 				if strings.Contains(string(data), private) {
 					t.Fatalf("capabilities leaked %q: %s", private, data)
 				}
@@ -104,26 +76,21 @@ func TestDiscoverAvailableWorkflows(t *testing.T) {
 			if tc.writes {
 				checkAvailability(t, report.WAV.Process, "")
 				checkAvailability(t, report.Projects.Process, tc.workerReason)
-				checkAvailability(t, report.Desktop.Invoke, tc.desktopReason)
+				checkAvailability(t, report.Projects.History, tc.workerReason)
 			} else {
 				checkAvailability(t, report.WAV.Process, "writes_disabled")
 				checkAvailability(t, report.Projects.Process, "writes_disabled")
-				checkAvailability(t, report.Desktop.Invoke, "writes_disabled")
+				checkAvailability(t, report.Projects.History, "writes_disabled")
 			}
 			checkAvailability(t, report.Projects.Inspect, tc.workerReason)
-			checkAvailability(t, report.Desktop.Inspect, tc.desktopReason)
 			if report.Projects.Worker.ExpectedProtocolVersion != "1" ||
 				(tc.workerReason == "" && report.Projects.Worker.ProtocolVersion != "1") ||
 				(tc.workerReason != "" && report.Projects.Worker.ProtocolVersion != "") ||
 				report.Projects.Worker.Reason != tc.workerReason {
 				t.Fatal(report.Projects.Worker)
 			}
-			wantPermission := "denied"
-			if tc.trusted {
-				wantPermission = "granted"
-			}
-			if report.Desktop.Accessibility != wantPermission {
-				t.Fatal(report.Desktop)
+			if strings.Contains(string(data), `"desktop":`) {
+				t.Fatalf("capabilities unexpectedly advertise desktop control: %s", data)
 			}
 			if report.WAV.Limits != engine.Limits() || report.Projects.Limits != projectEngine.Limits() ||
 				len(report.WAV.InputFormats) != 4 || !slices.Equal(report.Projects.InputFormats, []string{".aup3", ".aup4"}) {

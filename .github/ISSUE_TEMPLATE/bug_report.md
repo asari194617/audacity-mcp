@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with Audacity MCP, including headless jobs or desktop controls
+about: Report a problem with Audacity Tools and headless audio workflows
 ---
 
 ## What happened?

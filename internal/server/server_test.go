@@ -9,25 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-// Simulate a host with Accessibility permission without accessing the real desktop.
-type trustedDesktop struct{}
-
-func (trustedDesktop) Trusted(bool) (bool, error) { return true, nil }
-
-func (trustedDesktop) Metadata() (*string, []desktop.Application, error) {
-	return nil, []desktop.Application{{PID: 42}}, nil
-}
-
-const fakeOpenError = "test desktop session unavailable"
-
-func (trustedDesktop) Open(int) (desktop.Session, error) { return nil, errors.New(fakeOpenError) }
 
 func TestConnectionAndWriteToolExposure(t *testing.T) {
 	for _, profile := range []struct {
@@ -37,20 +23,18 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 	}{
 		{name: "inspection"},
 		{name: "file output", want: Options{FileOutput: true}},
-		{name: "desktop writes", want: Options{DesktopWrites: true}},
-		{name: "both", want: Options{FileOutput: true, DesktopWrites: true}},
-		{name: "compatibility", want: Options{FileOutput: true, DesktopWrites: true}, legacy: true},
+		{name: "compatibility", want: Options{FileOutput: true}, legacy: true},
 		{name: "compatibility disabled", legacy: true},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			dir := t.TempDir()
-			controller, engine := desktop.New(trustedDesktop{}), audio.NewEngine()
+			engine := audio.NewEngine()
 			projectEngine := projects.NewEngine(filepath.Join(dir, "missing-worker"))
 			var service *mcp.Server
 			if profile.legacy {
-				service = New(controller, engine, projectEngine, profile.want.FileOutput)
+				service = New(engine, projectEngine, profile.want.FileOutput)
 			} else {
-				service = NewWithOptions(controller, engine, projectEngine, profile.want)
+				service = NewWithOptions(engine, projectEngine, profile.want)
 			}
 			conn := connect(t, service)
 			if name := conn.InitializeResult().ServerInfo.Name; name != "Audacity MCP" {
@@ -81,12 +65,14 @@ func TestConnectionAndWriteToolExposure(t *testing.T) {
 			}{
 				{"audacity_capabilities", nil, true, ""},
 				{"audacity_list_effects", nil, true, ""},
-				{"audacity_status", nil, true, "could not open the Audacity Accessibility session"},
-				{"audacity_list_menu", nil, true, "could not open the Audacity Accessibility session"},
+				{"audacity_list_project_realtime_effects", nil, true, ""},
+				{"audacity_status", nil, false, ""},
+				{"audacity_list_menu", nil, false, ""},
 				{"audacity_inspect_projects", ProjectInspection{Inputs: []string{missingProject}}, true, missingWorker},
 				{"audacity_process_batch", wavBatch, profile.want.FileOutput, "input_not_found"},
 				{"audacity_process_projects", projectBatch, profile.want.FileOutput, missingWorker},
-				{"audacity_invoke_menu", InvokeInput{Path: []string{"Edit", "Undo"}}, profile.want.DesktopWrites, "could not open the Audacity Accessibility session"},
+				{"audacity_project_history", projects.HistoryRequest{Action: "status"}, profile.want.FileOutput, "invalid history state"},
+				{"audacity_invoke_menu", map[string]any{"path": []string{"Edit", "Undo"}}, false, ""},
 			} {
 				if registered := slices.Contains(names, test.name); registered != test.allowed {
 					t.Errorf("tools/list includes %s = %t, want %t", test.name, registered, test.allowed)

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func dryRunCheck(t *testing.T, job JobResult, name string) jobs.Check {

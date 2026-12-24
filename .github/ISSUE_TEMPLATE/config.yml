@@ -1,4 +1,4 @@
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/asari194617/audacity-mcp/security/advisories/new
+    url: https://github.com/asari194617/audacity-tools/security/advisories/new
     about: Send vulnerability details privately through GitHub Security Advisories.

@@ -23,28 +23,29 @@ else
     echo 'Usage: scripts/build-macos.sh [--assemble ARM64_LAUNCHER X86_64_LAUNCHER]' >&2
     exit 2
 fi
-xcrun lipo -create "${slices[@]}" -output dist/audacity-desktop-mcp
-chmod 0755 dist/audacity-desktop-mcp
-codesign --force --sign - dist/audacity-desktop-mcp
-architectures="$(xcrun lipo -archs dist/audacity-desktop-mcp)"
+xcrun lipo -create "${slices[@]}" -output dist/audacity-cli
+chmod 0755 dist/audacity-cli
+ln -sfn audacity-cli dist/audacity-mcp
+codesign --force --sign - dist/audacity-cli
+architectures="$(xcrun lipo -archs dist/audacity-cli)"
 for arch in arm64 x86_64; do
     case " $architectures " in
         *" $arch "*) ;;
         *) printf 'Missing macOS slice: %s\n' "$arch" >&2; exit 1 ;;
     esac
 done
-codesign --verify --all-architectures --strict dist/audacity-desktop-mcp
-otool -L dist/audacity-desktop-mcp
-dist/audacity-desktop-mcp effects >/dev/null
+codesign --verify --all-architectures --strict dist/audacity-cli
+otool -L dist/audacity-cli
+dist/audacity-cli effects >/dev/null
 if [[ $# -ne 0 ]]; then
-    dist/audacity-desktop-mcp project-licenses > "$temp_dir/runtime-notices.txt"
+    dist/audacity-cli project-licenses > "$temp_dir/runtime-notices.txt"
 fi
 
 {
     cat LICENSES/Distribution.txt
-    printf '\nCorresponding source archive: audacity-mcp-source.tar.gz\n'
+    printf '\nCorresponding source archive: audacity-tools-source.tar.gz\n'
     if [ -n "$revision" ]; then
-        printf 'Project source: https://github.com/asari194617/audacity-mcp/tree/%s\n' "$revision"
+        printf 'Project source: https://github.com/asari194617/audacity-tools/tree/%s\n' "$revision"
     fi
     printf '\n'
     cat LICENSE LICENSES/Audacity.txt
@@ -55,7 +56,7 @@ fi
         cat "$temp_dir/runtime-notices.txt"
     fi
     go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
-        ./cmd/audacity-desktop-mcp | LC_ALL=C sort -u | while IFS=' ' read -r dependency directory; do
+        ./cmd/audacity-tools | LC_ALL=C sort -u | while IFS=' ' read -r dependency directory; do
         [ -n "$dependency" ] || continue
         if [ -z "$directory" ]; then
             directory="vendor/$dependency"

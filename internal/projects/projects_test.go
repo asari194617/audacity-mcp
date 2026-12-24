@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/jobs"
-	"github.com/asari194617/audacity-mcp/internal/progress"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/progress"
 )
 
 func testWorker(t *testing.T) string {
@@ -59,13 +59,17 @@ func TestWorkerProcess(t *testing.T) {
 	}
 	base := filepath.Base(request.Input)
 	if (base == "source.aup3" || base == "source.aup4") && strings.HasPrefix(filepath.Base(filepath.Dir(request.Input)), "audacity-project-") {
-		if filepath.Dir(request.Input) != filepath.Dir(args[0]) || filepath.Dir(request.StagedProject) != filepath.Dir(args[0]) ||
+		// Unrestricted history copies its input into worker scratch but uses
+		// the existing same-directory publication stage for project outputs.
+		projectDir := filepath.Dir(request.StagedProject)
+		if filepath.Dir(request.Input) != filepath.Dir(args[0]) ||
+			(projectDir != filepath.Dir(args[0]) && !strings.HasPrefix(filepath.Base(projectDir), ".audacity-project-")) ||
 			(request.StagedWAV != "" && filepath.Dir(request.StagedWAV) != filepath.Dir(args[0])) {
 			t.Fatal("expected private worker paths", request)
 		}
 		data, err := os.ReadFile(request.Input)
-		if err != nil || string(data) != "untouched input" {
-			t.Fatal("expected a copy of the fixture", err, string(data))
+		if err != nil || (string(data) != "untouched input" && string(data) != "saved project") {
+			t.Fatal("expected a copy of the fixture or saved snapshot", err, string(data))
 		}
 	}
 	if strings.HasPrefix(base, "parallel-") {
@@ -126,6 +130,15 @@ func TestWorkerProcess(t *testing.T) {
 	if strings.HasPrefix(base, "race") {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(request.Input), "raced.wav"), []byte("other writer"), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if strings.HasPrefix(base, "history-inspection-") && !request.Save {
+		// Model a worker that leaves WAL-mode SQLite sidecars after opening
+		// an inspection input. They must be next to a scratch copy.
+		for _, suffix := range sqliteSidecars {
+			if err := os.WriteFile(request.Input+suffix, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	response := `{"sample_rate":48000,"tracks":[]}`
@@ -383,7 +396,8 @@ func TestWorkerDiagnosticsStayInOptInLocalLogs(t *testing.T) {
 	}
 	content := string(data)
 	if !strings.Contains(content, "synthetic native progress") ||
-		!strings.Contains(content, input) || !strings.Contains(content, "[truncated]") ||
+		!strings.Contains(content, filepath.Join("inspection-input", filepath.Base(input))) ||
+		strings.Contains(content, input) || !strings.Contains(content, "[truncated]") ||
 		strings.Contains(content, "after diagnostic limit") || len(data) > workerLogLimit+256 {
 		t.Fatal("unexpected local log contents or size")
 	}

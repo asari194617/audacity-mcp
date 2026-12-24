@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "runtime.h"
 
+#include <QJsonArray>
+
 #include <array>
 #include <iostream>
 #include <memory>
@@ -40,17 +42,27 @@ std::string message(const TranslatableString& text)
     return text.Translation().ToStdString();
 }
 
-const EffectInstanceFactory* builtinEffectFactory(const PluginID& id)
+std::array<const Effect*, 4> builtinEffects()
 {
     static au::effects::BassTrebleEffect bassTreble;
     static au::effects::CompressorEffect compressor;
     static au::effects::LimiterEffect limiter;
     static au::effects::ReverbEffect reverb;
-    for (const auto* effect : std::array<const Effect*, 4>{&bassTreble, &compressor, &limiter, &reverb}) {
-        // Use the same ID fields as Audacity. Built-in effect paths are portable.
-        const wxArrayStringEx parts{wxString{"Effect"}, effect->GetFamily().Internal(), effect->GetVendor().Internal(),
-                                    effect->GetSymbol().Internal(), effect->GetPath()};
-        if (id == wxJoin(parts, '_')) {
+    return {&bassTreble, &compressor, &limiter, &reverb};
+}
+
+PluginID builtinEffectID(const Effect& effect)
+{
+    // Use the same ID fields as Audacity. Built-in effect paths are portable.
+    const wxArrayStringEx parts{wxString{"Effect"}, effect.GetFamily().Internal(), effect.GetVendor().Internal(),
+                                effect.GetSymbol().Internal(), effect.GetPath()};
+    return wxJoin(parts, '_');
+}
+
+const EffectInstanceFactory* builtinEffectFactory(const PluginID& id)
+{
+    for (const auto* effect : builtinEffects()) {
+        if (id == builtinEffectID(*effect)) {
             return effect;
         }
     }
@@ -120,9 +132,8 @@ private:
     std::vector<BasicUI::Action> actions;
 };
 
-} // namespace
-
-Response runWithAudacity(const Request& request, const QString& settings)
+template<typename Operation>
+auto withAudacity(const QString& settings, Operation operation)
 {
     const wxInitializer wx;
     if (!wx.IsOk()) {
@@ -145,6 +156,23 @@ Response runWithAudacity(const Request& request, const QString& settings)
         throw std::runtime_error("Audacity SQLite initialization failed");
     }
     const RealtimeEffectState::EffectFactory::Scope effectFactory{builtinEffectFactory};
-    return runProject(request);
+    return operation();
+}
+} // namespace
+
+Response runWithAudacity(const Request& request, const QString& settings)
+{
+    return withAudacity(settings, [&] { return runProject(request); });
+}
+
+QJsonObject listRealtimeEffects(const QString& settings)
+{
+    return withAudacity(settings, [] {
+        QJsonArray effects;
+        for (const auto* effect : builtinEffects()) {
+            effects.append(describeRealtimeFactory(*effect, builtinEffectID(*effect)));
+        }
+        return QJsonObject{{"effects", effects}};
+    });
 }
 } // namespace project_worker

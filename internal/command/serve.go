@@ -4,18 +4,30 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
-	"github.com/asari194617/audacity-mcp/internal/server"
+	"github.com/asari194617/audacity-tools/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/server"
 )
 
-func (app App) serve(ctx context.Context, args []string, diagnostics io.Writer) int {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+// RunMCP handles the dedicated stdio server entry point.
+func (app App) RunMCP(ctx context.Context, args []string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && (args[0] == "-v" || args[0] == "--version") {
+		return writeVersion("audacity-mcp", args[1:], out, diagnostics)
+	}
+	flags := flag.NewFlagSet("audacity-mcp", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
-	fileOutput := flags.Bool("enable-file-output", false, "expose headless WAV and project processing tools")
-	desktopWrites := flags.Bool("enable-desktop-writes", false, "expose desktop menu dispatch")
-	allWrites := flags.Bool("enable-writes", false, "enable both write permissions (compatibility)")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: audacity-mcp [OPTIONS]")
+		fmt.Fprintln(flags.Output(), "  -v, --version [--json]  Show the build version (optionally as JSON)")
+		flags.PrintDefaults()
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		flags.SetOutput(out)
+	}
+	fileOutput := flags.Bool("enable-file-output", false, "expose headless processing and playback tools")
+	legacyWrites := flags.Bool("enable-writes", false, "alias for --enable-file-output (compatibility)")
 	var readRoots, outputRoots []string
 	flags.Func("read-root", "allow headless reads under this absolute directory (repeatable)", func(path string) error {
 		readRoots = append(readRoots, path)
@@ -32,19 +44,19 @@ func (app App) serve(ctx context.Context, args []string, diagnostics io.Writer) 
 		return 2
 	}
 	if flags.NArg() != 0 {
-		return inputError(diagnostics, "unexpected command arguments")
+		fmt.Fprintln(diagnostics, "audacity-mcp: unexpected command arguments")
+		return 2
 	}
 	policy, err := filescope.New(readRoots, outputRoots)
 	if err != nil {
-		return inputError(diagnostics, err.Error())
+		fmt.Fprintln(diagnostics, "audacity-mcp:", err)
+		return 2
 	}
 	defer policy.Close()
-	options := server.Options{
-		FileOutput:    *fileOutput || *allWrites,
-		DesktopWrites: *desktopWrites || *allWrites,
-	}
+	options := server.Options{FileOutput: *fileOutput || *legacyWrites}
 	if err := app.Serve(ctx, options, policy); err != nil {
-		return executionError(diagnostics, err)
+		fmt.Fprintln(diagnostics, "audacity-mcp:", err)
+		return 1
 	}
 	return 0
 }

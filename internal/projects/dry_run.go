@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/asari194617/audacity-mcp/internal/jobs"
+	"github.com/asari194617/audacity-tools/internal/codecs"
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 func (e *Engine) validateProject(ctx context.Context, worker string, job Job, responseBytes int, workerErr error) (JobResult, error) {
@@ -18,7 +19,7 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 
 	// Probe the plan even when a destination is occupied. No caller output
 	// path is used for staging, so these findings are independent.
-	var editErr error
+	var editErr, importErr, labelErr error
 	switch {
 	case workerErr != nil:
 		validation.Record("worker", workerErr)
@@ -28,13 +29,38 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 	default:
 		var inspectionErr error
 		result, inspectionErr = e.runJob(ctx, worker, job, responseBytes, true)
-		// A specific edit rejection means the worker opened the project.
-		// A generic failure can also indicate an unreadable project.
-		switch jobs.NewOutcome(inspectionErr).ErrorCode {
-		case jobs.TrackNotFound, jobs.InvalidSplitPoint:
-			editErr, inspectionErr = inspectionErr, nil
+		// A native edit or import rejection means the worker opened the
+		// project. A staging failure occurs before the worker starts.
+		switch {
+		case result.ImportIndex != nil:
+			importErr = inspectionErr
+			switch jobs.NewOutcome(importErr).ErrorCode {
+			case invalidImportAudio, invalidImportTrack, importOverlap:
+				validation.Record("project", nil)
+			default:
+				validation.Skip("project", "prerequisite_failed")
+			}
+		case jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelTrackNotFound,
+			jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelNotFound,
+			jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelTextNotExportable:
+			labelErr = inspectionErr
+			validation.Record("project", nil)
+		case result.EditIndex != nil:
+			editErr = inspectionErr
+			validation.Record("project", nil)
+		default:
+			validation.Record("project", inspectionErr)
 		}
-		validation.Record("project", inspectionErr)
+	}
+	if len(job.Imports) > 0 {
+		switch {
+		case importErr != nil:
+			validation.Record("imports", importErr)
+		case validation.Err != nil:
+			validation.Skip("imports", "prerequisite_failed")
+		default:
+			validation.Record("imports", nil)
+		}
 	}
 	if len(job.Edits) > 0 {
 		switch {
@@ -42,6 +68,9 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 			validation.Record("edits", editErr)
 		case validation.Err != nil:
 			validation.Skip("edits", "prerequisite_failed")
+		case labelErr != nil:
+			// Audio edits precede label operations, so both phases were reached.
+			validation.Record("edits", nil)
 		case !result.supportsPreflightEdits:
 			// Older v1 workers return the *unedited* project. Its eligibility
 			// may differ after a mute change, so don't report it as a pass.
@@ -49,6 +78,16 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 			result.Eligibility = nil
 		default:
 			validation.Record("edits", nil)
+		}
+	}
+	if len(job.LabelEdits) > 0 || job.OutputLabels != "" {
+		switch {
+		case labelErr != nil:
+			validation.Record("labels", labelErr)
+		case validation.Err != nil:
+			validation.Skip("labels", "prerequisite_failed")
+		default:
+			validation.Record("labels", nil)
 		}
 	}
 	skip := ""
@@ -71,7 +110,23 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
 		validation.Destination("wav_destination", e.policy.CheckDestination(job.OutputWAV))
 	}
-	if job.OutputProject != "" || job.OutputWAV != "" {
+	if job.OutputAudio != "" {
+		recordEligibility(&validation, "export_eligibility", eligibility.ExportWAV, skip)
+		validation.Destination("audio_destination", e.policy.CheckDestination(job.OutputAudio))
+		validation.Record("codec_output", codecs.ValidateOutputOptions(ctx, job.OutputAudio, job.Export.CodecOptions()))
+	}
+	if job.Export != nil {
+		switch {
+		case paramsErr != nil || skip == "prerequisite_failed":
+			validation.Skip("export_format", "prerequisite_failed")
+		default:
+			validation.Record("export_format", validateProjectExportSource(job.Export, job.audioDestination(), &result))
+		}
+	}
+	if job.OutputLabels != "" {
+		validation.Destination("labels_destination", e.policy.CheckDestination(job.OutputLabels))
+	}
+	if job.OutputProject != "" || job.audioDestination() != "" || job.OutputLabels != "" {
 		validation.Skip("publication", "execution_only")
 	}
 	result.Checks = validation.Checks

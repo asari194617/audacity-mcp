@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/asari194617/audacity-mcp/internal/filescope"
+	"github.com/asari194617/audacity-tools/internal/filescope"
 )
 
 type Job struct {
-	Input   string
-	Outputs []string
+	Input            string
+	AdditionalInputs []string
+	Outputs          []string
 }
 
 // Check rejects conflicting paths before any jobs start. Projects already
@@ -47,7 +48,7 @@ func (c *Conflicts) add(a, b int, err error) {
 
 func FindConflicts(jobs []Job, rejectInPlace bool, policy *filescope.Policy) Conflicts {
 	if policy == nil {
-		return check(jobs, rejectInPlace, func(name string, output bool) identity {
+		return check(jobs, rejectInPlace, func(name string, output, additional bool) identity {
 			fallback, err := filepath.Abs(name)
 			if err != nil {
 				fallback = name
@@ -55,7 +56,7 @@ func FindConflicts(jobs []Job, rejectInPlace bool, policy *filescope.Policy) Con
 			return identify(name, fallback, !output, pathAccess{os.Lstat, os.Readlink, volumeName, false})
 		})
 	}
-	return check(jobs, rejectInPlace, func(name string, output bool) identity {
+	return check(jobs, rejectInPlace, func(name string, output, additional bool) identity {
 		root, relative, err := policy.PathForComparison(name, output)
 		if err != nil || relative == "." {
 			return identity{}
@@ -63,7 +64,7 @@ func FindConflicts(jobs []Job, rejectInPlace bool, policy *filescope.Policy) Con
 		access := pathAccess{root.Lstat, root.Readlink, func(path, suffix string) (string, bool) {
 			return scopedVolumeName(root, path, suffix)
 		}, true}
-		followLeaf := !output && !rejectInPlace
+		followLeaf := !output && (!rejectInPlace || additional)
 		id := identify(relative, filepath.Clean(name), followLeaf, access)
 		if !output && !followLeaf && id.anchor != nil && id.anchor.Mode()&os.ModeSymlink != 0 {
 			// Scoped project input filenames must refer directly to the database.
@@ -73,7 +74,7 @@ func FindConflicts(jobs []Job, rejectInPlace bool, policy *filescope.Policy) Con
 	})
 }
 
-func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) Conflicts {
+func check(jobs []Job, rejectInPlace bool, lookup func(string, bool, bool) identity) Conflicts {
 	conflicts := Conflicts{ByJob: make([]error, len(jobs))}
 	type path struct {
 		job      int
@@ -83,7 +84,7 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) C
 	for index, job := range jobs {
 		for _, name := range job.Outputs {
 			if name != "" {
-				outputs = append(outputs, path{index, lookup(name, true)})
+				outputs = append(outputs, path{index, lookup(name, true, false)})
 			}
 		}
 	}
@@ -94,7 +95,12 @@ func check(jobs []Job, rejectInPlace bool, lookup func(string, bool) identity) C
 	var inputs []path
 	for index, job := range jobs {
 		if job.Input != "" {
-			inputs = append(inputs, path{index, lookup(job.Input, false)})
+			inputs = append(inputs, path{index, lookup(job.Input, false, false)})
+		}
+		for _, name := range job.AdditionalInputs {
+			if name != "" {
+				inputs = append(inputs, path{index, lookup(name, false, true)})
+			}
 		}
 	}
 	for index, output := range outputs {

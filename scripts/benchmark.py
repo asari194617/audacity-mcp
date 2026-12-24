@@ -7,6 +7,8 @@ import statistics
 import subprocess
 import time
 
+from mcp_test_client import mcp_command
+
 
 def send(process, **message):
     process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
@@ -33,7 +35,7 @@ def rss(process):
 def sample(executable):
     start = time.perf_counter_ns()
     with subprocess.Popen(
-        [executable, "serve"],
+        mcp_command(executable),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -48,9 +50,9 @@ def sample(executable):
             send(process, method="notifications/initialized")
             time.sleep(0.1)
             before = rss(process)
-            result = request(process, "tools/call", {"name": "audacity_status", "arguments": {}})
-            if result.get("isError"):
-                raise RuntimeError(result["content"][0]["text"])
+            result = request(process, "tools/list", {})
+            if not result.get("tools"):
+                raise RuntimeError("MCP server did not advertise tools")
             time.sleep(0.1)
             return startup, before, rss(process)
         finally:
@@ -79,7 +81,7 @@ def main():
     for name, values in samples.items():
         startup, before, after = map(statistics.median, zip(*values))
         print(f"{name}: {startup:.1f} ms startup, {before:.1f} MiB idle RSS, "
-              f"{after:.1f} MiB RSS after audacity_status ({args.runs} runs)")
+              f"{after:.1f} MiB RSS after tools/list ({args.runs} runs)")
 
 
 if __name__ == "__main__":

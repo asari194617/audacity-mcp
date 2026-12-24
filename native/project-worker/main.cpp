@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
 
 #include <exception>
 #include <iostream>
@@ -18,9 +20,17 @@ int run(const QString& requestPath, const QString& responsePath)
         const auto result = project_worker::runWithAudacity(request, QFileInfo(requestPath).absolutePath());
         project_worker::writeResponse(responsePath, result);
         return 0;
+    } catch (const project_worker::LabelError& error) {
+        std::cerr << error.what() << '\n';
+        project_worker::writeLabelError(responsePath, error);
+        return 1;
     } catch (const project_worker::EditError& error) {
         std::cerr << error.what() << '\n';
         project_worker::writeEditError(responsePath, error);
+        return 1;
+    } catch (const project_worker::ImportError& error) {
+        std::cerr << error.what() << '\n';
+        project_worker::writeImportError(responsePath, error);
         return 1;
     }
 }
@@ -33,11 +43,20 @@ int main(int argc, char** argv)
         std::cout << project_worker::protocolVersion << '\n';
         return 0;
     }
-    if (argc != 3) {
-        std::cerr << "Usage: audacity-project-worker REQUEST.json RESPONSE.json\n";
-        return 2;
+    if (argc == 2 && QString::fromUtf8(argv[1]) == "--features") {
+        std::cout << "track_edits create_import realtime_effects clip_edits clip_pitch_speed envelope_edits range_edits labels export_settings realtime_effect_catalog\n";
+        return 0;
     }
     try {
+        if (argc == 2 && QString::fromUtf8(argv[1]) == "--list-realtime-effects") {
+            const auto catalog = project_worker::listRealtimeEffects(QDir::currentPath());
+            std::cout << QJsonDocument(catalog).toJson(QJsonDocument::Compact).constData() << '\n';
+            return 0;
+        }
+        if (argc != 3) {
+            std::cerr << "Usage: audacity-project-worker REQUEST.json RESPONSE.json\n";
+            return 2;
+        }
         return run(QString::fromUtf8(argv[1]), QString::fromUtf8(argv[2]));
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

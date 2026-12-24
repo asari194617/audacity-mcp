@@ -14,9 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -87,7 +86,7 @@ func TestBatchProgressWithAndWithoutToken(t *testing.T) {
 	if err := os.WriteFile(input, wav, 0600); err != nil {
 		t.Fatal(err)
 	}
-	server := New(desktop.New(desktop.Native{}), audio.NewEngine(), projects.NewEngine(""), true)
+	server := New(audio.NewEngine(), projects.NewEngine(""), true)
 	var log wireLog
 	conn := connectBatchClient(t, ctx, server, nil, &log)
 
@@ -178,7 +177,7 @@ func TestBatchCancellationKeepsPublishedProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := New(desktop.New(desktop.Native{}), audio.NewEngine(), projects.NewEngine(worker), true)
+	server := New(audio.NewEngine(), projects.NewEngine(worker), true)
 	handled := make(chan error, 1)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {

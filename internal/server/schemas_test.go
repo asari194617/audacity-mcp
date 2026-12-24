@@ -10,11 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/asari194617/audacity-mcp/internal/audio"
-	"github.com/asari194617/audacity-mcp/internal/command"
-	"github.com/asari194617/audacity-mcp/internal/desktop"
-	"github.com/asari194617/audacity-mcp/internal/projects"
-	"github.com/asari194617/audacity-mcp/internal/server"
+	"github.com/asari194617/audacity-tools/internal/audio"
+	"github.com/asari194617/audacity-tools/internal/command"
+	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/server"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -27,7 +26,7 @@ func connectJobClient(t *testing.T, app command.App) *mcp.ClientSession {
 func connectTestClient(t *testing.T, app command.App, enableWrites bool) *mcp.ClientSession {
 	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	service := server.New(desktop.New(desktop.Native{}), app.Audio, app.Projects, enableWrites)
+	service := server.New(app.Audio, app.Projects, enableWrites)
 	session, err := service.Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +149,11 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"lufs","target":-71}}]}`, false},
 		{"audacity_process_batch", `{"jobs":[{"input":"tone","output":"x.wav","normalization":{"mode":"peak","target":-1,"peak_ceiling_dbfs":1}}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","edits":null}]}`, true},
+		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"output_project":"new.aup4","imports":[{"input":"tone.wav","start_seconds":0.5}]}]}`, true},
+		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"input":"old.aup3","output_project":"new.aup4"}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"create_sample_rate":48000,"output_labels":"new.txt","label_edits":[{"operation":"create_track","name":"Markers"}]}]}`, true},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","imports":[{"input":"tone.wav"}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_project":"y.AUP4","edits":[{"track":0,"mute":false,"pan":null,"gain_db":36}]}]}`, true},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":null,"mute":true}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":0,"name":null}]}]}`, false},
