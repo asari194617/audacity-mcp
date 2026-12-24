@@ -71,8 +71,11 @@ audacity-mcp -v
 
 The previous `audacity-desktop-mcp` executable is removed by the upgrade.
 Update your [MCP configuration](docs/mcp-setup.md#codex-configuration) to
-use the new executable path and remove the `serve` argument. Restart your
-MCP client to connect to the updated server.
+use the new executable path and remove the `serve` argument. Starting with
+`v0.5.0`, the desktop `status`, `menu` and `invoke` commands and their MCP
+counterparts have been removed. Remove `--enable-desktop-writes` from any
+existing registration. Restart your MCP client to connect to the updated
+server.
 
 ### Check which build you use
 
@@ -120,8 +123,11 @@ Development builds are available from successful `main` runs in
 
 ## Process WAV files without the GUI
 
-This quick start works with `v0.5.0`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `v0.3.0`, and `v0.2.0`. In a
-writable directory, use a PCM16 `source.wav` at 44.1 or 48 kHz at least
+The two-file WAV example below works with `v0.2.0` through `v0.5.0`.
+On `v0.4.1` and earlier, use `audacity-desktop-mcp` in place of
+`audacity-cli` for the `effects` and `batch` commands. The other workflows
+in this README describe the current release unless otherwise stated.
+In a writable directory, use a PCM16 `source.wav` at 44.1 or 48 kHz at least
 one second long. Choose fresh paths for `voice.wav` and `low-band.wav`.
 
 ```sh
@@ -323,14 +329,16 @@ Start a fresh Codex session and use `/mcp` to see the registration. The tool
 list below describes the current source. Call
 `audacity_capabilities` before selecting a workflow. Check `tools/list`
 for batch schemas, WAV effect parameters, and project edit constraints. If the
-client hides nested job fields, server builds with `audacity_describe_batch`
-expose [batch schemas and examples directly](docs/mcp-setup.md#discover-batch-arguments).
+client hides nested job fields, call `audacity_describe_batch` to retrieve
+[batch schemas and examples directly](docs/mcp-setup.md#discover-batch-arguments).
+This tool is available starting with `v0.5.0`.
 Use absolute paths for file tools. The [MCP setup guide](docs/mcp-setup.md) includes
 full configurations, worker environment setup, and requests for each workflow.
 
 | Tool | What it does |
 | --- | --- |
 | `audacity_capabilities` | Reports workflow availability, formats, limits, worker compatibility, and the active filesystem scope |
+| `audacity_describe_batch` | [Discovers batch argument schemas and examples](docs/mcp-setup.md#discover-batch-arguments) |
 | `audacity_list_effects` | Lists available headless WAV effects |
 | `audacity_list_plugins` | [Inspects VST3 and Audio Unit plug-in inventory](docs/plugins.md) |
 | `audacity_audio_unit_info` | Discovers parameters and factory presets for a selected installed Audio Unit |
@@ -342,6 +350,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_spectrogram` | Reads a bounded page of per-channel time-frequency spectra |
 | `audacity_process_batch` | Processes independent WAV jobs with file output enabled |
 | `audacity_inspect_projects` | Inspects saved project snapshots and reports audio tracks, labels and available project details |
+| `audacity_list_project_realtime_effects` | [Discovers native project effect factories and editable parameters](docs/realtime-effects.md#discover-native-effects) |
 | `audacity_process_projects` | Edits and exports independent project snapshots with file output enabled |
 | `audacity_export_stems` | [Exports aligned WAVs](docs/stems.md) for selected tracks with file output enabled |
 | `audacity_project_history` | Manages saved-project edit history with file output enabled |
@@ -350,9 +359,6 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_list_audio_inputs` | Lists available audio input devices |
 | `audacity_recording_status` | Inspects the current recording or monitoring state |
 | `audacity_record_audio` | Controls headless recording and monitoring with file output enabled |
-
-In server builds exposing `audacity_list_project_realtime_effects`, use it
-to [discover native project effect factories and editable parameters](docs/realtime-effects.md#discover-native-effects).
 
 For headless batches, clients can opt into
 [MCP progress and cancellation](docs/architecture.md#mcp-batch-progress-and-cancellation).

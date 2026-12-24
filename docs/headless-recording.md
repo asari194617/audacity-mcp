@@ -43,7 +43,7 @@ hardware rate and global default input are not changed.
 For interactive control, keep a single `record` process open. Each response
 contains `state` and, on failure, `error`. Example successive requests:
 
-```json
+```jsonl
 {"action":"start","settings":{"duration_seconds":30,"output":"take.wav"}}
 {"action":"status"}
 {"action":"pause","recording_id":"<ID from start>"}

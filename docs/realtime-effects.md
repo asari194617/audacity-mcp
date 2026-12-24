@@ -7,9 +7,9 @@ native effect factories and export mixer as existing project rendering.
 
 ## Discover native effects
 
-For builds exposing the read-only `audacity_list_project_realtime_effects`
-tool, call it with an empty argument object or run
-`audacity-cli project-effects`. Neither requires a project, file-output
+Starting with `v0.5.0`, call the read-only
+`audacity_list_project_realtime_effects` tool with an empty argument object
+or run `audacity-cli project-effects`. Neither requires a project, file-output
 permission or Accessibility access. The configured native
 worker discovers its supported factories directly from the factory registry
 used by project editing. Each entry includes the native ID and name, track and

@@ -268,9 +268,11 @@ stdio transport also limits each incoming JSON-RPC message to 1 MiB plus
 64 KiB for its envelope. Split larger manifests into smaller requests.
 
 Project worker protocol probes share the same worker slots as project jobs.
-A probe has five seconds to acquire a slot and get a version response. If
-all slots stay busy, the new batch returns a timeout before it starts any
-jobs. Retry once a slot is available. The worker request is limited to
+When starting a batch, the version probe has five seconds to acquire a slot
+and get a version response. If all slots stay busy, the new batch returns a
+timeout before it starts any jobs. Retry once a slot is available. The
+[capability report's worker probes](mcp-setup.md#choose-a-workflow) have
+shorter deadlines. The worker request is limited to
 1 MiB, and retained diagnostics are capped at 8 KiB per captured stream.
 
 Each active WAV or project job has a 30-minute deadline starting when its
