@@ -11,5 +11,5 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$4"
 scripts/fetch-qt-source.sh "$3" "$scratch/qt-licenses"
-python3 scripts/package-project-runtime.py "$1" "$2" "$4/runtime.tar.gz" \
+go run ./devtools/native-runtime package "$1" "$2" "$4/runtime.tar.gz" \
     "$4/runtime-notices.txt" --qt-licenses "$scratch/qt-licenses"

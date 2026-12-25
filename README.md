@@ -425,8 +425,8 @@ coverage, and the workflow uploads the HTML report and raw profile.
 | Audacity project engine | `.aup3` and `.aup4` input, edits, WAV export, `.aup4` save and reopen, SQLite WAL snapshots, bad inputs and edits, scope checks, progress, and unsafe output paths. |
 
 ```sh
-python3 scripts/test-cli-mcp.py --cli dist/audacity-cli
-python3 scripts/test-mcp-workflows.py --cli dist/audacity-cli \
+go run ./devtools/test-cli-mcp --cli dist/audacity-cli
+go run ./devtools/test-mcp-workflows --cli dist/audacity-cli \
   --project testdata/projects/tone.aup3
 ```
 

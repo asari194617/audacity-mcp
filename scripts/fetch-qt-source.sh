@@ -6,10 +6,10 @@ if [[ $# -ne 2 ]]; then
     exit 2
 fi
 
-pins="$(dirname "$0")/native_pins.py"
-version="$(python3 "$pins" qt-version)"
-base="$(python3 "$pins" qt-source-url)"
-checksums="$(python3 "$pins" qt-checksums)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="$(go -C "$root" run ./devtools/build-support pins qt-version)"
+base="$(go -C "$root" run ./devtools/build-support pins qt-source-url)"
+checksums="$(go -C "$root" run ./devtools/build-support pins qt-checksums)"
 mkdir -p "$1" "$2"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

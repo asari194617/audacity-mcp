@@ -37,12 +37,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: '.go-version'
       - name: Find a newer stable release
         id: discover
         env:
           UPSTREAM_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          version="$(python3 scripts/update_dependencies.py "$COMPONENT" --check)"
+          version="$(go run ./devtools/build-support dependencies "$COMPONENT" --check)"
           if [[ -n "$version" ]]; then
             printf 'version=%s\nbranch=automation/update-%s-%s\n' "$version" "$COMPONENT" "$version" >> "$GITHUB_OUTPUT"
           else
@@ -68,7 +71,7 @@ jobs:
           UPSTREAM_GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.discover.outputs.version }}
         run: |
-          python3 scripts/update_dependencies.py "$COMPONENT" --version "$VERSION"
+          go run ./devtools/build-support dependencies "$COMPONENT" --version "$VERSION"
           git diff --check
           git diff --stat
           test -n "$(git status --porcelain)"
@@ -105,9 +108,8 @@ jobs:
             if [[ "$COMPONENT" == go ]]; then
               test "$(git show FETCH_HEAD:.go-version)" = "$VERSION"
             else
-              git show FETCH_HEAD:scripts/native-dependencies.json | python3 -c \
-                'import json, sys; sys.exit(json.load(sys.stdin)[sys.argv[1]]["version"] != sys.argv[2])' \
-                "$COMPONENT" "$VERSION"
+              git show FETCH_HEAD:scripts/native-dependencies.json |
+                jq -e --arg component "$COMPONENT" --arg version "$VERSION" '.[$component].version == $version'
             fi
           else
             status=$?

@@ -36,7 +36,7 @@ fi
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
     checks+=(--tag "$GITHUB_REF_NAME")
 fi
-python3 scripts/test-quick-start.py "${checks[@]}"
+go run ./devtools/test-quick-start "${checks[@]}"
 scripts/package-source.sh "$revision"
 mv "$staging/dependency-inventory.txt" dist/dependency-inventory.txt
 (
