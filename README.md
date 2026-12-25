@@ -28,7 +28,7 @@ launching Audacity.
     https://raw.githubusercontent.com/asari194617/audacity-tools/v0.5.0/testdata/projects/tone.aup3
   cp episode-01.aup3 episode-02.aup3
 
-  audacity-cli projects - <<'JSON'
+  cat > manifest.json <<'JSON'
 {
   "workers": 2,
   "jobs": [
@@ -37,13 +37,14 @@ launching Audacity.
   ]
 }
 JSON
+  audacity-cli projects manifest.json
 
   printf '\nWAV files written to %s\n' "$PWD"
 )
 ```
 
 The printed directory contains `episode-01.wav` and `episode-02.wav` alongside
-the two sample projects. Each run uses a fresh temporary directory.
+the two sample projects and the manifest. Each run uses a fresh temporary directory.
 
 ## Install
 
