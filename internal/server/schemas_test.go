@@ -159,8 +159,15 @@ func TestJobSchemaDiscovery(t *testing.T) {
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":0,"name":null}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"y.wav","edits":[{"track":0,"pan":1.1}]}]}`, false},
 		{"audacity_process_projects", `{"jobs":[{"input":"x.aup3","output_wav":"","edits":[{"track":0,"name":"New name"}]}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","output_project":"new.aup4","edits":[{"track":0,"clip_edit":{"operation":"rename","index":0,"name":"Outro"}}]}]}`, true},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","output_project":"new.aup4","edits":[{"track":0,"clip_edit":{"operation":"rename","index":0,"name":""}}]}]}`, true},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","output_project":"new.aup4","edits":[{"track":0,"clip_edit":{"operation":"rename","index":0}}]}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","output_project":"new.aup4","edits":[{"track":0,"clip_edit":{"operation":"rename","index":0,"name":null}}]}]}`, false},
+		{"audacity_process_projects", `{"jobs":[{"input":"old.aup3","output_project":"new.aup4","edits":[{"track":0,"clip_edit":{"operation":"delete","index":0,"name":"Outro"}}]}]}`, false},
 		{"audacity_inspect_projects", `{"inputs":["x.aup3"],"workers":0,"recover_autosave":true}`, true},
 		{"audacity_inspect_projects", `{"inputs":["x.aup3"],"workers":9}`, false},
+		{"audacity_inspect_projects", `{"inputs":["x.aup4"],"include_labels":true,"label_track":0,"label_offset":256,"label_limit":256}`, true},
+		{"audacity_inspect_projects", `{"inputs":["x.aup4"],"include_labels":true,"label_track":0,"label_limit":257}`, false},
 	} {
 		resolved, err := schemas[test.tool].Resolve(&jsonschema.ResolveOptions{ValidateDefaults: true})
 		if err != nil {

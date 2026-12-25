@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "au3-label-track/LabelTrack.h"
 #include "au3-wave-track/WaveClip.h"
 #include "au3-wave-track/WaveTrack.h"
 
@@ -41,7 +42,59 @@ inline void insert(WaveTrack& track, const ::Track& selection, double at, double
     track.Paste(at, selection, false);
 }
 
-inline void apply(const std::vector<WaveTrack*>& tracks, int selected,
+inline void rippleDeleteLabels(LabelTrack& track, double start, double end)
+{
+    const auto adjusted = [&](double time) {
+        return time <= start ? time : start + std::max(0.0, time - end);
+    };
+    // Use a half-open interval for point labels regardless of Audacity's
+    // RetainLabels preference.
+    for (auto index = track.GetNumLabels(); index-- > 0;) {
+        auto label = *track.GetLabel(index);
+        const auto first = label.getT0(), last = label.getT1();
+        if (first >= start && first < end && last <= end) {
+            track.DeleteLabel(index);
+        } else if (last > start) {
+            label.selectedRegion.setTimes(adjusted(first), adjusted(last));
+            track.SetLabel(index, label);
+        }
+    }
+}
+
+inline void insertLabelTime(LabelTrack& track, double at, double duration)
+{
+    for (int index = 0; index < track.GetNumLabels(); ++index) {
+        auto label = *track.GetLabel(index);
+        const auto first = label.getT0(), last = label.getT1();
+        if (first >= at) {
+            label.selectedRegion.move(duration);
+        } else if (last > at) {
+            label.selectedRegion.moveT1(duration);
+        } else {
+            continue;
+        }
+        track.SetLabel(index, label);
+    }
+}
+
+inline std::vector<LabelTrack*> findLabelTargets(TrackList& list, const RangeEdit& edit, std::size_t index)
+{
+    if (edit.syncLabelTracks.empty()) {
+        return {};
+    }
+    const auto labelTracks = list.Any<LabelTrack>();
+    const std::vector<LabelTrack*> tracks(labelTracks.begin(), labelTracks.end());
+    std::vector<LabelTrack*> targets;
+    for (const auto track : edit.syncLabelTracks) {
+        if (static_cast<std::size_t>(track) >= tracks.size()) {
+            throw EditError{"label_track_not_found", index, "range edit label track index is outside the project's label tracks"};
+        }
+        targets.push_back(tracks[track]);
+    }
+    return targets;
+}
+
+inline void apply(TrackList& list, const std::vector<WaveTrack*>& tracks, int selected,
                   const RangeEdit& edit, std::size_t index)
 {
     const auto invalid = [&] {
@@ -109,6 +162,7 @@ inline void apply(const std::vector<WaveTrack*>& tracks, int selected,
     if ((edit.type == "copy_from_range" || edit.type == "insert_silence") && duration > maxFrames - total) {
         invalid();
     }
+    const auto labelTargets = findLabelTargets(list, edit, index);
     const auto t0 = start / rate, t1 = end / rate, dest = at / rate, length = duration / rate;
     // Copy each track's material before editing anything, so a source track
     // may also be one of several synchronized targets.
@@ -135,6 +189,14 @@ inline void apply(const std::vector<WaveTrack*>& tracks, int selected,
         } else if (edit.type == "cut_and_paste") {
             rippleDelete(track, t0, t1);
             insert(track, *selections[target], dest, length);
+        }
+    }
+    for (auto* track : labelTargets) {
+        if (edit.type == "delete" || edit.type == "cut_and_paste") {
+            rippleDeleteLabels(*track, t0, t1);
+        }
+        if (edit.type != "delete") {
+            insertLabelTime(*track, dest, length);
         }
     }
 }

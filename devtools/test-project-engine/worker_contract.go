@@ -71,7 +71,7 @@ func checkWorkerContract(worker, legacy, folder string) {
 	features := strings.Fields(featureProbe.stdout)
 	for _, feature := range []string{
 		"track_edits", "create_import", "realtime_effects", "clip_edits",
-		"clip_pitch_speed", "envelope_edits", "range_edits", "labels", "export_settings",
+		"clip_pitch_speed", "envelope_edits", "range_edits", "range_edit_label_sync", "labels", "export_settings",
 	} {
 		require(slices.Contains(features, feature), "worker missing feature ", feature, ": ", features)
 	}

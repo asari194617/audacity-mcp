@@ -56,7 +56,7 @@ func TestHeadlessOnlyOverStdio(t *testing.T) {
 		"audacity_waveform", "audacity_spectrogram", "audacity_process_batch", "audacity_inspect_projects",
 		"audacity_process_projects", "audacity_project_history", "audacity_export_stems",
 		"audacity_transport", "audacity_transport_status", "audacity_list_audio_inputs",
-		"audacity_record_audio", "audacity_recording_status",
+		"audacity_record_audio", "audacity_recording_status", "audacity_list_audio_outputs", "audacity_run_duplex",
 	} {
 		if !slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == name }) {
 			t.Fatalf("tools/list omitted %s: %+v", name, list)

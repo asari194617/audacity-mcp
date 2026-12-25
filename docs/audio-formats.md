@@ -1,8 +1,8 @@
 # Optional headless audio formats
 
-The WAV engine runs with no external audio codec dependency. To process other
-formats, install FFmpeg and make the executable available on the CLI or MCP
-server's `PATH`.
+The WAV engine runs with no external audio codec dependency. To inspect or
+process other formats, install FFmpeg and make the executable available on
+the CLI or MCP server's `PATH`.
 
 ```sh
 brew install ffmpeg
@@ -12,8 +12,9 @@ audacity-cli formats
 The `formats` command lists optional codec candidates and reports whether the
 installed build has the necessary demuxer/decoder and encoder/muxer. MCP clients
 receive the same information in `audacity_capabilities` under `audio_codecs`.
-This inventory is independent of the file-output permission. A writable MCP
-workflow still requires `--enable-file-output` and applicable filesystem roots.
+A format with `decode: true` is available for read-only inspection and as a
+batch input. On MCP, check `wav.inspect.available` for read access. A writable
+workflow also requires `--enable-file-output` and applicable output roots.
 
 | Format | Input extensions | Output extension | Encoder preference |
 | --- | --- | --- | --- |
@@ -29,6 +30,27 @@ FFmpeg's experimental native Vorbis encoder requires stereo. If an encoder
 rejects a requested sample rate, layout or duration, the job fails before
 publication. The discovery response indicates the selected encoder.
 For wider Vorbis input/output layouts, use an FFmpeg build with libvorbis.
+
+## Inspect audio files
+
+Use [analysis](audio-analysis.md), [silence detection](silence.md),
+[waveform or spectrogram](waveform-spectrogram.md) on a compressed source
+or exported deliverable. The CLI commands and their MCP equivalents accept
+formats with an available decoder.
+
+```sh
+audacity-cli analyze mix.flac
+audacity-cli detect-silence speech.mp3
+audacity-cli waveform --bins 256 mix.opus
+audacity-cli spectrogram --max-windows 4 mix.m4a
+```
+
+A compressed source is decoded once per request to a private, seekable float32
+WAV that is cleaned up after the scan. MCP file output can remain disabled
+and callers supply only the input path. Measurements, durations, and frame
+positions describe the decoded first audio stream. Codec delay and padding
+can affect this timeline. Use `probe` or `audacity_probe_wav` for a WAV
+header-only check.
 
 ## Process audio files
 
@@ -57,10 +79,6 @@ provide target sample rate, channel mapping, caller-supplied tags and compatible
 codec-specific bitrate or quality controls. Generator jobs can also create
 compressed files using the same output extensions.
 
-The WAV-only read tools (`probe`, `analyze`, `detect-silence` and their MCP
-equivalents) continue to consume WAV. Convert a compressed source to a new WAV
-first when these tools are needed.
-
 ## Export a saved project
 
 Use `output_audio` for compressed mixed-project output. The existing
@@ -79,8 +97,9 @@ export the WAVs first and use a subsequent `batch` request.
 
 ## Validation, cancellation and retries
 
-- Missing FFmpeg or a required codec yields `codec_unavailable`, with a setup
-  hint. Native WAV workflows still work.
+- Missing FFmpeg or a required codec yields an error with a setup hint. In
+  batch results, the error code is `codec_unavailable`. Native WAV workflows
+  still work.
 - A malformed compressed source, mismatched codec or oversized decode yields
   `invalid_audio`. The decoded audio must satisfy the built-in WAV limits
   (one to eight channels, a sample rate up to 768 kHz and RIFF size limits).

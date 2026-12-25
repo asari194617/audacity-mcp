@@ -58,6 +58,7 @@ type HistoryRequest struct {
 	LabelEdits            []LabelEdit   `json:"label_edits,omitempty" jsonschema:"Ordered label edits for apply, after audio edits."`
 	IncludeProjectDetails bool          `json:"include_project_details,omitempty" jsonschema:"Inspect the selected snapshot privately and return its project details."`
 	IncludeClipIntervals  bool          `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals when requesting project details."`
+	IncludeClipDetails    bool          `json:"include_clip_details,omitempty" jsonschema:"Include clip names, indices and underlying bounds when requesting project details."`
 	IncludeLabels         bool          `json:"include_labels,omitempty" jsonschema:"Include bounded label tracks when requesting project details."`
 }
 
@@ -133,7 +134,7 @@ func (e *Engine) saveHistorySnapshot(ctx context.Context, request HistoryRequest
 		}
 		parent.Close()
 	}
-	job := Job{OutputProject: request.OutputProject, historyOutput: true, IncludeClipIntervals: request.IncludeClipIntervals, IncludeLabels: request.IncludeLabels}
+	job := Job{OutputProject: request.OutputProject, historyOutput: true, IncludeClipIntervals: request.IncludeClipIntervals, IncludeClipDetails: request.IncludeClipDetails, IncludeLabels: request.IncludeLabels}
 	if request.Action == "begin" {
 		job.Input, job.RecoverAutosave = request.Input, request.RecoverAutosave
 	} else {
@@ -183,7 +184,7 @@ func (e *Engine) historySelectionResult(ctx context.Context, state HistoryState,
 	response := historySuccess(state, "")
 	if request.IncludeProjectDetails {
 		selected := state.Snapshots[state.CurrentIndex]
-		job := Job{Input: selected.Project, historyInputSHA: selected.SHA256, IncludeClipIntervals: request.IncludeClipIntervals, IncludeLabels: request.IncludeLabels}
+		job := Job{Input: selected.Project, historyInputSHA: selected.SHA256, IncludeClipIntervals: request.IncludeClipIntervals, IncludeClipDetails: request.IncludeClipDetails, IncludeLabels: request.IncludeLabels}
 		batch, err := e.Run(ctx, Batch{Workers: 1, Jobs: []Job{job}})
 		if batch.Status != jobs.Succeeded {
 			return historyBatchFailure(batch), err
@@ -208,6 +209,9 @@ func historyBatchFailure(batch BatchResult) HistoryResult {
 func validateHistoryRequest(request HistoryRequest) error {
 	if request.IncludeClipIntervals && !request.IncludeProjectDetails {
 		return invalidHistory(errors.New("include_clip_intervals requires include_project_details"))
+	}
+	if request.IncludeClipDetails && !request.IncludeProjectDetails {
+		return invalidHistory(errors.New("include_clip_details requires include_project_details"))
 	}
 	if request.IncludeLabels && !request.IncludeProjectDetails {
 		return invalidHistory(errors.New("include_labels requires include_project_details"))

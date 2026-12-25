@@ -67,16 +67,22 @@ func checkUnrestrictedInspectionHistory(s suite, folder string) {
 	requireClosedProject(initial, initialHash)
 
 	second := call("audacity_project_history", historyTransition(first, "apply", object{
-		"output_project": edited, "edits": []object{{"track": 0, "name": "Edited tone"}},
+		"output_project": edited, "edits": []object{
+			{"track": 0, "name": "Edited tone"},
+			clipEdit(0, 0, "rename", object{"name": "Edited clip"}),
+		},
 	}))
 	editedHash := str(objects(obj(second["state"])["snapshots"])[1]["sha256"])
 	inspected = call("audacity_inspect_projects", object{"inputs": []string{edited}})
 	require(objects(objects(inspected["jobs"])[0]["tracks"])[0]["name"] == "Edited tone", inspected)
 	requireClosedProject(edited, editedHash)
-	undone := call("audacity_project_history", historyTransition(second, "undo", object{"include_project_details": true}))
-	require(objects(obj(undone["project_details"])["tracks"])[0]["name"] == "Tone", undone)
-	redone := call("audacity_project_history", historyTransition(undone, "redo", object{"include_project_details": true}))
-	require(objects(obj(redone["project_details"])["tracks"])[0]["name"] == "Edited tone", redone)
+	details := object{"include_project_details": true, "include_clip_details": true}
+	undone := call("audacity_project_history", historyTransition(second, "undo", details))
+	undoneTrack := objects(obj(undone["project_details"])["tracks"])[0]
+	require(undoneTrack["name"] == "Tone" && objects(undoneTrack["clip_intervals"])[0]["name"] == "Tone", undone)
+	redone := call("audacity_project_history", historyTransition(undone, "redo", details))
+	redoneTrack := objects(obj(redone["project_details"])["tracks"])[0]
+	require(redoneTrack["name"] == "Edited tone" && objects(redoneTrack["clip_intervals"])[0]["name"] == "Edited clip", redone)
 
 	must(closeClient())
 	requireClosedProject(source, original)

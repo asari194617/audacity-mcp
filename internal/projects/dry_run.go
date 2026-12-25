@@ -40,13 +40,13 @@ func (e *Engine) validateProject(ctx context.Context, worker string, job Job, re
 			default:
 				validation.Skip("project", "prerequisite_failed")
 			}
+		case result.EditIndex != nil:
+			editErr = inspectionErr
+			validation.Record("project", nil)
 		case jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelTrackNotFound,
 			jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelNotFound,
 			jobs.NewOutcome(inspectionErr).ErrorCode == jobs.LabelTextNotExportable:
 			labelErr = inspectionErr
-			validation.Record("project", nil)
-		case result.EditIndex != nil:
-			editErr = inspectionErr
 			validation.Record("project", nil)
 		default:
 			validation.Record("project", inspectionErr)

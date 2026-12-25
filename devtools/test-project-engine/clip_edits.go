@@ -4,7 +4,80 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
+
+func checkClipNames(s suite, audio, folder string) {
+	source := filepath.Join(folder, "clip-names-source.aup4")
+	created := s.manifest([]object{{
+		"create_sample_rate": 48000, "output_project": source,
+		"imports": []object{
+			{"input": audio, "name": "Intro"},
+			{"input": audio, "name": "Outro", "track": 0, "start_seconds": 2},
+		},
+	}})[0]
+	require(created["saved_project"] == source, created)
+	sourceHash := digest(source)
+	inspect := func(path, field string) object {
+		reply := s.manifest([]object{{"input": path, field: true}})[0]
+		return objects(reply["tracks"])[0]
+	}
+	first := inspect(source, "include_clip_details")
+	reopened := s.mcp(object{"inputs": []string{source}, "include_clip_details": true}, mcpTool("audacity_inspect_projects"))[0]
+	for _, track := range []object{first, objects(reopened["tracks"])[0]} {
+		clips := objects(track["clip_intervals"])
+		require(track["name"] == "Intro" && equal(labelNames(clips, "name"), []string{"Intro", "Outro"}), track)
+		require(equal(labelIndices(clips), []int{0, 1}), clips)
+	}
+	for _, clip := range objects(inspect(source, "include_clip_intervals")["clip_intervals"]) {
+		_, named := clip["name"]
+		require(!named, clip)
+	}
+
+	output := filepath.Join(folder, "clip-names-edited.aup4")
+	const newName = "エンディング 🎙"
+	edited := s.mcp(object{"jobs": []object{{
+		"input": source, "output_project": output, "include_clip_details": true,
+		"edits": []object{clipEdit(0, 0, "move", object{"start_seconds": 4}), clipEdit(0, 0, "rename", object{"name": newName})},
+	}}})[0]
+	require(edited["saved_project"] == output, edited)
+	for _, track := range []object{objects(edited["tracks"])[0], inspect(output, "include_clip_details")} {
+		clips := objects(track["clip_intervals"])
+		require(track["name"] == "Intro" && equal(labelNames(clips, "name"), []string{newName, "Intro"}), track)
+		require(num(clips[0]["start_seconds"]) == 2 && num(clips[1]["start_seconds"]) == 4, clips)
+	}
+
+	cleared := filepath.Join(folder, "clip-names-cleared.aup4")
+	s.mcp(object{"jobs": []object{{
+		"input": output, "output_project": cleared, "edits": []object{clipEdit(0, 0, "rename", object{"name": ""})},
+	}}})
+	require(equal(labelNames(objects(inspect(cleared, "include_clip_details")["clip_intervals"]), "name"), []string{"", "Intro"}), cleared)
+
+	rejected := filepath.Join(folder, "clip-names-rejected.aup4")
+	failed := s.mcp(object{"jobs": []object{{
+		"input": source, "output_project": rejected,
+		"edits": []object{clipEdit(0, 0, "rename", object{"name": "Changed"}), clipEdit(0, 2, "rename", object{"name": "Missing"})},
+	}}}, mcpError())[0]
+	require(failed["error_code"] == "clip_not_found" && integer(failed["edit_index"]) == 1, failed)
+	require(!exists(rejected) && digest(source) == sourceHash, failed)
+
+	// Escaping these names doubles their byte size in the worker response.
+	longName := strings.Repeat("\\", 1024)
+	crowded := filepath.Join(folder, "clip-names-large.aup4")
+	imports := make([]object, 24)
+	for index := range imports {
+		imports[index] = object{"input": audio, "name": longName, "track": 0, "start_seconds": 4 + 2*index}
+	}
+	s.manifest([]object{{"input": source, "output_project": crowded, "imports": imports}})
+	track := inspect(crowded, "include_clip_details")
+	clips := objects(track["clip_intervals"])
+	require(integer(track["clip_count"]) == 26 && track["clip_intervals_truncated"] == true && len(clips) > 2 && len(clips) < 26, track)
+	expected := []string{"Intro", "Outro"}
+	for range clips[2:] {
+		expected = append(expected, longName)
+	}
+	require(equal(labelNames(clips, "name"), expected), clips)
+}
 
 func clipEdit(track, index int, operation string, parameters ...object) object {
 	fields := object{"index": index, "operation": operation}

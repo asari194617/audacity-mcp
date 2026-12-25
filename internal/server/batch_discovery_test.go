@@ -66,6 +66,7 @@ func TestBatchDiscoveryFieldSelectionWithOutputDisabled(t *testing.T) {
 		{"audacity_process_batch", "jobs.effects", "cutoff_hz"},
 		{"audacity_process_projects", "jobs.imports", "start_seconds"},
 		{"audacity_process_projects", "jobs.edits.clip_edit.members", "index"},
+		{"audacity_process_projects", "jobs.edits.clip_edit", "rename"},
 		{"audacity_process_projects", "jobs.edits.realtime_effect", "effect_id"},
 	} {
 		t.Run(test.field, func(t *testing.T) {

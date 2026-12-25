@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"strconv"
@@ -113,6 +114,8 @@ func checkLabels(s suite, legacy, folder string) {
 	require(num(track["label_count"]) == 300 && track["labels_truncated"] == true && len(array(track["labels"])) <= 256, bounded)
 	require(len(labelTextLines(allLabels)) == 300, allLabels)
 
+	checkLabelPages(s, legacy, folder)
+
 	failedPath := filepath.Join(folder, "markers-invalid.aup4")
 	invalidEdits := []struct {
 		edit object
@@ -132,4 +135,86 @@ func checkLabels(s suite, legacy, folder string) {
 	existing := readFile(exported)
 	blocked := s.manifest([]object{{"input": project, "output_labels": exported}}, 1)[0]
 	require(str(blocked["error_code"]) == "output_exists" && bytes.Equal(readFile(exported), existing), blocked)
+}
+
+func checkLabelPages(s suite, legacy, folder string) {
+	long := strings.Repeat("x", 6000)
+	tracks := []struct {
+		name   string
+		labels []string
+	}{
+		{"Long markers", []string{long, long, long, long}},
+		{"Short markers", make([]string, 300)},
+		{"Oversized marker", []string{strings.Repeat("\"", 8192), "next"}},
+	}
+	var edits []object
+	for index, track := range tracks {
+		labelFile := filepath.Join(folder, fmt.Sprintf("pagination-%d.txt", index))
+		var contents strings.Builder
+		for i, text := range track.labels {
+			fmt.Fprintf(&contents, "%d\t%d\t%s\n", i, i, text)
+		}
+		writeFile(labelFile, []byte(contents.String()))
+		edits = append(edits, object{"operation": "create_track", "name": track.name},
+			object{"operation": "import_labels", "track": index, "input": labelFile})
+	}
+	project := filepath.Join(folder, "label-pages.aup4")
+	s.manifest([]object{{"input": legacy, "output_project": project, "label_edits": edits}})
+	sourceHash := digest(project)
+	cli := func(fields object, status ...int) object {
+		request := object{"input": project, "include_labels": true}
+		maps.Copy(request, fields)
+		return s.manifest([]object{request}, status...)[0]
+	}
+	mcp := func(fields object) object {
+		request := object{"inputs": []string{project}, "include_labels": true}
+		maps.Copy(request, fields)
+		return s.mcp(request, mcpTool("audacity_inspect_projects"))[0]
+	}
+	checkPage := func(reply object, index, start, end int) object {
+		require(integer(reply["label_count"]) == 306 && reply["label_tracks_truncated"] != true, reply)
+		pages := objects(reply["label_tracks"])
+		require(len(pages) == 1, reply)
+		page := pages[0]
+		require(integer(page["index"]) == index && page["name"] == tracks[index].name &&
+			integer(page["label_count"]) == len(tracks[index].labels), page)
+		indices := labelIndices(objects(page["labels"]))
+		require(len(indices) == end-start, page)
+		for i, labelIndex := range indices {
+			require(labelIndex == start+i, page)
+		}
+		require(len(jsonText(reply["label_tracks"])) <= 16*1024, "label payload exceeds its byte budget")
+		return page
+	}
+	checkLast := func(page object) {
+		_, next := page["next_label_offset"]
+		require(!next && page["labels_truncated"] != true, page)
+	}
+
+	// Continue the overview's byte-limited first track using a read-only CLI job.
+	overview := objects(cli(nil)["label_tracks"])[0]
+	require(overview["labels_truncated"] == true && integer(overview["next_label_offset"]) == 2, overview)
+	page := checkPage(cli(object{"label_track": 0, "label_offset": overview["next_label_offset"]}), 0, 2, 4)
+	require(equal(labelNames(objects(page["labels"]), "text"), tracks[0].labels[2:]), page)
+	checkLast(page)
+
+	// The second track gets a fresh record budget in MCP without file output.
+	page = checkPage(mcp(object{"label_track": 1}), 1, 0, 256)
+	require(page["labels_truncated"] == true && integer(page["next_label_offset"]) == 256, page)
+	page = checkPage(mcp(object{"label_track": 1, "label_offset": page["next_label_offset"]}), 1, 256, 300)
+	checkLast(page)
+	page = checkPage(cli(object{"label_track": 1, "label_offset": 270, "label_limit": 3}), 1, 270, 273)
+	require(page["labels_truncated"] == true && integer(page["next_label_offset"]) == 273, page)
+	checkLast(checkPage(cli(object{"label_track": 1, "label_offset": 300}), 1, 300, 300))
+
+	page = checkPage(cli(object{"label_track": 2, "label_limit": 1}), 2, 0, 1)
+	require(objects(page["labels"])[0]["text_omitted"] == true && integer(page["next_label_offset"]) == 1, page)
+	page = checkPage(cli(object{"label_track": 2, "label_offset": page["next_label_offset"]}), 2, 1, 2)
+	_, next := page["next_label_offset"]
+	require(objects(page["labels"])[0]["text"] == "next" && !next, page)
+
+	failure := cli(object{"label_track": 3}, 1)
+	_, editIndex := failure["label_edit_index"]
+	require(failure["error_code"] == "label_track_not_found" && !editIndex, failure)
+	require(digest(project) == sourceHash, project)
 }

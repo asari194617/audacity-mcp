@@ -232,7 +232,7 @@ func TestAnalysisScopeSlotsAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	err = e.scanWAV(ctx, path, func(_ wave, _ int64, _ []float64) error {
+	err = e.scanAudio(ctx, path, func(_ wave, _ int64, _ []float64) error {
 		calls++
 		cancel()
 		return nil

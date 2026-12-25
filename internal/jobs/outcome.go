@@ -31,6 +31,7 @@ const (
 	ProcessingFailed       Code = "processing_failed"
 	WorkerUnavailable      Code = "worker_unavailable"
 	WorkerFailed           Code = "worker_failed"
+	NoAudio                Code = "no_audio"
 	TrackNotFound          Code = "track_not_found"
 	InvalidTrackPosition   Code = "invalid_track_position"
 	InvalidEnvelopePoint   Code = "invalid_envelope_point"

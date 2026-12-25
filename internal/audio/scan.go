@@ -8,17 +8,17 @@ import (
 	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
-// scanWAV visits blocks of interleaved samples, reusing the buffer after
+// scanAudio visits blocks of interleaved samples, reusing the buffer after
 // each call. Offsets count complete frames from the start of the data.
-func (e *Engine) scanWAV(ctx context.Context, path string, visit func(w wave, offset int64, samples []float64) error) error {
+func (e *Engine) scanAudio(ctx context.Context, path string, visit func(w wave, offset int64, samples []float64) error) error {
 	_, err := batchrun.WithSlot(ctx, e.slots, func(ctx context.Context) (struct{}, error) {
 		ctx, cancel := context.WithTimeout(ctx, e.jobTimeout)
 		defer cancel()
-		file, w, err := e.openWAV(ctx, path)
+		file, w, closeInput, err := e.openAudio(ctx, path)
 		if err != nil {
 			return struct{}{}, err
 		}
-		defer file.Close()
+		defer closeInput()
 		data := io.NewSectionReader(file, w.dataOffset, w.dataSize)
 		return struct{}{}, scanSamples(ctx, data, w, visit)
 	})

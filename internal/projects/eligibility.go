@@ -1,13 +1,17 @@
 package projects
 
+import "github.com/asari194617/audacity-tools/internal/jobs"
+
+const noAudioMessage = "The project has no audio to export."
+
 // Public replaces worker-provided diagnostics and unknown reasons with fixed text.
 func (eligibility OutputEligibility) Public() OutputEligibility {
 	if eligibility.Supported {
 		return OutputEligibility{Supported: true}
 	}
 	switch eligibility.Reason {
-	case "no_audio":
-		eligibility.Message = "The project has no audio to export."
+	case string(jobs.NoAudio):
+		eligibility.Message = noAudioMessage
 	case "unavailable_master_realtime_effect":
 		eligibility.Message = "A master realtime effect is unavailable in the headless worker."
 	case "unavailable_track_realtime_effect":

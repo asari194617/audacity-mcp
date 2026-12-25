@@ -1,22 +1,22 @@
 # Read waveform and spectrogram data
 
-Waveform envelopes and time-frequency spectra can be read directly from WAV
-files without starting Audacity. The commands also work on WAVs published by
-headless project export. They return JSON for client-side visualization and
-create no files; file output can remain disabled.
+Read waveform envelopes and time-frequency spectra from WAV or
+[supported compressed files](audio-formats.md#inspect-audio-files) without
+starting Audacity. The commands return JSON for client-side visualization.
+MCP file output can remain disabled. Each compressed-file request decodes the
+first audio stream into private scratch storage to establish the timeline.
 
 For MCP, check `wav.inspect.available` in `audacity_capabilities`. The
 `wav.limits` fields `max_waveform_bins`, `max_spectrogram_values`,
 `max_spectrogram_fft_size`, `max_spectrogram_windows` and
 `max_spectrogram_hop_frames` report response and parameter limits.
 
-Both workflows accept `start_seconds` and `end_seconds` on the source timeline;
-when omitted, the range starts at frame zero and ends at the source frame
-count. Bounds must be finite and within the source duration. Each bound is
-rounded to the nearest frame; a half-frame rounds up. The start is inclusive
-and the end exclusive, and their difference must be at least one frame. All
-returned frame indices are zero-based positions on the source timeline. Divide
-by `sample_rate` (Hz) to get seconds. Channels use interleaved WAV channel order.
+Both workflows accept `start_seconds` and `end_seconds` on the decoded timeline.
+Omit them to select every frame. Bounds must be finite and within the decoded
+duration. Each bound rounds to the nearest frame and half-frames round up. The
+start is inclusive and the end exclusive, and their difference must be at
+least one frame. Returned frame indices are zero-based. Divide by `sample_rate`
+(Hz) to get seconds. Channels are reported in decoded sample order.
 
 ## Waveform envelope
 
@@ -38,7 +38,7 @@ is omitted, so short transients remain visible even when downsampled.
 Each bin has `start_frame`, `end_frame`, and `per_channel`, an array of
 objects with signed `min` and `max` sample values in linear full-scale units.
 Silence is zero for both values; float samples outside ±1 are preserved.
-The scan reads only the selected audio in blocks, using memory independent
+The scan reads the selected decoded samples in blocks, using memory independent
 of the selected duration.
 
 ## Spectrogram
@@ -89,12 +89,10 @@ larger hop for coarser resolution, and keep the source unchanged between pages.
 
 ## Errors and permissions
 
-The tools use the same filesystem read policy, WAV header/encoding checks,
+The tools use the same filesystem read policy, input validation,
 worker slots and [headless timeouts](headless-projects.md#headless-limits-and-timeouts)
 as other read-only scans. Invalid parameters, unavailable inputs, non-finite
 samples in the read range and cancellation return errors without partial
 results. CLI exit code 2 indicates invalid arguments and 1 indicates an
 execution error. MCP returns a tool error. Retry canceled or failed requests
-using the same range and window offset, as appropriate. Neither operation
-reserves an output path or writes to the input, and existing `analyze` and
-`detect-silence` behavior is unchanged.
+using the same range and window offset, as appropriate.

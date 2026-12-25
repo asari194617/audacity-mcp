@@ -79,3 +79,10 @@ func (s *PlaybackSource) WAV(ctx context.Context, first, last int64) ([]byte, er
 	}
 	return result.Bytes(), ctx.Err()
 }
+
+// CopyPlaybackFrames writes an exact interleaved range into the caller's PCM32
+// storage. It keeps the playback snapshot immutable.
+func (s *PlaybackSource) CopyPlaybackFrames(dst []float32, first, last int64) {
+	channels := int64(s.Channels())
+	copy(dst, s.samples[first*channels:last*channels])
+}

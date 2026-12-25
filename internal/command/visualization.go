@@ -37,11 +37,11 @@ func (app App) waveform(ctx context.Context, args []string, out, diagnostics io.
 		return 2
 	}
 	if flags.NArg() != 1 || flags.Arg(0) == "" {
-		return inputError(diagnostics, "waveform requires one WAV path")
+		return inputError(diagnostics, "waveform requires one audio path")
 	}
 	request.Path = flags.Arg(0)
-	result, err := app.Audio.WaveformWAV(ctx, request)
-	return visualizationResult(out, diagnostics, result, err)
+	result, err := app.Audio.Waveform(ctx, request)
+	return inspectionResult(out, diagnostics, result, err)
 }
 
 func (app App) spectrogram(ctx context.Context, args []string, out, diagnostics io.Writer) int {
@@ -65,14 +65,14 @@ func (app App) spectrogram(ctx context.Context, args []string, out, diagnostics 
 		return 2
 	}
 	if flags.NArg() != 1 || flags.Arg(0) == "" {
-		return inputError(diagnostics, "spectrogram requires one WAV path")
+		return inputError(diagnostics, "spectrogram requires one audio path")
 	}
 	request.Path = flags.Arg(0)
-	result, err := app.Audio.SpectrogramWAV(ctx, request)
-	return visualizationResult(out, diagnostics, result, err)
+	result, err := app.Audio.Spectrogram(ctx, request)
+	return inspectionResult(out, diagnostics, result, err)
 }
 
-func visualizationResult(out, diagnostics io.Writer, value any, err error) int {
+func inspectionResult(out, diagnostics io.Writer, value any, err error) int {
 	if err != nil {
 		if jobs.NewOutcome(err).ErrorCode == jobs.InvalidJob {
 			return inputError(diagnostics, err.Error())

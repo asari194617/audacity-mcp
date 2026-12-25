@@ -134,6 +134,7 @@ RangeEdit parseRangeEdit(const QJsonValue& field, int track)
         numericEditField(object, "duration_seconds", 0, maximum),
         {},
         std::nullopt,
+        {},
     };
     const auto rangeOnly = edit.type == "delete" || edit.type == "split_delete" || edit.type == "silence";
     const auto insert = edit.type == "insert_silence";
@@ -162,6 +163,22 @@ RangeEdit parseRangeEdit(const QJsonValue& field, int track)
         edit.sourceTrack = object.value("source_track").toInt(-1);
         if (edit.type != "copy_from_range" || *edit.sourceTrack < 0) {
             throw std::runtime_error("invalid copy source track");
+        }
+    }
+    if (object.contains("sync_label_tracks")) {
+        const auto targets = object.value("sync_label_tracks");
+        const auto indices = targets.toArray();
+        if (!targets.isArray() || indices.size() > maxEdits
+            || (!indices.isEmpty() && (edit.type == "split_delete" || edit.type == "silence"))) {
+            throw std::runtime_error("sync_label_tracks requires a ripple deletion or insertion");
+        }
+        for (const auto value : indices) {
+            const auto target = value.toInt(-1);
+            if (target < 0 || std::find(edit.syncLabelTracks.begin(), edit.syncLabelTracks.end(), target)
+                    != edit.syncLabelTracks.end()) {
+                throw std::runtime_error("sync_label_tracks must be distinct nonnegative indices");
+            }
+            edit.syncLabelTracks.push_back(target);
         }
     }
     return edit;
@@ -403,6 +420,7 @@ void writeResponse(const QString& path, const Response& response)
                 if (clip.index) {
                     interval.insert("index", *clip.index);
                     interval.insert("clip_id", clip.clipId);
+                    interval.insert("name", clip.name);
                     interval.insert("sequence_start_seconds", *clip.sequenceStartSeconds);
                     interval.insert("sequence_end_seconds", *clip.sequenceEndSeconds);
                     if (!clip.groupId.isEmpty()) {
@@ -449,9 +467,11 @@ void writeResponse(const QString& path, const Response& response)
         {"supports_preflight_edits", true},
         {"supports_project_imports", true},
         {"supports_range_edits", true},
+        {"supports_range_edit_label_sync", true},
         {"supports_realtime_effects", true},
         {"supports_track_edits", true},
         {"supports_clip_edits", true},
+        {"supports_clip_names", true},
         {"supports_clip_pitch_speed", true},
         {"supports_envelope_edits", true},
         {"tracks", tracks},
@@ -500,6 +520,12 @@ void writeImportError(const QString& path, const ImportError& error)
         {"reason", QString::fromLatin1(error.reason)},
         {"import_index", static_cast<int>(error.index)},
     };
+    writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
+}
+
+void writeExportError(const QString& path, const ExportError& error)
+{
+    const QJsonObject detail{{"reason", QString::fromLatin1(error.reason)}};
     writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
 }
 } // namespace project_worker

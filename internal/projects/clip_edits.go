@@ -2,10 +2,16 @@ package projects
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"strings"
+	"unicode/utf8"
 )
 
-const MaxClipGroupMembers = 128
+const (
+	MaxClipGroupMembers = 128
+	MaxClipNameBytes    = 1024
+)
 
 // ClipReference addresses the current ordered clips of an audio track.
 type ClipReference struct {
@@ -15,13 +21,14 @@ type ClipReference struct {
 
 // ClipEdit applies one operation addressed by the clip's current index.
 type ClipEdit struct {
-	Operation        string          `json:"operation" jsonschema:"One of move, trim, duplicate, join, delete, group, or ungroup."`
+	Operation        string          `json:"operation" jsonschema:"One of move, trim, duplicate, join, delete, group, ungroup, or rename."`
 	Index            *int            `json:"index" jsonschema:"Zero-based clip index in the selected audio track's current play-start order."`
 	DestinationTrack *int            `json:"destination_track,omitempty" jsonschema:"Destination audio track index for move or duplicate; defaults to the source track."`
 	StartSeconds     *float64        `json:"start_seconds,omitempty" jsonschema:"New play start for move or duplicate, or left play boundary for trim, in project seconds."`
 	EndSeconds       *float64        `json:"end_seconds,omitempty" jsonschema:"New right play boundary for trim in project seconds."`
 	LastIndex        *int            `json:"last_index,omitempty" jsonschema:"Last clip index inclusive for join (must exceed index)."`
 	Overlap          string          `json:"overlap,omitempty" jsonschema:"Overlap policy for move or duplicate: reject (default) or replace."`
+	Name             *string         `json:"name,omitempty" jsonschema:"New clip name for rename. May be empty and must contain no NUL characters."`
 	Members          []ClipReference `json:"members,omitempty" jsonschema:"Additional current clip references for group; the selected clip is included automatically."`
 }
 
@@ -40,6 +47,9 @@ func validateClipEdit(edit *ClipEdit) error {
 		return errors.New("clip_edit requires valid nonnegative clip indices and finite nonnegative times")
 	}
 	invalid := errors.New("clip_edit has invalid fields for the selected operation")
+	if edit.Name != nil && edit.Operation != "rename" {
+		return invalid
+	}
 	plain := edit.DestinationTrack == nil && edit.Overlap == ""
 	noRange := edit.StartSeconds == nil && edit.EndSeconds == nil
 	noJoinOrGroup := edit.LastIndex == nil && len(edit.Members) == 0
@@ -58,6 +68,14 @@ func validateClipEdit(edit *ClipEdit) error {
 		if !plain || !noRange || len(edit.Members) != 0 || edit.LastIndex == nil || *edit.LastIndex <= *edit.Index {
 			return invalid
 		}
+	case "rename":
+		if !plain || !noRange || !noJoinOrGroup || edit.Members != nil || edit.Name == nil {
+			return invalid
+		}
+		name := *edit.Name
+		if len(name) > MaxClipNameBytes || !utf8.ValidString(name) || strings.ContainsRune(name, '\x00') {
+			return fmt.Errorf("a clip name must be valid UTF-8 and at most %d bytes with no NUL characters", MaxClipNameBytes)
+		}
 	case "delete", "ungroup":
 		if !plain || !noRange || !noJoinOrGroup {
 			return invalid
@@ -75,6 +93,17 @@ func validateClipEdit(edit *ClipEdit) error {
 		return errors.New("unsupported clip_edit operation")
 	}
 	return nil
+}
+
+func (request workerRequest) renamesClip() bool {
+	for _, edits := range [][]workerEdit{request.Edits, request.PreflightEdits} {
+		for _, edit := range edits {
+			if edit.ClipEdit != nil && edit.ClipEdit.Operation == "rename" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (request workerRequest) requiresClipEdits() bool {
