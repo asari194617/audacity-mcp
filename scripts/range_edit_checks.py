@@ -175,9 +175,10 @@ def check_range_label_sync(cli, environment, legacy, folder, manifest, mcp_call)
     preflight = dry_run(job["edits"])
     rejected = folder / "range-label-invalid.aup4"
     failure = manifest(cli, [{
-        **job, "edits": invalid_edits, "output_project": str(rejected),
+        **job, "edits": invalid_edits, "label_track": 0, "output_project": str(rejected),
     }], environment, expected_exit=1)[0]
-    assert failure["error_code"] == "label_track_not_found" and not rejected.exists(), failure
+    assert failure["error_code"] == "label_track_not_found" and failure["edit_index"] == 1, failure
+    assert not rejected.exists(), failure
     result = mcp_call(cli, environment, {"jobs": [job]})[0]
     reopened = manifest(cli, [{
         "input": str(saved), "include_labels": True, "include_clip_intervals": True,

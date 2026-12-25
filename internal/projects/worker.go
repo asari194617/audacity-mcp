@@ -122,15 +122,15 @@ func workerFailure(state *os.ProcessState, path string, limit int, request worke
 			if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
 				return JobResult{ImportIndex: index}, importErr
 			}
-			if index, labelErr := decodeLabelError(response, request); labelErr != nil {
-				return JobResult{LabelEditIndex: index}, labelErr
-			}
 			edits := request.Edits
 			if len(request.PreflightEdits) > 0 {
 				edits = request.PreflightEdits
 			}
 			if index, editErr := decodeWorkerEditError(response, edits); editErr != nil {
 				return JobResult{EditIndex: index}, editErr
+			}
+			if index, labelErr := decodeLabelError(response, request); labelErr != nil {
+				return JobResult{LabelEditIndex: index}, labelErr
 			}
 			if request.StagedWAV != "" {
 				if exportErr := decodeWorkerExportError(response); exportErr != nil {
