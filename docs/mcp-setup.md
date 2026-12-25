@@ -86,7 +86,7 @@ Read the report in `result.structuredContent`.
 
 | Report field | Operation |
 | --- | --- |
-| `wav.inspect.available` | Read WAV headers, analyze loudness and silence, or read waveform and spectrogram data |
+| `wav.inspect.available` | Read WAV headers, analyze loudness, silence and exact-frequency amplitude, or read waveform and spectrogram data |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
 | `wav.generate.available` | Generate new audio with `audacity_process_batch` |
 | `projects.create.available` | Create a project and import audio with `audacity_process_projects` |
@@ -151,7 +151,8 @@ path.
 ```
 
 Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
-published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Use
+published WAV. [`audacity_measure_frequency`](frequency-measurement.md) checks
+exact-frequency amplitude and recording quality. [`audacity_detect_silence`](silence.md) locates pauses. Use
 [`audacity_waveform` and `audacity_spectrogram`](waveform-spectrogram.md)
 for range-controlled visualization data. These scans work with file output
 disabled. For `audacity_process_batch`, each job

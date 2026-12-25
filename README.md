@@ -184,12 +184,13 @@ for installation, examples, defaults and format limitations.
 ### WAV inspection and output
 
 Check the format, [measure levels](docs/audio-analysis.md)
-and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
+and [find pauses](docs/silence.md). Check [exact-frequency amplitude and recording quality](docs/frequency-measurement.md) or read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
 Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
 audacity-cli probe source.wav
 audacity-cli analyze source.wav
+audacity-cli measure-frequency --frequency-hz 1004 --channel 0 --frame-count 4096 source.wav
 audacity-cli detect-silence --threshold-dbfs -40 --min-duration-seconds 0.5 source.wav
 audacity-cli waveform --bins 256 source.wav
 audacity-cli spectrogram --fft-size 1024 --hop-frames 512 source.wav
@@ -345,6 +346,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_apply_audio_unit` | Applies a selected installed Audio Unit to a new WAV with file output enabled |
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
+| `audacity_measure_frequency` | Measures exact-frequency amplitude and compares recording quality across WAV windows |
 | `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
 | `audacity_waveform` | Reads a downsampled, per-channel waveform envelope |
 | `audacity_spectrogram` | Reads a bounded page of per-channel time-frequency spectra |
