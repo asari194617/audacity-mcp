@@ -1,7 +1,9 @@
-# Measure WAV levels
+# Measure audio levels
 
-Run the read-only scan on a source or rendered WAV. Use `probe` for a faster
-header-only check of duration, format and speaker positions. For visual data,
+Run the read-only scan on WAV or a
+[supported compressed audio file](audio-formats.md#inspect-audio-files).
+Use `probe` for a faster header-only check of a WAV's duration, format and
+speaker positions. For visual data,
 see [waveform envelopes and spectrograms](waveform-spectrogram.md).
 
 ```sh
@@ -17,17 +19,17 @@ choose a file under a configured read root. File output can remain disabled.
 ```
 
 The CLI JSON and MCP `structuredContent` contain the same measurements. Each
-scan reads the full file once in blocks of up to 4,096 frames. It uses a
-shared WAV worker slot, observes cancellation between blocks and follows the
+scan measures the decoded samples in blocks of up to 4,096 frames. It uses
+a shared audio worker slot, observes cancellation between blocks and follows the
 [headless timeout and argument limits](headless-projects.md#headless-limits-and-timeouts).
-An invalid WAV, a non-finite float sample or a canceled scan returns an error
+An invalid input, a non-finite float sample or a canceled scan returns an error
 without partial measurements.
 
 ## Reading the result
 
 `frames` counts sample frames, `channels` counts samples per frame and
 `sample_rate` is in Hz. The following fields appear both at the top level
-and in each entry of `per_channel`, in interleaved WAV channel order.
+and in each entry of `per_channel`, in interleaved decoded channel order.
 
 | Field | Meaning |
 | --- | --- |

@@ -26,9 +26,9 @@ const (
 	MaxSpectrogramValues = (MaxSpectrogramFFTSize/2 + 1) * maxWaveChannels
 )
 
-// VisualizationRangeRequest selects a half-open interval in a WAV file.
+// VisualizationRangeRequest selects a half-open interval on the decoded audio timeline.
 type VisualizationRangeRequest struct {
-	Path         string   `json:"path" jsonschema:"Absolute path to an existing RIFF/WAVE file."`
+	Path         string   `json:"path" jsonschema:"Absolute path to an existing WAV or supported compressed audio file."`
 	StartSeconds *float64 `json:"start_seconds,omitempty" jsonschema:"Start on the source timeline in seconds, rounded to the nearest sample frame. Defaults to the start of the file."`
 	EndSeconds   *float64 `json:"end_seconds,omitempty" jsonschema:"Exclusive end on the source timeline in seconds, rounded to the nearest sample frame. Defaults to the end of the file."`
 }
@@ -36,7 +36,7 @@ type VisualizationRangeRequest struct {
 type VisualizationRange struct {
 	StartFrame  int64 `json:"start_frame" jsonschema:"First selected frame (inclusive)."`
 	EndFrame    int64 `json:"end_frame" jsonschema:"Last selected frame boundary (exclusive)."`
-	TotalFrames int64 `json:"total_frames" jsonschema:"Number of sample frames in the source file."`
+	TotalFrames int64 `json:"total_frames" jsonschema:"Number of decoded sample frames in the source."`
 	SampleRate  int   `json:"sample_rate" jsonschema:"Sample rate in Hz."`
 	Channels    int   `json:"channels"`
 }
@@ -54,7 +54,7 @@ type WaveformPeak struct {
 type WaveformBin struct {
 	StartFrame int64          `json:"start_frame"`
 	EndFrame   int64          `json:"end_frame"`
-	PerChannel []WaveformPeak `json:"per_channel" jsonschema:"Minimum and maximum samples, in interleaved WAV channel order."`
+	PerChannel []WaveformPeak `json:"per_channel" jsonschema:"Minimum and maximum samples, in interleaved decoded channel order."`
 }
 
 type WaveformResult struct {
@@ -74,7 +74,7 @@ type SpectrogramRequest struct {
 type SpectrogramWindow struct {
 	StartFrame int64       `json:"start_frame"`
 	EndFrame   int64       `json:"end_frame" jsonschema:"Exclusive end of actual source data in this window; the remaining FFT input is zero-padded."`
-	PerChannel [][]float64 `json:"per_channel" jsonschema:"One-sided linear amplitude spectra, in WAV channel order; each spectrum is ordered from DC to Nyquist."`
+	PerChannel [][]float64 `json:"per_channel" jsonschema:"One-sided linear amplitude spectra, in decoded channel order; each spectrum is ordered from DC to Nyquist."`
 }
 
 type SpectrogramResult struct {
@@ -94,11 +94,11 @@ func visualizationScan[T any](ctx context.Context, e *Engine, req VisualizationR
 		var empty T
 		ctx, cancel := context.WithTimeout(ctx, e.jobTimeout)
 		defer cancel()
-		file, w, err := e.openWAV(ctx, req.Path)
+		file, w, closeInput, err := e.openAudio(ctx, req.Path)
 		if err != nil {
 			return empty, err
 		}
-		defer file.Close()
+		defer closeInput()
 		start, end, err := frameRange(w, Job{StartSeconds: req.StartSeconds, EndSeconds: req.EndSeconds})
 		if err != nil {
 			return empty, jobs.WithCode(jobs.InvalidJob, err)
@@ -118,8 +118,13 @@ func boundedVisualInt(value *int, field string, fallback, lower, upper int) (int
 	return *value, nil
 }
 
-// WaveformWAV reduces the selected data to signed peak envelopes without retaining audio samples.
+// WaveformWAV is the original name for Waveform.
 func (e *Engine) WaveformWAV(ctx context.Context, req WaveformRequest) (WaveformResult, error) {
+	return e.Waveform(ctx, req)
+}
+
+// Waveform reduces the selected data to signed peak envelopes without retaining audio samples.
+func (e *Engine) Waveform(ctx context.Context, req WaveformRequest) (WaveformResult, error) {
 	bins, err := boundedVisualInt(req.Bins, "bins", DefaultWaveformBins, 1, MaxWaveformBins)
 	if err != nil {
 		return WaveformResult{}, err
@@ -166,8 +171,13 @@ func (e *Engine) WaveformWAV(ctx context.Context, req WaveformRequest) (Waveform
 	})
 }
 
-// SpectrogramWAV returns one bounded page of one-sided, coherent-gain corrected FFT magnitude spectra.
+// SpectrogramWAV is the original name for Spectrogram.
 func (e *Engine) SpectrogramWAV(ctx context.Context, req SpectrogramRequest) (SpectrogramResult, error) {
+	return e.Spectrogram(ctx, req)
+}
+
+// Spectrogram returns one bounded page of one-sided, coherent-gain corrected FFT magnitude spectra.
+func (e *Engine) Spectrogram(ctx context.Context, req SpectrogramRequest) (SpectrogramResult, error) {
 	size, err := boundedVisualInt(req.FFTSize, "fft_size", DefaultSpectrogramFFTSize, MinSpectrogramFFTSize, MaxSpectrogramFFTSize)
 	if err != nil {
 		return SpectrogramResult{}, err

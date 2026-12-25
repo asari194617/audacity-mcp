@@ -27,9 +27,8 @@ func audioArtifact(path string) jobs.Artifacts {
 	return jobs.Artifacts{WAV: path}
 }
 
-// WAV probing and inspection keep their existing header-only contract.
-// Processing can also decode a supported compressed source into private WAV
-// scratch storage. The callback closes and removes all temporary resources.
+// openAudio opens native WAV directly and decodes supported compressed input
+// into private WAV scratch storage. The callback closes and removes temporary resources.
 func (e *Engine) openAudio(ctx context.Context, path string) (*os.File, wave, func(), error) {
 	if !codecs.IsCompressedInput(path) {
 		file, w, err := e.openWAV(ctx, path)
@@ -37,6 +36,9 @@ func (e *Engine) openAudio(ctx context.Context, path string) (*os.File, wave, fu
 			return nil, wave{}, nil, err
 		}
 		return file, w, func() { file.Close() }, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, wave{}, nil, err
 	}
 	input, _, err := e.policy.OpenInput(path)
 	if err != nil {

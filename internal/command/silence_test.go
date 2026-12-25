@@ -37,8 +37,8 @@ func TestDetectSilenceCLIArguments(t *testing.T) {
 		code int
 		want string
 	}{
-		{nil, 2, "requires one WAV path"},
-		{[]string{"one.wav", "two.wav"}, 2, "requires one WAV path"},
+		{nil, 2, "requires one audio path"},
+		{[]string{"one.wav", "two.wav"}, 2, "requires one audio path"},
 		{[]string{"--help"}, 0, "-threshold-dbfs"},
 		{[]string{"--unknown"}, 2, "not defined"},
 		{[]string{"--min-duration-seconds", "0", "one.wav"}, 2, "min_duration_seconds"},

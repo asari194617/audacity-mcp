@@ -151,10 +151,11 @@ path.
 ```
 
 Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
-published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Use
+published audio. [`audacity_detect_silence`](silence.md) locates pauses. Use
 [`audacity_waveform` and `audacity_spectrogram`](waveform-spectrogram.md)
-for range-controlled visualization data. These scans work with file output
-disabled. For `audacity_process_batch`, each job
+for range-controlled visualization data. These scans work with WAV and
+[supported compressed audio](audio-formats.md#inspect-audio-files) with file
+output disabled. For `audacity_process_batch`, each job
 can set a [normalization target](normalization.md) after effects and select
 a [preview interval](preview.md) on the trimmed timeline.
 

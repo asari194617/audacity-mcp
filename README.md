@@ -175,16 +175,18 @@ using a `generator` object in place of the input path.
 
 ### Optional compressed audio formats
 
-MP3, FLAC, Ogg Vorbis/Opus and AAC/M4A processing and project mix export
-are available with an optional FFmpeg installation. Run
+MP3, FLAC, Ogg Vorbis/Opus and AAC/M4A inspection, processing and project
+mix export are available with an optional FFmpeg installation. Run
 `audacity-cli formats` or inspect `audio_codecs` in MCP capabilities
 to discover supported codec combinations. See [audio formats](docs/audio-formats.md)
 for installation, examples, defaults and format limitations.
 
 ### WAV inspection and output
 
-Check the format, [measure levels](docs/audio-analysis.md)
-and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
+Use `probe` to check a WAV header. [Measure levels](docs/audio-analysis.md),
+[find pauses](docs/silence.md), and read
+[waveform envelopes and spectrograms](docs/waveform-spectrogram.md) on WAV or
+[supported compressed audio](docs/audio-formats.md#inspect-audio-files).
 Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
