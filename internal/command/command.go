@@ -20,6 +20,7 @@ const help = `Usage: audacity-cli COMMAND
   -v, --version [--json]                Show the build version (optionally as JSON)
   probe WAV                            Inspect a WAV file header
   analyze AUDIO                        Measure loudness, RMS, peaks and clipping
+  measure-frequency [OPTIONS] WAV      Measure exact-frequency WAV amplitude and recording quality
   waveform [OPTIONS] AUDIO             Read downsampled waveform peak envelopes
   spectrogram [OPTIONS] AUDIO          Read a bounded page of time-frequency data
   detect-silence [OPTIONS] AUDIO        Find pauses without editing the input
@@ -67,6 +68,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "measure-frequency":
+		return app.measureFrequency(ctx, args[1:], out, diagnostics)
 	case "export-formats":
 		if len(args) != 1 {
 			return inputError(diagnostics, "export-formats takes no arguments")

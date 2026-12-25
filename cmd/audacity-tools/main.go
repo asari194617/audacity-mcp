@@ -40,7 +40,7 @@ func run() int {
 		switch os.Args[1] {
 		case "-v", "--version", "-h", "--help":
 			needsTimeout = false
-		case "analyze", "batch", "detect-silence", "waveform", "spectrogram", "projects", "stems", "project-history", "transport", "apply-audio-unit":
+		case "analyze", "measure-frequency", "batch", "detect-silence", "waveform", "spectrogram", "projects", "stems", "project-history", "transport", "apply-audio-unit":
 			needsTimeout = true
 		}
 	}

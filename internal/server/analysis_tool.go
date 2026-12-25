@@ -21,4 +21,12 @@ func registerAnalysisTool(service *mcp.Server, engine *audio.Engine, readonly *m
 		value, err := engine.AnalyzeAudio(ctx, input.Path)
 		return nil, value, err
 	})
+	mcp.AddTool(service, &mcp.Tool{
+		Name:        "audacity_measure_frequency",
+		Description: "Measure linear peak amplitudes at exact WAV frequencies over selected frame windows and channels. Optionally compare an output-off WAV and set quality thresholds. Use absolute paths.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input audio.FrequencyRequest) (*mcp.CallToolResult, audio.FrequencyResult, error) {
+		value, err := engine.MeasureFrequencyWAV(ctx, input)
+		return nil, value, err
+	})
 }
