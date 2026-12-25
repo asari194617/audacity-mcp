@@ -104,6 +104,9 @@ struct Request {
     bool includeClipDetails = false;
     bool includeEnvelopes = false;
     bool includeLabels = false;
+    std::optional<int> labelTrack = std::nullopt;
+    int labelOffset = 0;
+    std::optional<int> labelLimit = std::nullopt;
     bool labelDryRun = false;
     std::vector<LabelEdit> labelEdits{};
     QString stagedLabels{};

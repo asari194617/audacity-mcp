@@ -275,8 +275,16 @@ fields `include_labels`, `label_edits`, `staged_labels`, `export_label_track`,
 and `label_dry_run` extend ordinary project requests. Label edits run after
 audio edits; import operations carry parsed `records` instead of source file
 paths. The label section of the response is bounded independently of the
-existing project response limits and omitted unless requested. In a dry-run
-request `export_label_track` validates the selected track and its serializable
+existing project response limits and omitted unless requested.
+
+A worker with the `label_pagination` feature reports
+`supports_label_pagination: true`. The coordinator requires this acknowledgement
+when `label_track` selects one track for inspection. The optional `label_offset`
+and `label_limit` fields apply to that track. Each truncated track description
+on a supporting worker includes `next_label_offset`. A missing selected track
+returns `label_track_not_found` without an edit index.
+
+In a dry-run request, `export_label_track` validates the selected track and its serializable
 label data without a `staged_labels` path. Missing references report
 `label_track_not_found` or `label_not_found` with `label_edit_index` for the
 failed edit; the coordinator validates the index before exposing it. See

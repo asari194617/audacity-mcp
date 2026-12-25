@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 
@@ -221,7 +222,17 @@ func projectInspectionSchema() *jsonschema.Schema {
 	describeBatch(inputs, projects.MinJobs, projects.MaxJobs, "Projects to inspect. Results include the audio track indices used for edits.")
 	inputs.Items.Description = projectInputDescription
 	schema.Properties["recover_autosave"].Description = recoveryDescription
+	describeLabelInspection(schema)
 	return schema
+}
+
+func describeLabelInspection(schema *jsonschema.Schema) {
+	for _, name := range []string{"label_track", "label_offset"} {
+		field := schema.Properties[name]
+		field.Minimum, field.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(math.MaxInt32))
+	}
+	limit := schema.Properties["label_limit"]
+	limit.Minimum, limit.Maximum = jsonschema.Ptr(1.), jsonschema.Ptr(float64(projects.MaxLabelInspectionRecords))
 }
 
 func projectBatchSchema() *jsonschema.Schema {
@@ -296,6 +307,7 @@ func projectBatchSchema() *jsonschema.Schema {
 	labelFields["text"].MaxLength = jsonschema.Ptr(projects.MaxLabelTextBytes)
 	labelFields["name"].MaxLength = jsonschema.Ptr(projects.MaxTrackNameBytes)
 	job.Properties["export_label_track"].Minimum = jsonschema.Ptr(0.)
+	describeLabelInspection(job)
 	return schema
 }
 

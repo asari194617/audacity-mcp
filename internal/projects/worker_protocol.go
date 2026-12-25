@@ -35,6 +35,7 @@ type workerRequest struct {
 	CreateSampleRate       *int              `json:"create_sample_rate,omitempty"`
 	Imports                []workerImport    `json:"imports,omitempty"`
 	FloatWave              bool              `json:"float_wave,omitempty"`
+	LabelInspection
 }
 
 type workerEdit struct {
@@ -68,6 +69,8 @@ func makeWorkerRequest(job Job, source, project, wav string) workerRequest {
 		IncludeEnvelopes:       job.IncludeEnvelopes,
 		IncludeRealtimeEffects: job.IncludeRealtimeEffects,
 		IncludeClipDetails:     job.IncludeClipDetails || job.IncludeEnvelopes,
+		IncludeLabels:          job.IncludeLabels,
+		LabelInspection:        job.LabelInspection,
 		CreateSampleRate:       job.CreateSampleRate,
 		FloatWave:              job.Export != nil && wav != "",
 	}
@@ -112,6 +115,7 @@ type workerResponse struct {
 	Stem                    *workerStem          `json:"stem,omitempty"`
 	SupportsPreflightEdits  bool                 `json:"supports_preflight_edits,omitempty"`
 	SupportsLabels          bool                 `json:"supports_labels,omitempty"`
+	SupportsLabelPagination bool                 `json:"supports_label_pagination,omitempty"`
 	LabelTracks             *[]LabelTrack        `json:"label_tracks,omitempty"`
 	LabelTracksTruncated    bool                 `json:"label_tracks_truncated,omitempty"`
 	SupportsTrackEdits      bool                 `json:"supports_track_edits,omitempty"`
