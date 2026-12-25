@@ -22,14 +22,19 @@ type Analysis struct {
 	SampleRate     int      `json:"sample_rate" jsonschema:"Sample rate in Hz."`
 	IntegratedLUFS *float64 `json:"integrated_lufs" jsonschema:"Gated K-weighted loudness. Null for silence, no complete 400 ms block above the gate, rates below 8 kHz or unknown multichannel layouts."`
 	SampleLevels
-	PerChannel []SampleLevels `json:"per_channel" jsonschema:"Measurements in interleaved WAV channel order."`
+	PerChannel []SampleLevels `json:"per_channel" jsonschema:"Measurements in interleaved decoded channel order."`
 }
 
-// AnalyzeWAV scans the audio once without opening an output file.
+// AnalyzeWAV is the original name for AnalyzeAudio.
 func (e *Engine) AnalyzeWAV(ctx context.Context, path string) (Analysis, error) {
+	return e.AnalyzeAudio(ctx, path)
+}
+
+// AnalyzeAudio measures the samples of a WAV or a supported compressed input.
+func (e *Engine) AnalyzeAudio(ctx context.Context, path string) (Analysis, error) {
 	var meter *levelMeter
 	var out Analysis
-	err := e.scanWAV(ctx, path, func(w wave, offset int64, samples []float64) error {
+	err := e.scanAudio(ctx, path, func(w wave, offset int64, samples []float64) error {
 		if offset == 0 {
 			meter = newLevelMeter(w)
 		}

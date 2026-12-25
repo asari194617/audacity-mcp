@@ -19,17 +19,17 @@ const help = `Usage: audacity-cli COMMAND
 
   -v, --version [--json]                Show the build version (optionally as JSON)
   probe WAV                            Inspect a WAV file header
-  analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
-  waveform [OPTIONS] WAV               Read downsampled waveform peak envelopes
-  spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
-  detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
+  analyze AUDIO                        Measure loudness, RMS, peaks and clipping
+  waveform [OPTIONS] AUDIO             Read downsampled waveform peak envelopes
+  spectrogram [OPTIONS] AUDIO          Read a bounded page of time-frequency data
+  detect-silence [OPTIONS] AUDIO        Find pauses without editing the input
   effects                              List headless WAV effects
   project-effects                      Discover native project realtime effects and parameters
   plugins [REGISTRY.json]              Inspect cached VST3 and Audio Unit metadata and installed bundles
   audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for an installed Audio Unit
   apply-audio-unit [MANIFEST.json|-]   Apply an installed Audio Unit offline to a new WAV
   export-formats                       List WAV export encodings and options
-  formats                              List optional compressed audio codec availability
+  formats                              List optional codecs for audio inspection and processing
   record-devices                       List native audio input devices and permission
   record                               Control headless input capture via standard input JSON lines
   batch [MANIFEST.json|-]              Process independent audio or generator jobs in parallel

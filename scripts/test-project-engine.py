@@ -84,6 +84,67 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_empty_exports(cli, environment, source, folder):
+    [inspection] = manifest(cli, [{"input": str(source)}], environment)
+    [track] = inspection["tracks"]
+    assert track["channels"] == 1 and track["clip_count"] == 1, inspection
+    edits = {
+        "clip": {"clip_edit": {"operation": "delete", "index": 0}},
+        "track": {"delete": True},
+        "range": {"range_edit": {"type": "delete", "start_seconds": track["start_seconds"],
+                                 "end_seconds": track["end_seconds"]}},
+    }
+    saved = [
+        {"input": str(source), "output_project": str(folder / f"empty-{kind}.aup4"),
+         "edits": [{"track": 0, **edit}]}
+        for kind, edit in edits.items()
+    ]
+    exports = [
+        {"input": job["input"], "edits": job["edits"],
+         "output_wav": str(folder / f"empty-{kind}-{mode}.wav"), **settings}
+        for kind, job in zip(edits, saved)
+        for mode, settings in (("default", {}), ("configured", {"export": {"encoding": "pcm24"}}))
+    ]
+    labeled = folder / "empty-export-source-with-label.aup4"
+    manifest(cli, [{
+        "input": str(source), "output_project": str(labeled),
+        "label_edits": [
+            {"operation": "create_track", "name": "Markers"},
+            {"operation": "add_label", "track": 0, "start_seconds": 1, "end_seconds": 1, "text": "Marker"},
+        ],
+    }], environment)
+    exports.append({
+        **exports[0], "input": str(labeled), "output_project": str(folder / "empty-with-label.aup4"),
+        "output_wav": str(folder / "empty-with-label.wav"),
+    })
+    before = digest(source)
+    message = "The project has no audio to export."
+    planned = cli_call(cli, "projects", "-", stdin=json.dumps({"dry_run": True, "jobs": exports}),
+                       environment=environment, status=1)["jobs"]
+    for result in planned:
+        assert result["eligibility"]["export_wav"] == {
+            "supported": False, "reason": "no_audio", "message": message,
+        }, result
+    for results in (planned, manifest(cli, exports, environment, expected_exit=1),
+                    mcp_call(cli, environment, {"jobs": exports}, is_error=True)):
+        assert len(results) == len(exports), results
+        for job, result in zip(exports, results):
+            assert result["status"] == "failed" and result["error_code"] == "no_audio", result
+            assert result["error"] == message and result["published"] == {}, result
+            assert not Path(job["output_wav"]).exists(), result
+            if "output_project" in job:
+                assert not Path(job["output_project"]).exists(), result
+
+    manifest(cli, saved, environment)
+    reopened = manifest(cli, [{"input": job["output_project"]} for job in saved], environment)
+    for kind, result in zip(edits, reopened):
+        assert len(result["tracks"]) == (0 if kind == "track" else 1), result
+        assert all(track["clip_count"] == 0 for track in result["tracks"]), result
+        assert result["eligibility"]["save_project"] == {"supported": True}, result
+        assert result["eligibility"]["export_wav"]["reason"] == "no_audio", result
+    assert digest(source) == before
+
+
 def check_clip_intervals(cli, environment, legacy, folder):
     source = folder / "clip-gap.aup3"
     large = folder / "clip-limit.aup3"
@@ -659,6 +720,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_live_wal(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effects(cli, environment, legacy, originals[0]["exported_wav"], folder)
         check_realtime_effect_edits(cli, environment, legacy, originals[0]["exported_wav"], folder, manifest, mcp_call, peak)
+        check_empty_exports(cli, environment, modern, folder)
         check_clip_intervals(cli, environment, legacy, folder)
         check_labels(cli, environment, legacy, folder, manifest, mcp_call)
         check_range_edits(cli, environment, legacy, folder, manifest, mcp_call)

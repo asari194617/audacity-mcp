@@ -70,9 +70,9 @@ std::optional<OutputBlocker> saveBlocker(const AudacityProject& project, const s
     return std::nullopt;
 }
 
-std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, bool noTracks, double endTime)
+std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, const std::vector<WaveTrack*>& tracks)
 {
-    if (noTracks || endTime <= 0) {
+    if (std::none_of(tracks.begin(), tracks.end(), [](const auto* track) { return track->GetEndTime() > 0; })) {
         return OutputBlocker{"no_audio", "the project has no audio to export"};
     }
     const auto exported = ExportUtils::FindExportWaveTracks(TrackList::Get(project), false);
@@ -594,10 +594,10 @@ Response runProject(const Request& request)
             track->SetMute(track != tracks[selected]);
         }
     }
-    auto exporting = exportBlocker(project, tracks.empty(), endTime);
+    auto exporting = exportBlocker(project, tracks);
     if (!request.stagedWave.isEmpty()) {
         if (exporting) {
-            throw std::runtime_error(exporting->message);
+            throw ExportError{*exporting};
         }
         exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem, request.floatWave);
     }

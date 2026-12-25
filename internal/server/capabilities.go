@@ -65,7 +65,7 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 	local := false
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_capabilities",
-		Description: "Check audio formats, saved-project worker compatibility, and headless processing, playback and recording readiness before choosing a workflow. Reports supported codecs, limits and filesystem scope.",
+		Description: "Check audio formats, saved-project worker compatibility, and headless processing, playback and recording readiness before choosing a workflow. Reports supported codecs, limits and filesystem scope. Entries in audio_codecs with decode=true support analysis, silence detection, waveform and spectrogram inspection.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, capabilityReport, error) {
 		const fileSetup = "Enable file output in the MCP server configuration to use this tool."

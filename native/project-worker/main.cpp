@@ -32,6 +32,10 @@ int run(const QString& requestPath, const QString& responsePath)
         std::cerr << error.what() << '\n';
         project_worker::writeImportError(responsePath, error);
         return 1;
+    } catch (const project_worker::ExportError& error) {
+        std::cerr << error.what() << '\n';
+        project_worker::writeExportError(responsePath, error);
+        return 1;
     }
 }
 } // namespace

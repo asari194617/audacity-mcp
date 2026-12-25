@@ -40,21 +40,7 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
-		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && (len(request.Imports) > 0 || len(request.LabelEdits) > 0 || request.ExportLabelTrack != nil) {
-			if response, readErr := readWorkerResponse(responsePath, responseBytes); readErr == nil {
-				if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
-					return JobResult{ImportIndex: index}, importErr
-				}
-				if index, labelErr := decodeLabelError(response, request); labelErr != nil {
-					return JobResult{LabelEditIndex: index}, labelErr
-				}
-			}
-		}
-		edits := request.Edits
-		if len(request.PreflightEdits) > 0 {
-			edits = request.PreflightEdits
-		}
-		return workerFailure(cmd.ProcessState, responsePath, responseBytes, edits, err)
+		return workerFailure(cmd.ProcessState, responsePath, responseBytes, request, err)
 	}
 	response, err := readWorkerResponse(responsePath, responseBytes)
 	if err != nil {
@@ -114,13 +100,28 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	return decoded.jobResult(), nil
 }
 
-func workerFailure(state *os.ProcessState, path string, limit int, edits []workerEdit, cause error) (JobResult, error) {
+func workerFailure(state *os.ProcessState, path string, limit int, request workerRequest, cause error) (JobResult, error) {
 	// Older v1 workers may leave no response. Never use a file left by a crash.
-	if state != nil && state.ExitCode() == 1 && len(edits) > 0 {
+	if state != nil && state.ExitCode() == 1 {
 		response, readErr := readWorkerResponse(path, limit)
 		if readErr == nil {
+			if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
+				return JobResult{ImportIndex: index}, importErr
+			}
+			if index, labelErr := decodeLabelError(response, request); labelErr != nil {
+				return JobResult{LabelEditIndex: index}, labelErr
+			}
+			edits := request.Edits
+			if len(request.PreflightEdits) > 0 {
+				edits = request.PreflightEdits
+			}
 			if index, editErr := decodeWorkerEditError(response, edits); editErr != nil {
 				return JobResult{EditIndex: index}, editErr
+			}
+			if request.StagedWAV != "" {
+				if exportErr := decodeWorkerExportError(response); exportErr != nil {
+					return JobResult{}, exportErr
+				}
 			}
 		}
 	}

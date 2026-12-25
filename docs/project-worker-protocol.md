@@ -211,6 +211,20 @@ before converting the private output. It rejects an older worker without the
 acknowledgement before publishing any artifacts. Dry-run inspection uses the
 same dimensions for validation without rendering audio.
 
+### Export eligibility failures
+
+If export is blocked after the worker applies the edits, it can write an
+optional error object and exit with code 1.
+
+```json
+{"error":{"reason":"no_audio"}}
+```
+
+The coordinator recognizes `no_audio` only for a request with `staged_wave`.
+It supplies the same public error code and message as preflight, including
+for `float_wave` renders. The coordinator treats other unrecognized reasons,
+missing responses and older workers without this response as `worker_failed`.
+
 ### Edit failures
 
 When an edit fails on the opened snapshot, the worker can write an optional
