@@ -11,6 +11,7 @@ import (
 	"github.com/asari194617/audacity-tools/internal/plugins"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/timeline"
+	"github.com/asari194617/audacity-tools/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -58,6 +59,7 @@ type capabilityReport struct {
 	Projects                 projectCapabilities      `json:"projects"`
 	Transport                availability             `json:"transport"`
 	Recording                captureCapabilities      `json:"recording"`
+	Duplex                   availability             `json:"duplex"`
 	AudioExport              audio.ExportCapabilities `json:"audio_export"`
 }
 
@@ -105,13 +107,26 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 		if len(plugins.AudioUnitSubtypes()) == 0 {
 			audioUnitProcess = availability{Reason: "audio_unit_host_unavailable", SetupHint: "Use a macOS build with cgo and an installed system Audio Unit."}
 		}
+		capture := recordingCapabilities(engine, options)
+		transportReady := transportAvailability(engine, options)
+		duplex := transportReady
+		if duplex.Available && !capture.Monitor.Available {
+			duplex = capture.Monitor
+		}
+		if duplex.Available {
+			outputs := transport.NativeOutput{}.Discover()
+			if !outputs.Available {
+				duplex = availability{Reason: "output_unavailable", SetupHint: outputs.Reason}
+			}
+		}
 		return nil, capabilityReport{
 			ThirdPartyPlugins:        thirdPartyCapabilities{Capabilities: plugins.Describe(), ApplyAudioUnit: writeAvailability(audioUnitProcess, options.FileOutput, fileSetup)},
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
 			AudioExport:              audio.ExportFormats(),
 			AudioCodecs:              codecs.Discover(ctx),
-			Transport:                transportAvailability(engine, options),
+			Transport:                transportReady,
+			Duplex:                   duplex,
 			WAV: wavCapabilities{
 				Generate:       writeAvailability(wavGenerate, options.FileOutput, fileSetup),
 				GeneratorTypes: audio.GeneratorTypes(),
@@ -133,7 +148,7 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},
-			Recording: recordingCapabilities(engine, options),
+			Recording: capture,
 		}, nil
 	})
 }

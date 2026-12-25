@@ -1,7 +1,8 @@
 # Headless audio transport
 
-The headless transport plays audio through the default macOS output device
-without opening Audacity or using Accessibility. It maintains one loaded source
+The headless transport plays audio through a macOS output device without
+opening Audacity or using Accessibility. It uses the system default unless
+the caller selects a device or routes specific channels. It maintains one loaded source
 and one playback cursor per CLI or MCP server process. Each process owns its
 cursor, selection, and transport state.
 
@@ -19,7 +20,32 @@ at 48 kHz). For longer sources, generate a shorter WAV preview and load it.
 A compatible project worker is required for project playback. Native macOS
 playback support and an accessible audio output device are required to play.
 The capabilities report's `transport.available` field describes transport
-availability; the output device is checked when playback starts.
+availability. An explicitly selected output is checked on load and again
+when playback starts.
+
+## Select an output device
+
+Run `audacity-cli playback-devices` or call `audacity_list_audio_outputs` to
+list the CoreAudio output device UIDs, nominal sample rates, channel counts,
+and the default flag. Discovery is available in the read-only MCP profile.
+
+Specify `output_device_id` and optionally `output_channels` on `load`.
+`output_channels` maps each WAV or project mix channel, in source order, to
+a distinct zero-based channel on the selected device. For example,
+`"output_channels":[2]` sends a mono source to the third output channel, and
+`"output_channels":[1,0]` swaps the two channels of a stereo source. Omit
+`output_channels` to use the selected device's ordinary channel layout.
+Specifying a channel map alone selects the default device as it was at load
+time. An explicit or resolved UID stays with the source through range and loop
+changes. Losing the device interrupts playback and requires selecting a device
+on a new load to resume the workflow.
+
+```json
+{"action":"load","input":"/audio/source.wav","output_device_id":"wired-output-uid","output_channels":[2],"observation_id":"<current observation_id>"}
+```
+
+Use the [duplex sequence](headless-duplex.md) to schedule playback and capture
+responses with one call.
 
 ## MCP
 

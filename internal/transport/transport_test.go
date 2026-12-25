@@ -251,3 +251,57 @@ func TestNativeSilentWAVPrepare(t *testing.T) {
 	}
 	do(t, c, Request{Action: "stop"})
 }
+
+type fakeRoutedPlayer struct {
+	fakePlayer
+	err error
+}
+
+func (p *fakeRoutedPlayer) Check() error { return p.err }
+func (p *fakeRoutedPlayer) Close()       { p.close() }
+func (p *fakeRoutedPlayer) StartAt(time.Time) error {
+	p.play()
+	return nil
+}
+
+func TestTransportPinsExplicitOutputAcrossRangeChanges(t *testing.T) {
+	controller, _ := testController(t)
+	path := fixture(t, t.TempDir())
+	controller.discover = func() OutputInventory {
+		return OutputInventory{Available: true, Devices: []OutputDevice{
+			{ID: "default", OutputChannels: 2, Default: true},
+			{ID: "wired", OutputChannels: 4},
+		}}
+	}
+	controller.open = func([]byte) (player, error) {
+		t.Fatal("explicit output fell back to the default player")
+		return nil, nil
+	}
+	var pinned *fakeRoutedPlayer
+	controller.openOutput = func(_ context.Context, _ *audio.PlaybackSource, _, _ int64, device OutputDevice, channels []int) (routedPlayer, error) {
+		if device.ID != "wired" || len(channels) != 1 || channels[0] != 3 {
+			t.Fatalf("device %+v, channels %v", device, channels)
+		}
+		pinned = &fakeRoutedPlayer{}
+		return pinned, nil
+	}
+	state := do(t, controller, Request{Action: "load", Input: path, OutputSettings: OutputSettings{OutputDeviceID: "wired", OutputChannels: []int{3}}})
+	if state.OutputDeviceID != "wired" || len(state.OutputChannels) != 1 || state.OutputChannels[0] != 3 {
+		t.Fatal(state)
+	}
+	first := pinned
+	do(t, controller, Request{Action: "play"})
+	state = do(t, controller, Request{Action: "set_range", StartSeconds: number(.1), EndSeconds: number(.9)})
+	if !first.closed || pinned == first || !pinned.running {
+		t.Fatal(first, pinned)
+	}
+	pinned.err = errors.New("wired device disappeared")
+	state = controller.Status()
+	if state.Mode != "interrupted" || pinned.running {
+		t.Fatal(state, pinned)
+	}
+	result := controller.Execute(t.Context(), Request{Action: "load", ObservationID: state.ObservationID, Input: path, OutputSettings: OutputSettings{OutputDeviceID: "unknown"}})
+	if result.ErrorCode != "output_unavailable" || result.State.OutputDeviceID != "wired" {
+		t.Fatal(result)
+	}
+}

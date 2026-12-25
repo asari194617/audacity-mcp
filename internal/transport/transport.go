@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,9 @@ type Controller struct {
 	audio        *audio.Engine
 	projects     *projects.Engine
 	open         func([]byte) (player, error)
+	discover     func() OutputInventory
+	openOutput   func(context.Context, *audio.PlaybackSource, int64, int64, OutputDevice, []int) (routedPlayer, error)
+	output       OutputSettings
 	player       player
 	source       *audio.PlaybackSource
 	path, kind   string
@@ -46,6 +50,7 @@ type Controller struct {
 type interval struct{ first, last int64 }
 
 type Request struct {
+	OutputSettings
 	Action          string   `json:"action" jsonschema:"One of load, play, pause, stop, seek, set_range, set_loop, clear_loop, unload, status."`
 	ObservationID   string   `json:"observation_id,omitempty" jsonschema:"Required for mutations. Use the observation_id returned by the most recent transport result."`
 	Input           string   `json:"input,omitempty" jsonschema:"WAV or saved AUP3/AUP4 path, for load only."`
@@ -62,6 +67,7 @@ type Range struct {
 }
 
 type State struct {
+	OutputSettings
 	ObservationID   string  `json:"observation_id"`
 	Mode            string  `json:"mode" jsonschema:"empty, stopped, playing, paused, completed, or interrupted."`
 	Input           string  `json:"input,omitempty" jsonschema:"Untrusted source path; omitted in reduced detail mode."`
@@ -80,7 +86,7 @@ type Result struct {
 }
 
 func New(wav *audio.Engine, project *projects.Engine) *Controller {
-	return &Controller{audio: wav, projects: project, open: openNative, mode: "empty", observation: rand.Text()}
+	return &Controller{audio: wav, projects: project, open: openNative, discover: discoverNativeOutputs, openOutput: openRouted, mode: "empty", observation: rand.Text()}
 }
 
 func (c *Controller) Close() {
@@ -96,6 +102,7 @@ func (c *Controller) unload() {
 	c.player, c.source, c.loop = nil, nil, nil
 	c.path, c.kind, c.mode = "", "", "empty"
 	c.position, c.selection = 0, interval{}
+	c.output = OutputSettings{}
 	c.changed()
 }
 
@@ -114,7 +121,7 @@ func (c *Controller) described(i interval) *Range {
 }
 
 func (c *Controller) state() State {
-	s := State{ObservationID: c.observation, Mode: c.mode, Input: c.path, SourceKind: c.kind}
+	s := State{OutputSettings: OutputSettings{OutputDeviceID: c.output.OutputDeviceID, OutputChannels: slices.Clone(c.output.OutputChannels)}, ObservationID: c.observation, Mode: c.mode, Input: c.path, SourceKind: c.kind}
 	if c.source != nil {
 		s.SampleRate, s.Channels = c.source.Rate(), c.source.Channels()
 		s.DurationSeconds = float64(c.source.Frames()) / float64(s.SampleRate)
@@ -134,6 +141,12 @@ func (c *Controller) refresh() {
 		return
 	}
 	active := c.active()
+	if routed, ok := c.player.(routedPlayer); ok && routed.Check() != nil {
+		c.player.pause()
+		c.mode = "interrupted"
+		c.changed()
+		return
+	}
 	if c.player.playing() {
 		frame := int64(math.Round(c.player.position()*float64(c.source.Rate()))) + active.first
 		c.position = min(active.last, max(active.first, frame))
@@ -182,7 +195,7 @@ func (c *Controller) execute(ctx context.Context, req Request) error {
 		return jobs.WithCode("stale_observation", errors.New("the transport observation is stale; use the current transport state"))
 	}
 	if req.Action == "load" {
-		return c.load(ctx, req.Input)
+		return c.load(ctx, req.Input, req.OutputSettings)
 	}
 	if req.Action == "unload" {
 		c.unload()
@@ -278,7 +291,7 @@ func (r Request) validate() error {
 	default:
 		return invalid("unknown transport action")
 	}
-	if (r.Action != "load" && r.Input != "") ||
+	if (r.Action != "load" && (r.Input != "" || r.OutputDeviceID != "" || len(r.OutputChannels) != 0)) ||
 		(r.Action != "seek" && r.PositionSeconds != nil) ||
 		(r.Action != "set_range" && r.Action != "set_loop" && (r.StartSeconds != nil || r.EndSeconds != nil)) {
 		return invalid("unexpected arguments for transport action")
@@ -294,7 +307,7 @@ func (c *Controller) frame(seconds float64) (int64, error) {
 	return int64(math.Round(seconds * rate)), nil
 }
 
-func (c *Controller) load(ctx context.Context, path string) error {
+func (c *Controller) load(ctx context.Context, path string, output OutputSettings) error {
 	var source *audio.PlaybackSource
 	var err error
 	kind := "wav"
@@ -310,27 +323,47 @@ func (c *Controller) load(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	if output.OutputDeviceID == "" && len(output.OutputChannels) > 0 {
+		device, err := ResolveOutput(c.discover(), "")
+		if err != nil {
+			return err
+		}
+		output.OutputDeviceID = device.ID
+	}
 	selected := interval{0, source.Frames()}
-	next, err := c.makePlayer(ctx, source, selected, false)
+	next, err := c.makePlayer(ctx, source, selected, false, output)
 	if err != nil {
 		return err
 	}
 	if c.player != nil {
 		c.player.close()
 	}
-	c.player, c.source = next, source
+	c.player, c.source, c.output = next, source, OutputSettings{OutputDeviceID: output.OutputDeviceID, OutputChannels: slices.Clone(output.OutputChannels)}
 	c.path, c.kind, c.mode = path, kind, "stopped"
 	c.selection, c.loop, c.position = selected, nil, 0
 	c.changed()
 	return nil
 }
 
-func (c *Controller) makePlayer(ctx context.Context, source *audio.PlaybackSource, active interval, loop bool) (player, error) {
-	data, err := source.WAV(ctx, active.first, active.last)
-	if err != nil {
-		return nil, err
+func (c *Controller) makePlayer(ctx context.Context, source *audio.PlaybackSource, active interval, loop bool, output OutputSettings) (player, error) {
+	var next player
+	var err error
+	if output.OutputDeviceID != "" {
+		device, resolveErr := ResolveOutput(c.discover(), output.OutputDeviceID)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		if err := ValidateOutputChannels(device, output.OutputChannels, source.Channels()); err != nil {
+			return nil, err
+		}
+		next, err = c.openOutput(ctx, source, active.first, active.last, device, output.OutputChannels)
+	} else {
+		var data []byte
+		data, err = source.WAV(ctx, active.first, active.last)
+		if err == nil {
+			next, err = c.open(data)
+		}
 	}
-	next, err := c.open(data)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +380,7 @@ func (c *Controller) replaceRange(ctx context.Context, selection interval, loop 
 	if loop != nil {
 		active = *loop
 	}
-	next, err := c.makePlayer(ctx, c.source, active, loop != nil)
+	next, err := c.makePlayer(ctx, c.source, active, loop != nil, c.output)
 	if err != nil {
 		return err
 	}
@@ -389,6 +422,11 @@ func (c *Controller) seek(frame int64) {
 }
 
 func (c *Controller) play() error {
+	if output, ok := c.player.(routedPlayer); ok {
+		if err := output.Check(); err != nil {
+			return err
+		}
+	}
 	if !c.player.play() {
 		return jobs.WithCode("playback_failed", errors.New("macOS could not start playback; check the available audio output device"))
 	}
