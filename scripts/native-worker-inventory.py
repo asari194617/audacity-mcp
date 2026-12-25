@@ -56,16 +56,23 @@ def startup_libraries(worker):
     return sorted(libraries - {worker})
 
 
-def native_package(name, files, loaded, deps, recipes, lock, revision):
+def native_package(name, files, loaded, deps, recipes, lock, revision, worker_source):
     directory = deps / name
     spec = recipes / "recipes" / name / "spec.cmake"
-    version = setting(spec.read_text(), "DEP_VERSION")
+    if name == "sqlite":
+        spec = worker_source / "sqlite-spec.cmake"
+    settings = spec.read_text()
+    version = setting(settings, "DEP_VERSION")
     package = {
         "version": version,
         "recipe": f"https://github.com/musescore/muse_deps/tree/{revision}/recipes/{name}",
         "build_inputs": sorted(str(path.relative_to(directory)) for path in files),
         "startup_libraries": {str(path.relative_to(directory)): sha256(path) for path in sorted(loaded)},
     }
+    if name == "sqlite":
+        package["recipe_override"] = "native/project-worker/sqlite.cmake"
+        package["source_url"] = setting(settings, "DEP_SOURCE_URL")
+        package["source_sha256"] = setting(settings, "DEP_SOURCE_SHA256")
     prebuilt = directory / ".prebuilt"
     if prebuilt.is_file():
         archive = prebuilt.read_text().strip()
@@ -130,7 +137,7 @@ def main():
     lock = [entry.split() for entry in (recipes / "prebuilt.lock").read_text().splitlines()]
     packages = {
         name: native_package(name, package_inputs[name], runtime_inputs[name],
-                             deps, recipes, lock, recipes_revision)
+                             deps, recipes, lock, recipes_revision, root / "native" / "project-worker")
         for name in sorted(package_inputs.keys() | runtime_inputs.keys())
     }
     sqlite = CDLL(str(sqlite_libraries[0]))
@@ -140,6 +147,9 @@ def main():
     packages["sqlite"]["source_id"] = sqlite.sqlite3_sourceid().decode()
     if packages["sqlite"]["loaded_version"] != packages["sqlite"]["version"]:
         raise ValueError("loaded SQLite version does not match its recipe")
+    if not sqlite.sqlite3_compileoption_used(b"MAX_EXPR_DEPTH=1000"):
+        raise ValueError("loaded SQLite does not enforce the default expression-depth limit")
+    packages["sqlite"]["max_expression_depth"] = 1000
 
     audacity_settings = (upstream / "version.cmake").read_text()
     version = ".".join(setting(audacity_settings, f"MUSE_APP_VERSION_{part}")
