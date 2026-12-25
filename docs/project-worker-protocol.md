@@ -18,8 +18,8 @@ working directory.
 A compatible worker also accepts the optional `--features` invocation. It
 prints whitespace-separated capability tokens and exits successfully. The current tokens are
 `track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
-`clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
-`export_settings`, and `realtime_effect_catalog`. The coordinator reports recognized tokens in
+`clip_pitch_speed`, `envelope_edits`, `range_edits`, `range_edit_label_sync`,
+`labels`, `export_settings`, and `realtime_effect_catalog`. The coordinator reports recognized tokens in
 `audacity_capabilities`. The protocol-version and feature probes have independent
 one-second deadlines after the runtime is prepared. A worker that does not
 implement feature discovery remains usable for its existing v1 features.
@@ -166,6 +166,7 @@ response file supplies the authoritative result.
 | `export_source` | Optional object | Mix dimensions after edits and before realtime tails. Contains `sample_rate`, `channels`, `frames` and `encoding: "float32"`. Its presence acknowledges support for float32 intermediate renders. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
 | `supports_range_edits` | Optional boolean | True when the worker understands `range_edit`. The coordinator requires this acknowledgement before publication and skips range preflight findings without it. |
+| `supports_range_edit_label_sync` | Optional boolean | True when the worker understands `range_edit.sync_label_tracks`. Required when the request selects label tracks for synchronization, including preflight requests. A missing label track returns `label_track_not_found` with `edit_index`. |
 | `supports_track_edits` | Optional boolean | True when the worker understands track lifecycle and solo edits. The coordinator requires this acknowledgement for extended edits before publication. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |

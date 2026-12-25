@@ -42,6 +42,7 @@ struct RangeEdit {
     std::optional<double> duration;
     std::vector<int> additionalTracks;
     std::optional<int> sourceTrack;
+    std::vector<int> syncLabelTracks;
 };
 
 struct Edit {

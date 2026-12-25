@@ -273,7 +273,7 @@ void applyEdits(AudacityProject& project, const std::vector<Edit>& edits)
         }
         const auto tracks = waveTracks(project);
         if (edit.rangeEdit) {
-            range_edits::apply(tracks, edit.track, *edit.rangeEdit, index);
+            range_edits::apply(list, tracks, edit.track, *edit.rangeEdit, index);
             continue;
         }
         WaveTrack* selected = nullptr;

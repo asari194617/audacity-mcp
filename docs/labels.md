@@ -61,10 +61,9 @@ can be empty and may contain up to 8192 UTF-8 bytes with no tab, CR, LF, or NUL
 characters. An `update_label` replaces time boundaries and text while preserving
 any existing spectral boundaries. Edits are non-destructive to the source
 project. A label-only edit requires `output_project` or `output_labels`.
-Exporting labels or editing an audio clip's properties does not independently
-shift label positions. Range-edit synchronization follows the respective
-range operation's timeline semantics. Label times are project timeline times,
-independent of the contents of an audio clip.
+Labels use project timeline times. Use
+[`sync_label_tracks`](range-editing.md#synchronize-label-tracks) to move
+selected label tracks with a ripple deletion or insertion.
 
 Example manifest for a project with no label tracks:
 

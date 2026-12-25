@@ -478,7 +478,8 @@ def check_worker_contract(worker, legacy, folder):
     assert feature_probe.returncode == 0, feature_probe
     assert {
         "track_edits", "create_import", "realtime_effects", "clip_edits",
-        "clip_pitch_speed", "envelope_edits", "range_edits", "labels", "export_settings",
+        "clip_pitch_speed", "envelope_edits", "range_edits", "range_edit_label_sync",
+        "labels", "export_settings",
     } <= set(feature_probe.stdout.split()), feature_probe
 
     for index, fixture in enumerate(contract["requests"]):

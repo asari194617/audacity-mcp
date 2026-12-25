@@ -108,24 +108,25 @@ type workerStem struct {
 }
 
 type workerResponse struct {
-	SupportsRangeEdits      bool                 `json:"supports_range_edits,omitempty"`
-	Stem                    *workerStem          `json:"stem,omitempty"`
-	SupportsPreflightEdits  bool                 `json:"supports_preflight_edits,omitempty"`
-	SupportsLabels          bool                 `json:"supports_labels,omitempty"`
-	LabelTracks             *[]LabelTrack        `json:"label_tracks,omitempty"`
-	LabelTracksTruncated    bool                 `json:"label_tracks_truncated,omitempty"`
-	SupportsTrackEdits      bool                 `json:"supports_track_edits,omitempty"`
-	SupportsClipEdits       bool                 `json:"supports_clip_edits,omitempty"`
-	SupportsEnvelopeEdits   bool                 `json:"supports_envelope_edits,omitempty"`
-	SupportsClipPitchSpeed  bool                 `json:"supports_clip_pitch_speed,omitempty"`
-	SupportsRealtimeEffects bool                 `json:"supports_realtime_effects,omitempty"`
-	SampleRate              float64              `json:"sample_rate"`
-	Tracks                  []workerTrack        `json:"tracks"`
-	LabelCount              int                  `json:"label_count"`
-	Eligibility             *Eligibility         `json:"eligibility,omitempty"`
-	MasterRealtimeEffects   *RealtimeEffectChain `json:"master_realtime_effects,omitempty"`
-	SupportsProjectImports  bool                 `json:"supports_project_imports,omitempty"`
-	ExportSource            *audio.ExportInfo    `json:"export_source,omitempty"`
+	SupportsRangeEdits         bool                 `json:"supports_range_edits,omitempty"`
+	SupportsRangeEditLabelSync bool                 `json:"supports_range_edit_label_sync,omitempty"`
+	Stem                       *workerStem          `json:"stem,omitempty"`
+	SupportsPreflightEdits     bool                 `json:"supports_preflight_edits,omitempty"`
+	SupportsLabels             bool                 `json:"supports_labels,omitempty"`
+	LabelTracks                *[]LabelTrack        `json:"label_tracks,omitempty"`
+	LabelTracksTruncated       bool                 `json:"label_tracks_truncated,omitempty"`
+	SupportsTrackEdits         bool                 `json:"supports_track_edits,omitempty"`
+	SupportsClipEdits          bool                 `json:"supports_clip_edits,omitempty"`
+	SupportsEnvelopeEdits      bool                 `json:"supports_envelope_edits,omitempty"`
+	SupportsClipPitchSpeed     bool                 `json:"supports_clip_pitch_speed,omitempty"`
+	SupportsRealtimeEffects    bool                 `json:"supports_realtime_effects,omitempty"`
+	SampleRate                 float64              `json:"sample_rate"`
+	Tracks                     []workerTrack        `json:"tracks"`
+	LabelCount                 int                  `json:"label_count"`
+	Eligibility                *Eligibility         `json:"eligibility,omitempty"`
+	MasterRealtimeEffects      *RealtimeEffectChain `json:"master_realtime_effects,omitempty"`
+	SupportsProjectImports     bool                 `json:"supports_project_imports,omitempty"`
+	ExportSource               *audio.ExportInfo    `json:"export_source,omitempty"`
 }
 
 type workerTrack struct {
@@ -205,6 +206,10 @@ func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {
 	case jobs.InvalidRangeEdit:
 		if edits[*index].RangeEdit != nil {
 			return index, jobs.WithCode(jobs.InvalidRangeEdit, errors.New("range edit requires valid timeline bounds and compatible, ungrouped audio tracks"))
+		}
+	case jobs.LabelTrackNotFound:
+		if edit := edits[*index].RangeEdit; edit != nil && len(edit.SyncLabelTracks) > 0 {
+			return index, jobs.WithCode(jobs.LabelTrackNotFound, errors.New("a label track selected for range synchronization does not exist in this project"))
 		}
 	case jobs.InvalidSplitPoint:
 		if edits[*index].SplitAtSeconds != nil {

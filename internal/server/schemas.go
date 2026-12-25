@@ -145,6 +145,9 @@ func describeRangeEdit(schema *jsonschema.Schema) {
 		if fields["source_track"] != nil && kind != timeline.CopyFromRange {
 			variant.Properties["source_track"] = &jsonschema.Schema{Type: "null"}
 		}
+		if fields["sync_label_tracks"] != nil && (kind == timeline.SplitDelete || kind == timeline.Silence) {
+			variant.Properties["sync_label_tracks"] = &jsonschema.Schema{MaxItems: jsonschema.Ptr(0)}
+		}
 		schema.OneOf = append(schema.OneOf, variant)
 	}
 }
@@ -327,6 +330,12 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["range_edit"].Properties["additional_tracks"].MaxItems = jsonschema.Ptr(projects.MaxEdits - 1)
 	fields["range_edit"].Properties["additional_tracks"].Items.Minimum = jsonschema.Ptr(0.)
 	fields["range_edit"].Properties["source_track"].Minimum = jsonschema.Ptr(0.)
+	labelTracks := fields["range_edit"].Properties["sync_label_tracks"]
+	labelTracks.MaxItems = jsonschema.Ptr(projects.MaxEdits)
+	labelTracks.UniqueItems = true
+	labelTracks.Items.Type, labelTracks.Items.Types = "integer", nil
+	labelTracks.Items.Minimum = jsonschema.Ptr(0.)
+	labelTracks.Items.Maximum = jsonschema.Ptr(float64(1<<31 - 1))
 	rangeOnly := &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
 		"track":     {Type: "integer"},
 		"delete":    {Const: jsonschema.Ptr[any](false)},
