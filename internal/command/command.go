@@ -13,30 +13,35 @@ import (
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/recording"
 	"github.com/asari194617/audacity-tools/internal/server"
+	"github.com/asari194617/audacity-tools/internal/transport"
 )
 
 const help = `Usage: audacity-cli COMMAND
 
   -v, --version [--json]                Show the build version (optionally as JSON)
   probe WAV                            Inspect a WAV file header
-  analyze WAV                          Measure WAV loudness, RMS, peaks and clipping
-  waveform [OPTIONS] WAV               Read downsampled waveform peak envelopes
-  spectrogram [OPTIONS] WAV            Read a bounded page of time-frequency data
-  detect-silence [OPTIONS] WAV         Find pauses without editing a WAV file
+  analyze AUDIO                        Measure loudness, RMS, peaks and clipping
+  measure-frequency [OPTIONS] WAV      Measure exact-frequency WAV amplitude and recording quality
+  waveform [OPTIONS] AUDIO             Read downsampled waveform peak envelopes
+  spectrogram [OPTIONS] AUDIO          Read a bounded page of time-frequency data
+  detect-silence [OPTIONS] AUDIO        Find pauses without editing the input
   effects                              List headless WAV effects
   project-effects                      Discover native project realtime effects and parameters
   plugins [REGISTRY.json]              Inspect cached VST3 and Audio Unit metadata and installed bundles
   audio-unit-info [OPTIONS] SUBTYPE    Discover parameters and presets for an installed Audio Unit
   apply-audio-unit [MANIFEST.json|-]   Apply an installed Audio Unit offline to a new WAV
   export-formats                       List WAV export encodings and options
-  formats                              List optional compressed audio codec availability
+  formats                              List optional codecs for audio inspection and processing
   record-devices                       List native audio input devices and permission
   record                               Control headless input capture via standard input JSON lines
+  measurement-ledger ACTION ...        Manage a resumable frequency measurement ledger
   batch [MANIFEST.json|-]              Process independent audio or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
   project-history [MANIFEST.json|-]    Begin, inspect, edit, undo or redo saved-project history
-  transport                           Control headless playback over JSON lines
+  playback-devices                     List native audio output devices
+  transport                            Control headless playback over JSON lines
+  duplex [MANIFEST.json|-]             Play and capture an ordered stimulus sequence
   project-licenses                    Print embedded project runtime notices
 
 `
@@ -67,6 +72,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value, err = app.Audio.ProbeWAV(ctx, args[1])
 	case "analyze":
 		return app.analyze(ctx, args[1:], out, diagnostics)
+	case "measure-frequency":
+		return app.measureFrequency(ctx, args[1:], out, diagnostics)
 	case "export-formats":
 		if len(args) != 1 {
 			return inputError(diagnostics, "export-formats takes no arguments")
@@ -81,6 +88,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		return app.waveform(ctx, args[1:], out, diagnostics)
 	case "spectrogram":
 		return app.spectrogram(ctx, args[1:], out, diagnostics)
+	case "measurement-ledger":
+		return runMeasurementLedger(ctx, args[1:], in, out, diagnostics)
 	case "record-devices":
 		if len(args) != 1 {
 			return inputError(diagnostics, "record-devices takes no arguments")
@@ -109,6 +118,13 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value = app.Projects.ListRealtimeEffects(ctx)
 	case "detect-silence":
 		return app.detectSilence(ctx, args[1:], out, diagnostics)
+	case "playback-devices":
+		if len(args) != 1 {
+			return inputError(diagnostics, "playback-devices takes no arguments")
+		}
+		value = (transport.NativeOutput{}).Discover()
+	case "duplex":
+		return app.runDuplex(ctx, args[1:], in, out, diagnostics, recording.Native{}, transport.NativeOutput{})
 	case "transport":
 		return app.runTransport(ctx, args[1:], in, out, diagnostics)
 	case "project-licenses":

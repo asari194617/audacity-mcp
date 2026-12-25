@@ -17,9 +17,10 @@ working directory.
 
 A compatible worker also accepts the optional `--features` invocation. It
 prints whitespace-separated capability tokens and exits successfully. The current tokens are
-`track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
-`clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
-`export_settings`, and `realtime_effect_catalog`. The coordinator reports recognized tokens in
+`track_edits`, `create_import`, `realtime_effects`, `clip_edits`, `clip_names`,
+`clip_pitch_speed`, `envelope_edits`, `range_edits`, `range_edit_label_sync`,
+`labels`, `label_pagination`, `export_settings`, and `realtime_effect_catalog`.
+The coordinator reports recognized tokens in
 `audacity_capabilities`. The protocol-version and feature probes have independent
 one-second deadlines after the runtime is prepared. A worker that does not
 implement feature discovery remains usable for its existing v1 features.
@@ -87,13 +88,19 @@ prevents a mixed render from appearing at a stem destination.
 The optional `include_clip_details` request field enables detailed clip
 intervals, including ordinal `index`, runtime `clip_id`, underlying sequence
 bounds and an optional native `group_id`. The `clip_edit` edit object supports
-structured movement, trim, duplicate, join, delete and grouping, with the
+structured movement, trim, duplicate, join, rename, delete and grouping, with the
 [field and operation rules](clip-edits.md) used by the public manifest. These
 operations apply to regular or preflight edit requests. A compatible response
 contains `supports_clip_edits: true`, required by the coordinator before
 accepting detailed inspection or publishing any edited artifacts. The worker
 can return `clip_not_found`, `invalid_clip_edit` or `clip_overlap` with an
 edit index; these errors are recognized only for a matching clip edit.
+
+A worker with the `clip_names` feature adds the stored `name` field to
+detailed intervals, subject to the 32 KiB encoded clip name field budget.
+The coordinator requires `supports_clip_names: true` before accepting a
+successful worker result for a regular or preflight `rename` operation.
+For older workers, detailed intervals can omit `name`.
 
 ## Request
 
@@ -166,6 +173,7 @@ response file supplies the authoritative result.
 | `export_source` | Optional object | Mix dimensions after edits and before realtime tails. Contains `sample_rate`, `channels`, `frames` and `encoding: "float32"`. Its presence acknowledges support for float32 intermediate renders. |
 | `supports_preflight_edits` | Optional boolean | True when the worker understands `preflight_edits`. Older v1 workers ignore the request field and return an unedited inspection. The coordinator marks edits and post-edit eligibility as skipped without this capability. |
 | `supports_range_edits` | Optional boolean | True when the worker understands `range_edit`. The coordinator requires this acknowledgement before publication and skips range preflight findings without it. |
+| `supports_range_edit_label_sync` | Optional boolean | True when the worker understands `range_edit.sync_label_tracks`. Required when the request selects label tracks for synchronization, including preflight requests. A missing label track returns `label_track_not_found` with `edit_index`. |
 | `supports_track_edits` | Optional boolean | True when the worker understands track lifecycle and solo edits. The coordinator requires this acknowledgement for extended edits before publication. |
 | `tracks` | Required array | Audio tracks after any requested edits. An empty project returns an empty array. |
 | `label_count` | Integer | Number of labels across label tracks. The coordinator defaults an omitted count to zero. |
@@ -210,6 +218,20 @@ the worker's `export_source` acknowledgement and the actual float32 header
 before converting the private output. It rejects an older worker without the
 acknowledgement before publishing any artifacts. Dry-run inspection uses the
 same dimensions for validation without rendering audio.
+
+### Export eligibility failures
+
+If export is blocked after the worker applies the edits, it can write an
+optional error object and exit with code 1.
+
+```json
+{"error":{"reason":"no_audio"}}
+```
+
+The coordinator recognizes `no_audio` only for a request with `staged_wave`.
+It supplies the same public error code and message as preflight, including
+for `float_wave` renders. The coordinator treats other unrecognized reasons,
+missing responses and older workers without this response as `worker_failed`.
 
 ### Edit failures
 
@@ -261,8 +283,16 @@ fields `include_labels`, `label_edits`, `staged_labels`, `export_label_track`,
 and `label_dry_run` extend ordinary project requests. Label edits run after
 audio edits; import operations carry parsed `records` instead of source file
 paths. The label section of the response is bounded independently of the
-existing project response limits and omitted unless requested. In a dry-run
-request `export_label_track` validates the selected track and its serializable
+existing project response limits and omitted unless requested.
+
+A worker with the `label_pagination` feature reports
+`supports_label_pagination: true`. The coordinator requires this acknowledgement
+when `label_track` selects one track for inspection. The optional `label_offset`
+and `label_limit` fields apply to that track. Each truncated track description
+on a supporting worker includes `next_label_offset`. A missing selected track
+returns `label_track_not_found` without an edit index.
+
+In a dry-run request, `export_label_track` validates the selected track and its serializable
 label data without a `staged_labels` path. Missing references report
 `label_track_not_found` or `label_not_found` with `label_edit_index` for the
 failed edit; the coordinator validates the index before exposing it. See

@@ -88,6 +88,12 @@ type Limits struct {
 	MaxChannels             int   `json:"max_channels"`
 	MaxSampleRateHz         int   `json:"max_sample_rate_hz"`
 	JobTimeoutMS            int64 `json:"job_timeout_ms"`
+
+	MaxFrequencyTargets           int `json:"max_frequency_targets"`
+	MaxFrequencyWindowFrames      int `json:"max_frequency_window_frames"`
+	MaxFrequencyWindows           int `json:"max_frequency_windows"`
+	MaxFrequencyWindowResults     int `json:"max_frequency_window_results"`
+	MaxFrequencySampleEvaluations int `json:"max_frequency_sample_evaluations"`
 }
 
 type Options struct {
@@ -133,9 +139,15 @@ func (e *Engine) Limits() Limits {
 		ConcurrentJobs: cap(e.slots), MaxEffectsPerJob: MaxEffects, MaxRangeEditsPerJob: timeline.MaxEdits,
 		MaxWaveformBins: MaxWaveformBins, MaxSpectrogramValues: MaxSpectrogramValues,
 		MaxSpectrogramFFTSize: MaxSpectrogramFFTSize, MaxSpectrogramWindows: MaxSpectrogramWindows, MaxSpectrogramHopFrames: MaxSpectrogramHopFrames,
-		MaxChannels: maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate, JobTimeoutMS: e.jobTimeout.Milliseconds(),
+		MaxFrequencyTargets: MaxFrequencyTargets, MaxFrequencyWindowFrames: MaxFrequencyWindowFrames,
+		MaxFrequencyWindows: MaxFrequencyWindows, MaxFrequencyWindowResults: MaxFrequencyWindowResults,
+		MaxFrequencySampleEvaluations: MaxFrequencySampleEvaluations,
+		MaxChannels:                   maxWaveChannels, MaxSampleRateHz: maxWaveSampleRate, JobTimeoutMS: e.jobTimeout.Milliseconds(),
 	}
 }
+
+// FilesystemPolicy returns the policy shared by the engine and related MCP tools.
+func (e *Engine) FilesystemPolicy() *filescope.Policy { return e.policy }
 
 func (e *Engine) FilesystemScope() filescope.Description {
 	return e.policy.Describe()

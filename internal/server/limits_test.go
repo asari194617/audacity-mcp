@@ -10,6 +10,7 @@ import (
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/headless"
 	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/recording"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -30,12 +31,14 @@ func TestHeadlessMCPArgumentsLimit(t *testing.T) {
 
 	largePath := strings.Repeat("a", headless.RequestBytes)
 	for name, args := range map[string]any{
-		"audacity_analyze_audio":    WAVProbeInput{Path: largePath},
-		"audacity_probe_wav":        WAVProbeInput{Path: largePath},
-		"audacity_detect_silence":   audio.SilenceRequest{Path: largePath},
-		"audacity_process_batch":    audio.Batch{Jobs: []audio.Job{{Input: largePath, Output: "unwritten.wav"}}},
-		"audacity_process_projects": projects.Batch{Jobs: []projects.Job{{Input: largePath}}},
-		"audacity_inspect_projects": ProjectInspection{Inputs: []string{largePath}},
+		"audacity_analyze_audio":     WAVProbeInput{Path: largePath},
+		"audacity_measure_frequency": audio.FrequencyRequest{Path: largePath, FrequenciesHz: []float64{1004}, FrameCount: 4096},
+		"audacity_probe_wav":         WAVProbeInput{Path: largePath},
+		"audacity_detect_silence":    audio.SilenceRequest{Path: largePath},
+		"audacity_process_batch":     audio.Batch{Jobs: []audio.Job{{Input: largePath, Output: "unwritten.wav"}}},
+		"audacity_process_projects":  projects.Batch{Jobs: []projects.Job{{Input: largePath}}},
+		"audacity_inspect_projects":  ProjectInspection{Inputs: []string{largePath}},
+		"audacity_run_duplex":        recording.DuplexRequest{Steps: []recording.DuplexStep{{Stimulus: largePath, CaptureSeconds: 1}}},
 	} {
 		result, err := conn.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 		if err != nil || !result.IsError || len(result.Content) != 1 {

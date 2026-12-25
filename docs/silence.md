@@ -1,7 +1,8 @@
-# Find pauses in a WAV recording
+# Find pauses in a recording
 
-Use `detect-silence` to locate pauses before choosing trim boundaries. The
-scan reads the entire WAV, leaves the source unchanged and creates no files.
+Use `detect-silence` to locate pauses before choosing trim boundaries in a WAV
+or [supported compressed audio file](audio-formats.md#inspect-audio-files).
+The scan uses the entire decoded timeline and leaves the source unchanged.
 This example finds quiet stretches lasting at least 350 milliseconds.
 
 ```sh
@@ -10,7 +11,7 @@ audacity-cli detect-silence --threshold-dbfs -45 --min-duration-seconds 0.35 spe
 
 With MCP, call `audacity_detect_silence` with an absolute path. The tool is
 available with file output disabled and uses the same read roots, worker
-slots and cancellation as other WAV reads. The CLI and MCP server both
+slots and cancellation as other audio reads. The CLI and MCP server both
 honor [`AUDACITY_HEADLESS_JOB_TIMEOUT`](headless-projects.md#headless-limits-and-timeouts).
 
 ```json
@@ -52,10 +53,10 @@ For a two-second recording with one qualifying pause, the CLI JSON and MCP
 }
 ```
 
-Frame positions start at zero. Each interval includes `start_frame` and
+Frame positions start at zero on the decoded timeline. Each interval includes `start_frame` and
 excludes `end_frame`. Timestamps are frame positions divided by the sample
 rate, with no rounding to milliseconds. You can use these timestamps as
-`start_seconds` and `end_seconds` in a [WAV batch job](../README.md#process-wav-files-without-the-gui)
+`start_seconds` and `end_seconds` in a [batch job](../README.md#process-wav-files-without-the-gui)
 to extract the interval.
 
 `intervals` contains the first 256 qualifying pauses in chronological order

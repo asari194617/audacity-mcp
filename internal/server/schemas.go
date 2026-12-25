@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 
@@ -145,6 +146,9 @@ func describeRangeEdit(schema *jsonschema.Schema) {
 		if fields["source_track"] != nil && kind != timeline.CopyFromRange {
 			variant.Properties["source_track"] = &jsonschema.Schema{Type: "null"}
 		}
+		if fields["sync_label_tracks"] != nil && (kind == timeline.SplitDelete || kind == timeline.Silence) {
+			variant.Properties["sync_label_tracks"] = &jsonschema.Schema{MaxItems: jsonschema.Ptr(0)}
+		}
 		schema.OneOf = append(schema.OneOf, variant)
 	}
 }
@@ -221,7 +225,17 @@ func projectInspectionSchema() *jsonschema.Schema {
 	describeBatch(inputs, projects.MinJobs, projects.MaxJobs, "Projects to inspect. Results include the audio track indices used for edits.")
 	inputs.Items.Description = projectInputDescription
 	schema.Properties["recover_autosave"].Description = recoveryDescription
+	describeLabelInspection(schema)
 	return schema
+}
+
+func describeLabelInspection(schema *jsonschema.Schema) {
+	for _, name := range []string{"label_track", "label_offset"} {
+		field := schema.Properties[name]
+		field.Minimum, field.Maximum = jsonschema.Ptr(0.), jsonschema.Ptr(float64(math.MaxInt32))
+	}
+	limit := schema.Properties["label_limit"]
+	limit.Minimum, limit.Maximum = jsonschema.Ptr(1.), jsonschema.Ptr(float64(projects.MaxLabelInspectionRecords))
 }
 
 func projectBatchSchema() *jsonschema.Schema {
@@ -296,6 +310,7 @@ func projectBatchSchema() *jsonschema.Schema {
 	labelFields["text"].MaxLength = jsonschema.Ptr(projects.MaxLabelTextBytes)
 	labelFields["name"].MaxLength = jsonschema.Ptr(projects.MaxTrackNameBytes)
 	job.Properties["export_label_track"].Minimum = jsonschema.Ptr(0.)
+	describeLabelInspection(job)
 	return schema
 }
 
@@ -327,6 +342,12 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	fields["range_edit"].Properties["additional_tracks"].MaxItems = jsonschema.Ptr(projects.MaxEdits - 1)
 	fields["range_edit"].Properties["additional_tracks"].Items.Minimum = jsonschema.Ptr(0.)
 	fields["range_edit"].Properties["source_track"].Minimum = jsonschema.Ptr(0.)
+	labelTracks := fields["range_edit"].Properties["sync_label_tracks"]
+	labelTracks.MaxItems = jsonschema.Ptr(projects.MaxEdits)
+	labelTracks.UniqueItems = true
+	labelTracks.Items.Type, labelTracks.Items.Types = "integer", nil
+	labelTracks.Items.Minimum = jsonschema.Ptr(0.)
+	labelTracks.Items.Maximum = jsonschema.Ptr(float64(1<<31 - 1))
 	rangeOnly := &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
 		"track":     {Type: "integer"},
 		"delete":    {Const: jsonschema.Ptr[any](false)},
@@ -341,8 +362,24 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	})
 	describeClipPitch(fields["clip_pitch"])
 	describeEnvelopeEdit(fields["envelope_edit"])
-	clip := fields["clip_edit"].Properties
-	clip["operation"].Enum = []any{"move", "trim", "duplicate", "join", "delete", "group", "ungroup"}
+	clipEdit := fields["clip_edit"]
+	clip := clipEdit.Properties
+	clip["operation"].Enum = []any{"move", "trim", "duplicate", "join", "delete", "group", "ungroup", "rename"}
+	clip["name"].MaxLength = jsonschema.Ptr(projects.MaxClipNameBytes)
+	clip["name"].Description = fmt.Sprintf("New name for rename. May be empty. At most %d UTF-8 bytes and no NUL characters.", projects.MaxClipNameBytes)
+	rename := &jsonschema.Schema{Required: []string{"name"}, Properties: map[string]*jsonschema.Schema{
+		"name": {Type: "string"},
+	}}
+	for _, field := range []string{"destination_track", "start_seconds", "end_seconds", "last_index", "overlap", "members"} {
+		rename.Properties[field] = &jsonschema.Schema{Type: "null"}
+	}
+	clipEdit.AllOf = append(clipEdit.AllOf, &jsonschema.Schema{
+		If: &jsonschema.Schema{Required: []string{"operation"}, Properties: map[string]*jsonschema.Schema{
+			"operation": {Const: jsonschema.Ptr[any]("rename")},
+		}},
+		Then: rename,
+		Else: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{"name": {Type: "null"}}},
+	})
 	clip["overlap"].Enum = []any{"reject", "replace"}
 	for _, field := range []string{"index", "last_index", "destination_track", "start_seconds", "end_seconds"} {
 		clip[field].Minimum = jsonschema.Ptr(0.)

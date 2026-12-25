@@ -86,7 +86,7 @@ Read the report in `result.structuredContent`.
 
 | Report field | Operation |
 | --- | --- |
-| `wav.inspect.available` | Read WAV headers, analyze loudness and silence, or read waveform and spectrogram data |
+| `wav.inspect.available` | Read WAV headers, analyze loudness, silence and exact-frequency amplitude, or read waveform and spectrogram data |
 | `wav.process.available` | Process WAV files with `audacity_process_batch` |
 | `wav.generate.available` | Generate new audio with `audacity_process_batch` |
 | `projects.create.available` | Create a project and import audio with `audacity_process_projects` |
@@ -96,6 +96,9 @@ Read the report in `result.structuredContent`.
 | `projects.worker.features` contains `realtime_effect_catalog` | Discover [native realtime effect factories and parameters](realtime-effects.md#discover-native-effects) with `audacity_list_project_realtime_effects` |
 | `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
 | `recording.record.available` | Control [headless recording](headless-recording.md) with `audacity_record_audio` |
+| `duplex.available` | Run [stepped playback and capture](headless-duplex.md) with `audacity_run_duplex` |
+| `measurement_ledger.inspect.available` | List pending points and attempt history in a [measurement ledger](measurement-ledger.md) |
+| `measurement_ledger.update.available` | Initialize a measurement ledger, add or review captures, or export a CSV summary |
 
 Unavailable operations report a machine-readable `reason` and a `setup_hint`.
 After preparing the worker runtime, the capability check runs
@@ -151,10 +154,13 @@ path.
 ```
 
 Use [`audacity_analyze_audio`](audio-analysis.md) to measure the source and
-published WAV. [`audacity_detect_silence`](silence.md) locates pauses. Use
+published audio. [`audacity_detect_silence`](silence.md) locates pauses. Use
 [`audacity_waveform` and `audacity_spectrogram`](waveform-spectrogram.md)
-for range-controlled visualization data. These scans work with file output
-disabled. For `audacity_process_batch`, each job
+for range-controlled visualization data. These scans work with WAV and
+[supported compressed audio](audio-formats.md#inspect-audio-files) with file
+output disabled. [`audacity_measure_frequency`](frequency-measurement.md)
+measures exact-frequency amplitude and recording quality in WAV files. For
+`audacity_process_batch`, each job
 can set a [normalization target](normalization.md) after effects and select
 a [preview interval](preview.md) on the trimmed timeline.
 

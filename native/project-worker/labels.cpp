@@ -211,7 +211,71 @@ QJsonObject encodeRecord(const LabelRecord& record)
         object.insert("low_hz", *record.lowHz);
         object.insert("high_hz", *record.highHz);
     }
+    if (record.textOmitted) {
+        object.insert("text_omitted", true);
+    }
     return object;
+}
+
+QJsonObject encodeLabelTrack(const LabelTrackDescription& track)
+{
+    QJsonArray labels;
+    for (const auto& record : track.labels) {
+        labels.append(encodeRecord(record));
+    }
+    QJsonObject object{{"index", track.index}, {"name", track.name}, {"label_count", track.labelCount},
+                       {"labels", labels}, {"labels_truncated", track.nextLabelOffset.has_value()}};
+    if (track.nextLabelOffset) {
+        object.insert("next_label_offset", *track.nextLabelOffset);
+    }
+    if (track.nameOmitted) {
+        object.insert("name_omitted", true);
+    }
+    return object;
+}
+
+std::optional<LabelTrackDescription> describeLabelTrack(const LabelTrack& track, int trackIndex,
+    const Request& request, qsizetype& remaining, qsizetype& records)
+{
+    auto description = LabelTrackDescription{trackIndex,
+        QString::fromUtf8(track.GetName().utf8_str().data()), track.GetNumLabels(), {}};
+    auto index = request.labelOffset;
+    if (index < description.labelCount) {
+        // Reserve space for the largest possible continuation index.
+        description.nextLabelOffset = description.labelCount;
+    }
+    auto trackBytes = QJsonDocument(encodeLabelTrack(description)).toJson(QJsonDocument::Compact).size() + 1;
+    // On a fresh page leave room for at least one record's index and bounds.
+    constexpr qsizetype labelWithoutTextBytes = 256;
+    if (request.labelTrack && trackBytes + labelWithoutTextBytes > remaining) {
+        description.name = QString{};
+        description.nameOmitted = true;
+        trackBytes = QJsonDocument(encodeLabelTrack(description)).toJson(QJsonDocument::Compact).size() + 1;
+    }
+    if (remaining < trackBytes) {
+        return std::nullopt;
+    }
+    remaining -= trackBytes;
+    for (; index < description.labelCount && records > 0; ++index) {
+        auto record = describeLabel(*track.GetLabel(index));
+        record.index = index;
+        auto bytes = QJsonDocument(encodeRecord(record)).toJson(QJsonDocument::Compact).size() + 1;
+        if (bytes > remaining && request.labelTrack && description.labels.empty()) {
+            // The text cannot fit even on its own page. Keep the edit index
+            // and boundaries so one oversized label cannot stall pagination.
+            record.text = QString{};
+            record.textOmitted = true;
+            bytes = QJsonDocument(encodeRecord(record)).toJson(QJsonDocument::Compact).size() + 1;
+        }
+        if (bytes > remaining) {
+            break;
+        }
+        remaining -= bytes;
+        --records;
+        description.labels.push_back(std::move(record));
+    }
+    description.nextLabelOffset = index < description.labelCount ? std::optional{index} : std::nullopt;
+    return description;
 }
 
 void exportLabels(const LabelTrack& track, const QString& path)
@@ -251,6 +315,15 @@ void exportLabels(const LabelTrack& track, const QString& path)
 void parseLabelRequest(const QJsonObject& object, Request& request)
 {
     request.includeLabels = optionalBool(object, "include_labels");
+    request.labelTrack = optionalIndex(object, "label_track");
+    const auto labelOffset = optionalIndex(object, "label_offset");
+    request.labelOffset = labelOffset.value_or(0);
+    request.labelLimit = optionalIndex(object, "label_limit");
+    if ((request.labelTrack && !request.includeLabels)
+        || ((labelOffset || request.labelLimit) && !request.labelTrack)
+        || (request.labelLimit && (*request.labelLimit < 1 || *request.labelLimit > maxInspectedRecords))) {
+        throw std::runtime_error("invalid label inspection page");
+    }
     request.labelDryRun = optionalBool(object, "label_dry_run");
     request.exportLabelTrack = optionalIndex(object, "export_label_track");
     const auto output = object.value("staged_labels");
@@ -301,50 +374,41 @@ void applyLabelOperations(AudacityProject& project, const Request& request)
     }
 }
 
-void describeLabels(AudacityProject& project, Response& response)
+void describeLabels(AudacityProject& project, const Request& request, Response& response)
 {
     auto& descriptions = response.labelTracks.emplace();
-    qsizetype remaining = maxInspectionBytes;
-    qsizetype records = maxInspectedRecords;
+    qsizetype remaining = maxInspectionBytes - 2; // label_tracks array delimiters
+    qsizetype records = request.labelLimit.value_or(maxInspectedRecords);
+    if (request.labelTrack) {
+        const auto& track = requireLabelTrack(project, *request.labelTrack, std::nullopt);
+        auto description = describeLabelTrack(track, *request.labelTrack, request, remaining, records);
+        descriptions.push_back(std::move(description.value()));
+        return;
+    }
     for (const auto* track : TrackList::Get(project).Any<LabelTrack>()) {
-        auto description = LabelTrackDescription{static_cast<int>(descriptions.size()),
-            QString::fromUtf8(track->GetName().utf8_str().data()), track->GetNumLabels(), {}};
-        const auto trackBytes = QJsonDocument(QJsonObject{{"name", description.name}}).toJson(QJsonDocument::Compact).size() + 100;
-        if (descriptions.size() == static_cast<std::size_t>(maxInspectedTracks) || remaining < trackBytes) {
+        if (descriptions.size() == static_cast<std::size_t>(maxInspectedTracks)) {
             response.labelTracksTruncated = true;
             break;
         }
-        remaining -= trackBytes;
-        for (const auto& label : track->GetLabels()) {
-            auto record = describeLabel(label);
-            record.index = static_cast<int>(description.labels.size());
-            const auto bytes = QJsonDocument(encodeRecord(record)).toJson(QJsonDocument::Compact).size() + 1;
-            if (records == 0 || remaining < bytes) {
-                description.labelsTruncated = true;
-                break;
-            }
-            remaining -= bytes;
-            --records;
-            description.labels.push_back(std::move(record));
+        auto description = describeLabelTrack(*track, static_cast<int>(descriptions.size()), request, remaining, records);
+        if (!description) {
+            response.labelTracksTruncated = true;
+            break;
         }
-        descriptions.push_back(std::move(description));
+        descriptions.push_back(std::move(*description));
     }
 }
 
 void encodeLabelResponse(const Response& response, QJsonObject& result)
 {
     result.insert("supports_labels", true);
+    result.insert("supports_label_pagination", true);
     if (!response.labelTracks) {
         return;
     }
     QJsonArray tracks;
     for (const auto& track : *response.labelTracks) {
-        QJsonArray labels;
-        for (const auto& record : track.labels) {
-            labels.append(encodeRecord(record));
-        }
-        tracks.append(QJsonObject{{"index", track.index}, {"name", track.name}, {"label_count", track.labelCount},
-                                 {"labels", labels}, {"labels_truncated", track.labelsTruncated}});
+        tracks.append(encodeLabelTrack(track));
     }
     result.insert("label_tracks", tracks);
     result.insert("label_tracks_truncated", response.labelTracksTruncated);

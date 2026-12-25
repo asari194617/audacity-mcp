@@ -42,6 +42,7 @@ struct RangeEdit {
     std::optional<double> duration;
     std::vector<int> additionalTracks;
     std::optional<int> sourceTrack;
+    std::vector<int> syncLabelTracks;
 };
 
 struct Edit {
@@ -104,6 +105,9 @@ struct Request {
     bool includeClipDetails = false;
     bool includeEnvelopes = false;
     bool includeLabels = false;
+    std::optional<int> labelTrack = std::nullopt;
+    int labelOffset = 0;
+    std::optional<int> labelLimit = std::nullopt;
     bool labelDryRun = false;
     std::vector<LabelEdit> labelEdits{};
     QString stagedLabels{};
@@ -128,6 +132,7 @@ struct ClipInterval {
     double endSeconds;
     std::optional<int> index;
     QString clipId;
+    QString name;
     std::optional<double> sequenceStartSeconds;
     std::optional<double> sequenceEndSeconds;
     QString groupId;
@@ -155,6 +160,13 @@ struct Track {
 struct OutputBlocker {
     const char* reason;
     std::string message;
+};
+
+struct ExportError final : std::runtime_error {
+    explicit ExportError(const OutputBlocker& blocker)
+        : std::runtime_error(blocker.message), reason{blocker.reason} {}
+
+    const char* reason;
 };
 
 struct Eligibility {
@@ -185,4 +197,5 @@ void writeExportProgress(int percent);
 void writeResponse(const QString& path, const Response& response);
 void writeEditError(const QString& path, const EditError& error);
 void writeImportError(const QString& path, const ImportError& error);
+void writeExportError(const QString& path, const ExportError& error);
 } // namespace project_worker

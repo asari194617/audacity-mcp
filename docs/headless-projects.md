@@ -363,6 +363,10 @@ describes the inspected project or the project after edits and precedes checks o
 user-supplied output paths. Older protocol-1 workers can omit eligibility and
 clip interval fields. See the [worker protocol](project-worker-protocol.md).
 
+An export request for a project with no audio after edits fails with
+`no_audio` and publishes no files. Use a save-only job to keep the edited
+project empty.
+
 The worker uses Audacity 4's supported audio and project format. The portable build includes the worker and its shared libraries.
 Redistribution of Audacity and Qt libraries uses their respective licenses.
 

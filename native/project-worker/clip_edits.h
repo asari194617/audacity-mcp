@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QString>
+
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -10,7 +12,7 @@ class WaveTrack;
 
 namespace project_worker {
 
-enum class ClipOperation { Move, Trim, Duplicate, Join, Delete, Group, Ungroup };
+enum class ClipOperation { Move, Trim, Duplicate, Join, Delete, Group, Ungroup, Rename };
 
 struct ClipReference {
     int track;
@@ -26,6 +28,7 @@ struct ClipEdit {
     std::optional<int> lastIndex;
     bool replaceOverlap = false;
     std::vector<ClipReference> members;
+    QString name;
 };
 
 std::optional<ClipEdit> parseClipEdit(const QJsonValue& value);

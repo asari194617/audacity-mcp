@@ -15,7 +15,7 @@ const (
 )
 
 type SilenceRequest struct {
-	Path               string   `json:"path" jsonschema:"Absolute path to an existing RIFF/WAVE file."`
+	Path               string   `json:"path" jsonschema:"Absolute path to an existing WAV or supported compressed audio file."`
 	ThresholdDBFS      *float64 `json:"threshold_dbfs,omitempty" jsonschema:"Peak threshold in dBFS, at most 0 (default -40). Every channel must be at or below this level."`
 	MinDurationSeconds *float64 `json:"min_duration_seconds,omitempty" jsonschema:"Positive minimum pause length in seconds, rounded up to whole frames (default 0.5)."`
 }
@@ -60,7 +60,7 @@ func (e *Engine) DetectSilence(ctx context.Context, req SilenceRequest) (Silence
 	limit := math.Pow(10, result.ThresholdDBFS/20)
 	// A run starts just after the last loud frame, even across block boundaries.
 	var start int64
-	err := e.scanWAV(ctx, req.Path, func(w wave, offset int64, samples []float64) error {
+	err := e.scanAudio(ctx, req.Path, func(w wave, offset int64, samples []float64) error {
 		result.Frames, result.SampleRate = w.frames(), w.rate
 		for len(samples) > 0 {
 			for _, sample := range samples[:w.channels] {

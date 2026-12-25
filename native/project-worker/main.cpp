@@ -32,6 +32,10 @@ int run(const QString& requestPath, const QString& responsePath)
         std::cerr << error.what() << '\n';
         project_worker::writeImportError(responsePath, error);
         return 1;
+    } catch (const project_worker::ExportError& error) {
+        std::cerr << error.what() << '\n';
+        project_worker::writeExportError(responsePath, error);
+        return 1;
     }
 }
 } // namespace
@@ -44,7 +48,8 @@ int main(int argc, char** argv)
         return 0;
     }
     if (argc == 2 && QString::fromUtf8(argv[1]) == "--features") {
-        std::cout << "track_edits create_import realtime_effects clip_edits clip_pitch_speed envelope_edits range_edits labels export_settings realtime_effect_catalog\n";
+        std::cout << "track_edits create_import realtime_effects clip_edits clip_names clip_pitch_speed envelope_edits "
+                     "range_edits range_edit_label_sync labels label_pagination export_settings realtime_effect_catalog\n";
         return 0;
     }
     try {

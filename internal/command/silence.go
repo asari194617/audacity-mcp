@@ -24,7 +24,7 @@ func (app App) detectSilence(ctx context.Context, args []string, out, diagnostic
 		return 2
 	}
 	if flags.NArg() != 1 || flags.Arg(0) == "" {
-		return inputError(diagnostics, "detect-silence requires one WAV path")
+		return inputError(diagnostics, "detect-silence requires one audio path")
 	}
 	req.Path = flags.Arg(0)
 	result, err := app.Audio.DetectSilence(ctx, req)

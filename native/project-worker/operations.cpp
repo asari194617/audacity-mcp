@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "operations.h"
 
+#include <QJsonDocument>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -70,9 +72,9 @@ std::optional<OutputBlocker> saveBlocker(const AudacityProject& project, const s
     return std::nullopt;
 }
 
-std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, bool noTracks, double endTime)
+std::optional<OutputBlocker> exportBlocker(const AudacityProject& project, const std::vector<WaveTrack*>& tracks)
 {
-    if (noTracks || endTime <= 0) {
+    if (std::none_of(tracks.begin(), tracks.end(), [](const auto* track) { return track->GetEndTime() > 0; })) {
         return OutputBlocker{"no_audio", "the project has no audio to export"};
     }
     const auto exported = ExportUtils::FindExportWaveTracks(TrackList::Get(project), false);
@@ -273,7 +275,7 @@ void applyEdits(AudacityProject& project, const std::vector<Edit>& edits)
         }
         const auto tracks = waveTracks(project);
         if (edit.rangeEdit) {
-            range_edits::apply(tracks, edit.track, *edit.rangeEdit, index);
+            range_edits::apply(list, tracks, edit.track, *edit.rangeEdit, index);
             continue;
         }
         WaveTrack* selected = nullptr;
@@ -450,7 +452,8 @@ void exportWave(AudacityProject& project, const std::vector<WaveTrack*>& tracks,
 }
 
 std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t limit, bool details,
-                                                bool includeEnvelopes, size_t& remainingPoints)
+                                                bool includeEnvelopes, size_t& remainingPoints,
+                                                qsizetype& remainingNameBytes)
 {
     std::vector<ClipInterval> result;
     if (limit == 0) {
@@ -463,9 +466,19 @@ std::vector<ClipInterval> describeClipIntervals(const WaveTrack& track, size_t l
         result.reserve(count);
         for (size_t index = 0; index < count; ++index) {
             const auto& clip = *sorted[index];
+            const auto utf8 = clip.GetName().utf8_str();
+            const auto name = QString::fromUtf8(utf8.data(), utf8.length());
+            // Measure the JSON field with escaping, including its separator.
+            const auto nameBytes = QJsonDocument(QJsonObject{{"name", name}}).toJson(QJsonDocument::Compact).size() - 1;
+            if (nameBytes > remainingNameBytes) {
+                remainingNameBytes = 0;
+                break;
+            }
+            remainingNameBytes -= nameBytes;
             ClipInterval interval{
                 clip.GetPlayStartTime(), clip.GetPlayEndTime(), static_cast<int>(index),
-                QString::number(static_cast<qlonglong>(clip.GetId())), clip.GetSequenceStartTime(), clip.GetSequenceEndTime(),
+                QString::number(static_cast<qlonglong>(clip.GetId())), name,
+                clip.GetSequenceStartTime(), clip.GetSequenceEndTime(),
                 clip.GetGroupId() < 0 ? QString{} : QString::number(static_cast<qlonglong>(clip.GetGroupId())),
                 clip.GetCentShift() / 100.0, clip.GetStretchRatio(), std::nullopt,
             };
@@ -511,6 +524,7 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
     result.reserve(tracks.size());
     size_t remaining = 256;
     size_t remainingPoints = 512;
+    qsizetype remainingNameBytes = 32 * 1024;
     for (const auto* track : tracks) {
         const auto clipCount = track->GetNumClips();
         Track description{
@@ -530,7 +544,7 @@ std::vector<Track> describe(const std::vector<WaveTrack*>& tracks, bool includeC
         if (includeClipIntervals || includeClipDetails) {
             auto& clips = description.clipIntervals.emplace(
                 describeClipIntervals(*track, std::min(remaining, static_cast<size_t>(clipCount)),
-                                      includeClipDetails, includeEnvelopes, remainingPoints));
+                                      includeClipDetails, includeEnvelopes, remainingPoints, remainingNameBytes));
             remaining -= clips.size();
             description.clipIntervalsTruncated = clips.size() < static_cast<size_t>(clipCount);
         }
@@ -594,10 +608,10 @@ Response runProject(const Request& request)
             track->SetMute(track != tracks[selected]);
         }
     }
-    auto exporting = exportBlocker(project, tracks.empty(), endTime);
+    auto exporting = exportBlocker(project, tracks);
     if (!request.stagedWave.isEmpty()) {
         if (exporting) {
-            throw std::runtime_error(exporting->message);
+            throw ExportError{*exporting};
         }
         exportWave(project, tracks, request.stagedWave, endTime, request.reportExportProgress, stem, request.floatWave);
     }
@@ -632,7 +646,7 @@ Response runProject(const Request& request)
         std::move(masterEffects),
     };
     if (request.includeLabels) {
-        describeLabels(project, response);
+        describeLabels(project, request, response);
     }
     return response;
 }

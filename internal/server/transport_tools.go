@@ -37,7 +37,7 @@ func registerTransportTools(service *mcp.Server, controller *transport.Controlle
 	}
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_transport",
-		Description: "Load a scoped WAV or saved project mix into the independent headless transport and play, pause, stop, seek, set_range, set_loop, clear_loop or unload it. Use the current observation_id for every mutation. Playback uses the host's audio output.",
+		Description: "Load a scoped WAV or saved project mix into the independent headless transport and play, pause, stop, seek, set_range, set_loop, clear_loop or unload it. Use the current observation_id for every mutation. Select an output device UID and channel routing on load, or omit them for system default playback.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &local, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, request transport.Request) (*mcp.CallToolResult, transport.Result, error) {
 		result := controller.Execute(ctx, request)

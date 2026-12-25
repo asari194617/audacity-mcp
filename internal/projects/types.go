@@ -66,10 +66,11 @@ type Job struct {
 	OutputLabels           string                `json:"output_labels,omitempty" jsonschema:"New UTF-8 Audacity label text file path with .txt extension."`
 	ExportLabelTrack       *int                  `json:"export_label_track,omitempty" jsonschema:"Zero-based label-track index to export after edits. Defaults to zero when output_labels is set."`
 	IncludeEnvelopes       bool                  `json:"include_envelopes,omitempty" jsonschema:"Include clip details and up to 512 envelope control points per project."`
-	IncludeClipDetails     bool                  `json:"include_clip_details,omitempty" jsonschema:"Include clip index, identity, hidden sequence bounds and group membership in clip intervals."`
+	IncludeClipDetails     bool                  `json:"include_clip_details,omitempty" jsonschema:"Include clip name, index, identity, hidden sequence bounds and group membership in clip intervals."`
 	IncludeRealtimeEffects bool                  `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 	OutputAudio            string                `json:"output_audio,omitempty" jsonschema:"New MP3, FLAC, Ogg Vorbis, Opus, AAC or M4A output path; mutually exclusive with output_wav."`
 	Export                 *audio.ExportSettings `json:"export,omitempty"`
+	LabelInspection
 }
 
 type Batch struct {
@@ -99,6 +100,7 @@ type ClipInterval struct {
 	EndSeconds              float64          `json:"end_seconds"`
 	Index                   *int             `json:"index,omitempty"`
 	ClipID                  string           `json:"clip_id,omitempty"`
+	Name                    *string          `json:"name,omitempty" jsonschema:"Untrusted clip name stored in the project. Provided in detailed clip inspection by compatible workers."`
 	SequenceStartSeconds    *float64         `json:"sequence_start_seconds,omitempty"`
 	SequenceEndSeconds      *float64         `json:"sequence_end_seconds,omitempty"`
 	GroupID                 string           `json:"group_id,omitempty"`

@@ -175,21 +175,25 @@ using a `generator` object in place of the input path.
 
 ### Optional compressed audio formats
 
-MP3, FLAC, Ogg Vorbis/Opus and AAC/M4A processing and project mix export
-are available with an optional FFmpeg installation. Run
+MP3, FLAC, Ogg Vorbis/Opus and AAC/M4A inspection, processing and project
+mix export are available with an optional FFmpeg installation. Run
 `audacity-cli formats` or inspect `audio_codecs` in MCP capabilities
 to discover supported codec combinations. See [audio formats](docs/audio-formats.md)
 for installation, examples, defaults and format limitations.
 
 ### WAV inspection and output
 
-Check the format, [measure levels](docs/audio-analysis.md)
-and [find pauses](docs/silence.md). Read [waveform envelopes and spectrogram data](docs/waveform-spectrogram.md) for visualization. These commands leave the file unchanged.
+Use `probe` to check a WAV header. [Measure levels](docs/audio-analysis.md),
+[find pauses](docs/silence.md), and read
+[waveform envelopes and spectrograms](docs/waveform-spectrogram.md) on WAV or
+[supported compressed audio](docs/audio-formats.md#inspect-audio-files).
+Use a WAV to [measure amplitude and recording quality at specified frequencies](docs/frequency-measurement.md).
 Apply [ordered range edits](docs/range-editing.md) to remove pauses, move or copy material, and insert silence in audio files or saved projects.
 
 ```sh
 audacity-cli probe source.wav
 audacity-cli analyze source.wav
+audacity-cli measure-frequency --frequency-hz 1004 --channel 0 --frame-count 4096 source.wav
 audacity-cli detect-silence --threshold-dbfs -40 --min-duration-seconds 0.5 source.wav
 audacity-cli waveform --bins 256 source.wav
 audacity-cli spectrogram --fft-size 1024 --hop-frames 512 source.wav
@@ -267,6 +271,10 @@ new WAV without launching Audacity. MCP clients can use `audacity_list_audio_inp
 tool for explicit recording, monitoring, pause/resume, stop and cancellation.
 See the [headless recording guide](docs/headless-recording.md).
 
+Use `measurement-ledger` to [track stepped-frequency experiments](docs/measurement-ledger.md)
+across sessions, preserve WAVs and instrument readings from each attempt,
+and export a CSV summary.
+
 ## Open, edit, and export Audacity projects without the GUI
 
 The `projects` command and its MCP tools use the bundled
@@ -300,9 +308,11 @@ job and removes the runtime directory when it exits.
 
 Use [headless transport](docs/headless-transport.md) to load a WAV or saved
 project mix and play, pause, seek or loop a timeline interval through the
-default macOS audio output. The CLI provides an interactive JSON-lines
-session with `audacity-cli transport`. MCP playback control uses
-`--enable-file-output`.
+macOS default output or an output selected by CoreAudio UID. Discover outputs
+with `audacity-cli playback-devices` and control playback with `audacity-cli
+transport`. Use [duplex sequences](docs/headless-duplex.md) to play supplied
+stimulus WAVs and capture a response after each settling interval. MCP playback
+and duplex control use `--enable-file-output`.
 
 ## Codex and other MCP clients
 
@@ -345,6 +355,7 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_apply_audio_unit` | Applies a selected installed Audio Unit to a new WAV with file output enabled |
 | `audacity_probe_wav` | Reads WAV header metadata from an absolute `path` |
 | `audacity_analyze_audio` | Measures integrated loudness, RMS, sample peaks and clipping |
+| `audacity_measure_frequency` | Measures exact-frequency amplitude and compares recording quality across WAV windows |
 | `audacity_detect_silence` | Finds pauses by threshold and minimum duration |
 | `audacity_waveform` | Reads a downsampled, per-channel waveform envelope |
 | `audacity_spectrogram` | Reads a bounded page of per-channel time-frequency spectra |
@@ -356,7 +367,9 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_project_history` | Manages saved-project edit history with file output enabled |
 | `audacity_transport_status` | Inspects the independent headless playback cursor, selection, and loop |
 | `audacity_transport` | Controls headless WAV or saved-project playback with file output enabled |
+| `audacity_list_audio_outputs` | Lists available audio output devices |
 | `audacity_list_audio_inputs` | Lists available audio input devices |
+| `audacity_run_duplex` | [Plays stimuli and records per-step responses](docs/headless-duplex.md) with file output enabled |
 | `audacity_recording_status` | Inspects the current recording or monitoring state |
 | `audacity_record_audio` | Controls headless recording and monitoring with file output enabled |
 

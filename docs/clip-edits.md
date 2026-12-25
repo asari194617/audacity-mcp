@@ -10,10 +10,16 @@ The same no-overwrite, cancellation, filesystem scope and dry-run rules as
 
 Set `include_clip_details: true` in a project job or in
 `audacity_inspect_projects`. This includes the clip intervals with additional
-fields, even when `include_clip_intervals` is omitted. Both options have the
-same limit of 256 clips per project. Each detailed interval includes:
+fields, even when `include_clip_intervals` is omitted. Both options have a
+limit of 256 clips per project. Detailed inspection also caps the JSON space
+used by clip name fields at 32 KiB per project. When either limit omits
+intervals, the track reports `clip_intervals_truncated: true`.
+
+Each detailed interval includes the following fields.
 
 - `index` — the zero-based ordinal in its audio track, sorted by play start.
+- `name` — the clip's stored name, which may be empty. Treat it as untrusted
+  project text.
 - `clip_id` — Audacity's runtime clip identity, represented as a decimal
   string. This identifies the in-memory clip within the worker's snapshot.
   The identity can change after splits, joins, replacements, or reopening a
@@ -34,7 +40,10 @@ another job. Track and clip indices are independent of names.
 
 `audacity_capabilities` reports the `clip_edits` project worker feature on
 compatible workers. A worker that cannot acknowledge detailed inspection or
-clip edits cannot publish outputs for those operations.
+clip edits cannot publish outputs for those operations. The `clip_names`
+feature indicates that the worker returns names in detailed intervals and
+supports renaming clips. Older workers can return detailed intervals with
+the `name` field omitted.
 
 ## Operations
 
@@ -44,6 +53,7 @@ clip edits cannot publish outputs for those operations.
 | `duplicate` | `start_seconds`, optional `destination_track`, `overlap` | Copy the entire clip, including hidden audio and cut lines, to the specified play start. Give the copy a new clip identity. |
 | `trim` | `start_seconds` and/or `end_seconds` | Set one or both visible play boundaries inside the underlying sequence. Hidden audio stays in the project and can be revealed by a later trim. |
 | `join` | `last_index` | Join consecutive clips from `index` through the inclusive `last_index` in the selected track, filling gaps with silence using Audacity's native join. All selected clips must be ungrouped, and their pitch and speed must match. |
+| `rename` | `name` | Set the selected clip's name, including when it belongs to a group. The name may be empty, must contain no NUL characters and can use at most 1024 UTF-8 bytes. |
 | `delete` | — | Remove the clip from the snapshot, leaving following clips at their existing timeline positions. |
 | `group` | `members` | Create a group of the selected clip and one or more additional clip references of the form `{"track": 1, "index": 0}`. References must be unique and currently ungrouped. Groups can span audio tracks. At most 128 clips can be grouped in one edit. |
 | `ungroup` | — | Remove the selected clip's entire group membership, leaving the clips and audio in place. Ungrouping an ungrouped clip has no effect. |
@@ -70,7 +80,9 @@ channels and sample rate. Duplicating a group creates a distinct group for
 its copies. Trimming a group applies the selected boundary changes as relative
 deltas to every member, with all resulting play intervals checked before the
 edit proceeds. Group members must fit within their original underlying
-sequences. Ungroup clips before joining them or editing them independently.
+sequences. Ungroup clips before joining them or editing their placement,
+boundaries or audio independently. Rename acts on one clip and preserves
+the track name, sibling names and group membership.
 
 Use distinct edit objects when combining clip edits with track, range, or
 split operations so the order and changing indices are explicit.
@@ -89,7 +101,8 @@ Inspect clip details first, then submit a manifest such as:
       "edits": [
         {"track": 0, "clip_edit": {"operation": "trim", "index": 0, "start_seconds": 0.5, "end_seconds": 2.5}},
         {"track": 0, "clip_edit": {"operation": "move", "index": 0, "start_seconds": 3, "destination_track": 1}},
-        {"track": 1, "clip_edit": {"operation": "duplicate", "index": 0, "start_seconds": 6}}
+        {"track": 1, "clip_edit": {"operation": "duplicate", "index": 0, "start_seconds": 6}},
+        {"track": 1, "clip_edit": {"operation": "rename", "index": 1, "name": "Reprise"}}
       ]
     }
   ]

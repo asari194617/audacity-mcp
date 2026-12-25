@@ -11,6 +11,7 @@ import (
 	"github.com/asari194617/audacity-tools/internal/plugins"
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/timeline"
+	"github.com/asari194617/audacity-tools/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -58,6 +59,8 @@ type capabilityReport struct {
 	Projects                 projectCapabilities      `json:"projects"`
 	Transport                availability             `json:"transport"`
 	Recording                captureCapabilities      `json:"recording"`
+	Duplex                   availability             `json:"duplex"`
+	MeasurementLedger        ledgerCapabilities       `json:"measurement_ledger"`
 	AudioExport              audio.ExportCapabilities `json:"audio_export"`
 }
 
@@ -65,7 +68,7 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 	local := false
 	mcp.AddTool(service, &mcp.Tool{
 		Name:        "audacity_capabilities",
-		Description: "Check audio formats, saved-project worker compatibility, and headless processing, playback and recording readiness before choosing a workflow. Reports supported codecs, limits and filesystem scope.",
+		Description: "Check audio formats, saved-project worker compatibility, and headless processing, playback and recording readiness before choosing a workflow. Reports supported codecs, limits and filesystem scope. Entries in audio_codecs with decode=true support analysis, silence detection, waveform and spectrogram inspection.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &local},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, capabilityReport, error) {
 		const fileSetup = "Enable file output in the MCP server configuration to use this tool."
@@ -105,13 +108,26 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 		if len(plugins.AudioUnitSubtypes()) == 0 {
 			audioUnitProcess = availability{Reason: "audio_unit_host_unavailable", SetupHint: "Use a macOS build with cgo and an installed system Audio Unit."}
 		}
+		capture := recordingCapabilities(engine, options)
+		transportReady := transportAvailability(engine, options)
+		duplex := transportReady
+		if duplex.Available && !capture.Monitor.Available {
+			duplex = capture.Monitor
+		}
+		if duplex.Available {
+			outputs := transport.NativeOutput{}.Discover()
+			if !outputs.Available {
+				duplex = availability{Reason: "output_unavailable", SetupHint: outputs.Reason}
+			}
+		}
 		return nil, capabilityReport{
 			ThirdPartyPlugins:        thirdPartyCapabilities{Capabilities: plugins.Describe(), ApplyAudioUnit: writeAvailability(audioUnitProcess, options.FileOutput, fileSetup)},
 			FilesystemScope:          scope,
 			MaxHeadlessArgumentBytes: headless.RequestBytes,
 			AudioExport:              audio.ExportFormats(),
 			AudioCodecs:              codecs.Discover(ctx),
-			Transport:                transportAvailability(engine, options),
+			Transport:                transportReady,
+			Duplex:                   duplex,
 			WAV: wavCapabilities{
 				Generate:       writeAvailability(wavGenerate, options.FileOutput, fileSetup),
 				GeneratorTypes: audio.GeneratorTypes(),
@@ -133,7 +149,8 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},
-			Recording: recordingCapabilities(engine, options),
+			Recording:         capture,
+			MeasurementLedger: measurementLedgerAvailability(scope, options.FileOutput, reducedDetail),
 		}, nil
 	})
 }

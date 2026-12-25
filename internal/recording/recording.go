@@ -354,38 +354,9 @@ func (m *Manager) startLocked(ctx context.Context, settings Settings, monitor, s
 	if monitor != (settings.Output == "") {
 		return errors.New("recording requires output; monitoring must not specify output")
 	}
-	inventory := m.backend.Discover()
-	if !inventory.Available {
-		return errors.New(inventory.Reason)
-	}
-	index := slices.IndexFunc(inventory.Devices, func(device Device) bool {
-		return (settings.DeviceID == "" && device.Default) || (settings.DeviceID != "" && device.ID == settings.DeviceID)
-	})
-	if index < 0 {
-		return errors.New("requested input device is unavailable; list input devices")
-	}
-	device := inventory.Devices[index]
-	if device.InputChannels < 1 || device.InputChannels > MaxInputChannels {
-		return errors.New("unsupported input device channel count")
-	}
-	channels := slices.Clone(settings.Channels)
-	if len(channels) == 0 {
-		channels = []int{0}
-	}
-	if len(channels) > 2 || (len(channels) == 2 && channels[0] == channels[1]) {
-		return errors.New("select one or two distinct input channels")
-	}
-	for _, channel := range channels {
-		if channel < 0 || channel >= device.InputChannels {
-			return errors.New("selected input channel is unavailable")
-		}
-	}
-	rate := settings.SampleRate
-	if rate == 0 {
-		rate = device.NominalSampleRate
-	}
-	if rate < MinSampleRate || rate > MaxSampleRate {
-		return errors.New("sample_rate_hz must be between 8000 and 192000")
+	device, rate, channels, err := resolveInput(m.backend.Discover(), settings)
+	if err != nil {
+		return err
 	}
 	frames := int64(math.Round(settings.DurationSeconds * float64(rate)))
 	if frames < 1 || (!monitor && frames*int64(2*len(channels)) > MaxPCMBytes) {
@@ -534,3 +505,39 @@ func (m *Manager) finishLocked(ctx context.Context) error {
 }
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
+
+func resolveInput(inventory Inventory, settings Settings) (Device, int, []int, error) {
+	if !inventory.Available {
+		return Device{}, 0, nil, errors.New(inventory.Reason)
+	}
+	index := slices.IndexFunc(inventory.Devices, func(device Device) bool {
+		return (settings.DeviceID == "" && device.Default) || (settings.DeviceID != "" && device.ID == settings.DeviceID)
+	})
+	if index < 0 {
+		return Device{}, 0, nil, errors.New("requested input device is unavailable; list input devices")
+	}
+	device := inventory.Devices[index]
+	if device.InputChannels < 1 || device.InputChannels > MaxInputChannels {
+		return Device{}, 0, nil, errors.New("unsupported input device channel count")
+	}
+	channels := slices.Clone(settings.Channels)
+	if len(channels) == 0 {
+		channels = []int{0}
+	}
+	if len(channels) > 2 || (len(channels) == 2 && channels[0] == channels[1]) {
+		return Device{}, 0, nil, errors.New("select one or two distinct input channels")
+	}
+	for _, channel := range channels {
+		if channel < 0 || channel >= device.InputChannels {
+			return Device{}, 0, nil, errors.New("selected input channel is unavailable")
+		}
+	}
+	rate := settings.SampleRate
+	if rate == 0 {
+		rate = device.NominalSampleRate
+	}
+	if rate < MinSampleRate || rate > MaxSampleRate {
+		return Device{}, 0, nil, errors.New("sample_rate_hz must be between 8000 and 192000")
+	}
+	return device, rate, channels, nil
+}
