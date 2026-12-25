@@ -33,6 +33,7 @@ func NewWithOptions(engine *audio.Engine, projectEngine *projects.Engine, option
 	registerWAVTools(service, engine, options.FileOutput, reducedDetail)
 	registerPluginTools(service, engine, options.FileOutput, reducedDetail)
 	registerRecordingTools(service, engine, options, reducedDetail)
+	registerMeasurementTools(service, engine, options, reducedDetail)
 	registerProjectTools(service, projectEngine, options.FileOutput, reducedDetail)
 	if options.Transport == nil {
 		options.Transport = transport.New(engine, projectEngine)

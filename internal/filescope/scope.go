@@ -168,3 +168,28 @@ func openParent(roots []allowedRoot, path, operation string) (*os.Root, string, 
 	}
 	return parent, filepath.Base(name), nil
 }
+
+// OpenDirectory opens a caller-selected existing directory within the read or
+// output grant. The caller owns the returned handle.
+func (p *Policy) OpenDirectory(path string, output bool) (*os.Root, error) {
+	if p == nil {
+		root, err := os.OpenRoot(path)
+		if err != nil {
+			return nil, pathError{"cannot open a directory", err}
+		}
+		return root, nil
+	}
+	roots, operation := p.read, "read"
+	if output {
+		roots, operation = p.output, "output"
+	}
+	root, name, err := locate(roots, path, operation)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, pathError{"filesystem scope: cannot open a directory within the " + operation + " root", err}
+	}
+	return dir, nil
+}

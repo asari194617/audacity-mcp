@@ -137,6 +137,9 @@ func (e *Engine) Limits() Limits {
 	}
 }
 
+// FilesystemPolicy returns the policy shared by the engine and related MCP tools.
+func (e *Engine) FilesystemPolicy() *filescope.Policy { return e.policy }
+
 func (e *Engine) FilesystemScope() filescope.Description {
 	return e.policy.Describe()
 }

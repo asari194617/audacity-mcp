@@ -17,6 +17,13 @@ type Output struct {
 
 // OpenOutput requires an existing parent. The caller owns the returned handle.
 func (p *Policy) OpenOutput(path string) (*Output, error) {
+	if p == nil {
+		parent, err := p.OpenDirectory(filepath.Dir(path), true)
+		if err != nil {
+			return nil, err
+		}
+		return &Output{parent, filepath.Base(path)}, nil
+	}
 	parent, name, err := openParent(p.output, path, "output")
 	if err != nil {
 		return nil, err
