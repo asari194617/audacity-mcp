@@ -135,6 +135,10 @@ loader trace observes startup and build inputs can include tools or headers.
 For plugins loaded by a particular operation, review that operation's dependencies
 and the final package contents as well.
 
+The portable worker builds SQLite from the pinned SQLite amalgamation using
+Audacity's dependency recipe. It keeps SQLite's default expression-depth
+limit. The inventory records the source URL, checksum, and loaded version.
+
 On each scheduled run and before a release, maintainers review these sources
 against the inventory for the candidate and latest shipped release:
 

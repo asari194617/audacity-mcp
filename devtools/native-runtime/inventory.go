@@ -18,6 +18,8 @@ import (
 
 var dyldPathPattern = regexp.MustCompile(`(?m)^dyld\[\d+\]:\s+(?:<[^>]+>\s+)?(/.+)$`)
 
+const sqliteMaxExpressionDepth = 1000
+
 type prebuiltReceipt struct {
 	Archive string `json:"archive"`
 	SHA256  string `json:"sha256"`
@@ -27,12 +29,16 @@ type prebuiltReceipt struct {
 type packageInventory struct {
 	Version               string            `json:"version"`
 	Recipe                string            `json:"recipe"`
+	RecipeOverride        string            `json:"recipe_override,omitempty"`
+	SourceURL             string            `json:"source_url,omitempty"`
+	SourceSHA256          string            `json:"source_sha256,omitempty"`
 	BuildInputs           []string          `json:"build_inputs"`
 	StartupLibraries      map[string]string `json:"startup_libraries"`
 	Prebuilt              *prebuiltReceipt  `json:"prebuilt,omitempty"`
 	SourceResolutionStamp *string           `json:"source_resolution_stamp,omitempty"`
 	LoadedVersion         string            `json:"loaded_version,omitempty"`
 	SourceID              string            `json:"source_id,omitempty"`
+	MaxExpressionDepth    int               `json:"max_expression_depth,omitempty"`
 }
 
 type audacityInventory struct {
@@ -138,9 +144,13 @@ func startupLibraries(worker string) ([]string, error) {
 	return sortedKeys(libraries), nil
 }
 
-func packageDetails(name, deps, recipes, revision string, files, loaded []string, locks [][]string) (*packageInventory, error) {
+func packageDetails(name, deps, recipes, revision, root string, files, loaded []string, locks [][]string) (*packageInventory, error) {
 	directory := filepath.Join(deps, name)
-	spec, err := os.ReadFile(filepath.Join(recipes, "recipes", name, "spec.cmake"))
+	specPath := filepath.Join(recipes, "recipes", name, "spec.cmake")
+	if name == "sqlite" {
+		specPath = filepath.Join(root, "native", "project-worker", "sqlite-spec.cmake")
+	}
+	spec, err := os.ReadFile(specPath)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +167,17 @@ func packageDetails(name, deps, recipes, revision string, files, loaded []string
 		Recipe:           fmt.Sprintf("https://github.com/musescore/muse_deps/tree/%s/recipes/%s", revision, name),
 		BuildInputs:      make([]string, 0, len(files)),
 		StartupLibraries: libraries,
+	}
+	if name == "sqlite" {
+		info.RecipeOverride = "native/project-worker/sqlite.cmake"
+		info.SourceURL, err = cmakeSetting(spec, "DEP_SOURCE_URL")
+		if err != nil {
+			return nil, err
+		}
+		info.SourceSHA256, err = cmakeSetting(spec, "DEP_SOURCE_SHA256")
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, path := range files {
 		relative, err := filepath.Rel(directory, path)
@@ -368,7 +389,7 @@ func writeInventory(upstream, build, qt, output string) error {
 	}
 	packages := make(map[string]*packageInventory, len(names))
 	for _, name := range sortedKeys(names) {
-		details, err := packageDetails(name, deps, recipes, revision, packageInputs[name], runtimeInputs[name], locks)
+		details, err := packageDetails(name, deps, recipes, revision, root, packageInputs[name], runtimeInputs[name], locks)
 		if err != nil {
 			return err
 		}
@@ -382,6 +403,7 @@ func writeInventory(upstream, build, qt, output string) error {
 	if sqlite.LoadedVersion != sqlite.Version {
 		return errors.New("loaded SQLite version does not match its recipe")
 	}
+	sqlite.MaxExpressionDepth = sqliteMaxExpressionDepth
 	qtSettings, err := os.ReadFile(filepath.Join(qt, "lib", "cmake", "Qt6", "Qt6ConfigVersionImpl.cmake"))
 	if err != nil {
 		return err
