@@ -20,11 +20,13 @@ For saved-project undo, redo and guarded history snapshots, see
 
 ## Build on macOS
 
-Install Git, CMake, Ninja, Python 3.9 or newer, and the Xcode command line
-tools. The launcher also requires Go. Both worker builds below use the official
-Qt 6.10.1 macOS development distribution with Qt5Compat, NetworkAuth,
-ShaderTools, WebSockets, Graphs and Quick3D. Audacity downloads additional
-dependencies during configuration.
+Install Git, Go, CMake, Ninja and the Xcode command line tools. The worker
+build uses Qt Core from the official Qt 6.10.1 macOS Qt Base SDK. The
+Audacity engine downloads its additional dependencies during configuration.
+
+CI provisions CMake and Ninja with `scripts/install-macos-build-tools.sh` and
+downloads and verifies Qt Base with `scripts/install-qt-macos.sh 6.10.1 QT_PREFIX`.
+Use a fresh build directory when switching from an earlier worker CMake configuration.
 
 ### Rebuild from the release archives
 

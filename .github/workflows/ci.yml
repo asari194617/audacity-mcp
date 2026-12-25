@@ -36,7 +36,7 @@ jobs:
             go.sum
             tools/go.sum
       - name: Test dependency update logic
-        run: python3 -m unittest discover -s scripts -p test_dependency_updates.py
+        run: go test ./devtools/build-support ./devtools/internal/buildsource
       - name: Install govulncheck
         run: GOBIN="$RUNNER_TEMP/bin" go -C tools install golang.org/x/vuln/cmd/govulncheck
       - name: Scan both macOS build configurations
@@ -45,7 +45,7 @@ jobs:
           for arch in arm64 amd64; do
             echo "::group::govulncheck darwin/$arch"
             GOOS=darwin GOARCH="$arch" MACOSX_DEPLOYMENT_TARGET=13.0 \
-              "$RUNNER_TEMP/bin/govulncheck" -show verbose ./... || status=1
+              "$RUNNER_TEMP/bin/govulncheck" -show verbose ./cmd/... ./internal/... || status=1
             echo "::endgroup::"
           done
           exit "$status"
@@ -72,9 +72,11 @@ jobs:
         with:
           go-version-file: '.go-version'
           cache: true
+      - name: Block Python commands on PATH
+        run: scripts/block-python-in-ci.sh "$RUNNER_TEMP/no-python" >> "$GITHUB_PATH"
       - name: Read native dependency pins
         id: pins
-        run: python3 scripts/native_pins.py github-outputs >> "$GITHUB_OUTPUT"
+        run: go run ./devtools/build-support pins github-outputs >> "$GITHUB_OUTPUT"
       - name: Check out the pinned Audacity project engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,12 +100,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/audacity-runtime
           key: >-
-            ${{ format('portable-runtime-v2-{0}-{1}-{2}',
+            ${{ format('portable-runtime-v3-{0}-{1}-{2}',
               matrix.arch, steps.runtime-inputs.outputs.toolchain,
-              hashFiles('native/project-worker/**', 'scripts/build-project-worker.sh',
-              'scripts/native-dependencies.json', 'scripts/native_pins.py', 'scripts/requirements.txt',
-              'scripts/audacity_source.py', 'scripts/package-native-source.sh',
-              'scripts/package-macos-runtime.sh', 'scripts/package-project-runtime.py', 'scripts/native-worker-inventory.py',
+              hashFiles('.go-version', 'native/project-worker/**', 'scripts/build-project-worker.sh',
+              'scripts/native-dependencies.json', 'scripts/install-macos-build-tools.sh', 'scripts/install-qt-macos.sh',
+              'devtools/build-support/**', 'devtools/internal/buildsource/**', 'devtools/native-runtime/**',
+              'scripts/package-native-source.sh', 'scripts/package-macos-runtime.sh',
               'scripts/fetch-qt-source.sh', 'LICENSES/NativeRuntime.txt', 'LICENSES/Audacity.txt')) }}
       - name: Archive and verify the Audacity and Qt sources outside Git
         if: matrix.arch == 'arm64'
@@ -123,16 +125,11 @@ jobs:
       - name: Install Audacity build tools and Qt
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        working-directory: ${{ runner.temp }}
         env:
           QT_VERSION: ${{ steps.pins.outputs.qt_version }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/audacity-tools"
-          "$RUNNER_TEMP/audacity-tools/bin/pip" install -r "$GITHUB_WORKSPACE/scripts/requirements.txt"
-          "$RUNNER_TEMP/audacity-tools/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 \
-            --outputdir "$RUNNER_TEMP/audacity-qt" \
-            -m qt5compat qtnetworkauth qtshadertools qtwebsockets qtgraphs qtquick3d
-          printf '%s\n' "$RUNNER_TEMP/audacity-tools/bin" >> "$GITHUB_PATH"
+          scripts/install-macos-build-tools.sh "$RUNNER_TEMP/audacity-tools" >> "$GITHUB_PATH"
+          scripts/install-qt-macos.sh "$QT_VERSION" "$RUNNER_TEMP/audacity-qt/$QT_VERSION/macos"
       - name: Build and package the headless Audacity project engine
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         env:
@@ -148,7 +145,7 @@ jobs:
           scripts/package-macos-runtime.sh "$worker" \
             "$qt" "$RUNNER_TEMP/audacity-runtime/qt-source" "$RUNNER_TEMP/audacity-runtime"
           evidence="$RUNNER_TEMP/audacity-runtime/dependencies"
-          python3 scripts/native-worker-inventory.py "$upstream" "$RUNNER_TEMP/audacity-build" \
+          go run ./devtools/native-runtime inventory "$upstream" "$RUNNER_TEMP/audacity-build" \
             "$qt" "$evidence/native-worker-inventory.json"
           cp "$qt"/sbom/*.spdx.json "$evidence/"
           mv "$RUNNER_TEMP/audacity-build" "$RUNNER_TEMP/audacity-build-hidden"
@@ -160,11 +157,20 @@ jobs:
           contract_runtime="$RUNNER_TEMP/project-worker-contract"
           mkdir "$contract_runtime"
           tar -xzf "$RUNNER_TEMP/audacity-runtime/runtime.tar.gz" -C "$contract_runtime"
-          python3 scripts/test-project-engine.py \
+          test -f "$contract_runtime/lib/QtCore.framework/QtCore"
+          for framework in "$contract_runtime"/lib/Qt*.framework; do
+            if [[ "$(basename "$framework")" != QtCore.framework ]]; then
+              printf 'Unexpected Qt runtime framework: %s\n' "$framework" >&2
+              exit 1
+            fi
+          done
+          go run ./devtools/test-project-engine \
             --contract-worker "$contract_runtime/audacity-project-worker" \
             --cli dist/audacity-cli \
             --legacy testdata/projects/tone.aup3 \
             --modern .audacity-source/src/trackedit/tests/data/testClipboard.aup4
+      - name: Verify no Python command was invoked
+        run: test ! -s "$RUNNER_TEMP/no-python/invocations"
       - name: Upload the tested launcher slice
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -203,9 +209,11 @@ jobs:
         with:
           go-version-file: '.go-version'
           cache: true
+      - name: Block Python commands on PATH
+        run: scripts/block-python-in-ci.sh "$RUNNER_TEMP/no-python" >> "$GITHUB_PATH"
       - name: Check Go formatting
         run: |
-          paths="$(gofmt -l cmd internal)"
+          paths="$(gofmt -l cmd devtools internal)"
           if [ -n "$paths" ]; then
             printf '%s\n' "$paths"
             exit 1
@@ -213,7 +221,9 @@ jobs:
       - name: Lint
         run: go vet ./...
       - name: Test with race detection and coverage
-        run: go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./...
+        run: go test -race -covermode=atomic -coverpkg=./cmd/...,./internal/... -coverprofile=coverage.out ./cmd/... ./internal/...
+      - name: Test release and integration tooling
+        run: go test -race ./devtools/...
       - name: Publish coverage summary
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         run: |
@@ -270,14 +280,16 @@ jobs:
           printf '{"jobs":[{"input":"testdata/projects/tone.aup3"}]}' |
             dist/audacity-cli projects -
       - name: Compare CLI and MCP WAV processing and failures
-        run: python3 scripts/test-cli-mcp.py --cli dist/audacity-cli
+        run: go run ./devtools/test-cli-mcp --cli dist/audacity-cli
       - name: Exercise the agent workflow over MCP stdio
         run: |
-          python3 scripts/test-mcp-workflows.py \
+          go run ./devtools/test-mcp-workflows \
             --cli dist/audacity-cli \
             --project testdata/projects/tone.aup3
       - name: Package the executable, corresponding source and dependency inventory
         run: scripts/package-release.sh
+      - name: Verify no Python command was invoked
+        run: test ! -s "$RUNNER_TEMP/no-python/invocations"
       - name: Upload the macOS release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

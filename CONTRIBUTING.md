@@ -30,7 +30,7 @@ After building the launcher with `scripts/build-macos.sh`, run the headless
 agent workflow smoke test with Audacity closed:
 
 ```sh
-python3 scripts/test-mcp-workflows.py --cli dist/audacity-cli \
+go run ./devtools/test-mcp-workflows --cli dist/audacity-cli \
     --project testdata/projects/tone.aup3
 ```
 
@@ -81,12 +81,12 @@ if brew help trust >/dev/null 2>&1; then
 fi
 brew install --cask "$cask"
 brew list --cask --versions audacity-tools
-python3 scripts/test-quick-start.py --cli "$cli" --tag "$previous"
+go run ./devtools/test-quick-start --cli "$cli" --tag "$previous"
 
 cp Casks/audacity-tools.rb "$(brew --repository "$tap")/Casks/audacity-tools.rb"
 brew upgrade --cask "$cask"
-python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+go run ./devtools/test-quick-start --cli "$cli" --tag "$tag" --revision "$revision"
 brew uninstall --cask "$cask"
 brew install --cask "$cask"
-python3 scripts/test-quick-start.py --cli "$cli" --tag "$tag" --revision "$revision"
+go run ./devtools/test-quick-start --cli "$cli" --tag "$tag" --revision "$revision"
 ```
