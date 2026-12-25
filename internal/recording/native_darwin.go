@@ -61,13 +61,13 @@ func (Native) Discover() Inventory {
 }
 
 type callbacks struct {
-	consume func([]byte)
+	consume func([]byte, time.Time, bool)
 	fail    func(error)
 }
 
 //export recordingConsume
-func recordingConsume(handle C.uintptr_t, raw unsafe.Pointer, size C.uint32_t) {
-	cgo.Handle(handle).Value().(callbacks).consume(unsafe.Slice((*byte)(raw), int(size)))
+func recordingConsume(handle C.uintptr_t, raw unsafe.Pointer, size C.uint32_t, offset C.int64_t, estimated C.int) {
+	cgo.Handle(handle).Value().(callbacks).consume(unsafe.Slice((*byte)(raw), int(size)), time.Now().Add(time.Duration(offset)), estimated != 0)
 }
 
 //export recordingFailure
@@ -75,7 +75,11 @@ func recordingFailure(handle C.uintptr_t, status C.int32_t) {
 	cgo.Handle(handle).Value().(callbacks).fail(nativeError("enqueue input buffer", status))
 }
 
-func (Native) Open(ctx context.Context, device Device, rate int, consume func([]byte), fail func(error)) (Source, error) {
+func (native Native) Open(ctx context.Context, device Device, rate int, consume func([]byte), fail func(error)) (Source, error) {
+	return native.OpenTimed(ctx, device, rate, func(pcm []byte, _ time.Time, _ bool) { consume(pcm) }, fail)
+}
+
+func (Native) OpenTimed(ctx context.Context, device Device, rate int, consume func([]byte, time.Time, bool), fail func(error)) (Source, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -90,6 +94,9 @@ func (Native) Open(ctx context.Context, device Device, rate int, consume func([]
 		for permission() == "not_determined" {
 			select {
 			case <-prompt.Done():
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				return nil, errors.New("microphone authorization was not granted before timeout; retry after approving macOS access")
 			case <-time.After(100 * time.Millisecond):
 			}

@@ -9,12 +9,13 @@
 #include <string.h>
 #include "bridge.h"
 
-extern void recordingConsume(uintptr_t handle, void *data, uint32_t size);
+extern void recordingConsume(uintptr_t handle, void *data, uint32_t size, int64_t offset, int estimated);
 extern void recordingFailure(uintptr_t handle, int32_t status);
 
 struct Capture {
     AudioQueueRef queue;
     uintptr_t handle;
+    int sample_rate, frame_bytes;
     atomic_bool requeue;
 };
 
@@ -108,7 +109,11 @@ static void recording_input(void *userData, AudioQueueRef queue, AudioQueueBuffe
     const AudioTimeStamp *time, UInt32 packets, const AudioStreamPacketDescription *descriptions) {
     Capture *capture = userData;
     if (buffer->mAudioDataByteSize) {
-        recordingConsume(capture->handle, buffer->mAudioData, buffer->mAudioDataByteSize);
+        bool estimated = !time || !(time->mFlags & kAudioTimeStampHostTimeValid);
+        int64_t offset = estimated
+            ? -(int64_t)(buffer->mAudioDataByteSize / capture->frame_bytes) * 1000000000 / capture->sample_rate
+            : (int64_t)AudioConvertHostTimeToNanos(time->mHostTime) - (int64_t)AudioConvertHostTimeToNanos(AudioGetCurrentHostTime());
+        recordingConsume(capture->handle, buffer->mAudioData, buffer->mAudioDataByteSize, offset, estimated);
     }
     if (atomic_load(&capture->requeue)) {
         OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
@@ -131,11 +136,20 @@ Capture *recording_open(const char *uid, int sample_rate, int channels, uintptr_
         format.mBitsPerChannel = 16;
         format.mBytesPerFrame = channels * 2;
         format.mBytesPerPacket = format.mBytesPerFrame;
+        capture->sample_rate = sample_rate;
+        capture->frame_bytes = format.mBytesPerFrame;
         *status = AudioQueueNewInput(&format, recording_input, capture, NULL, NULL, 0, &capture->queue);
         if (*status != noErr) { free(capture); return NULL; }
         CFStringRef device = CFStringCreateWithCString(kCFAllocatorDefault, uid, kCFStringEncodingUTF8);
         if (!device) { *status = kAudio_ParamError; goto failed; }
         *status = AudioQueueSetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &device, sizeof(device));
+        if (*status == noErr) {
+            CFStringRef actual = NULL;
+            UInt32 size = sizeof(actual);
+            *status = AudioQueueGetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &actual, &size);
+            if (*status == noErr && (!actual || !CFEqual(actual, device))) *status = kAudioQueueErr_InvalidDevice;
+            if (actual) CFRelease(actual);
+        }
         CFRelease(device);
         if (*status != noErr) goto failed;
         UInt32 deviceChannels = 0;

@@ -300,9 +300,11 @@ job and removes the runtime directory when it exits.
 
 Use [headless transport](docs/headless-transport.md) to load a WAV or saved
 project mix and play, pause, seek or loop a timeline interval through the
-default macOS audio output. The CLI provides an interactive JSON-lines
-session with `audacity-cli transport`. MCP playback control uses
-`--enable-file-output`.
+macOS default output or an output selected by CoreAudio UID. Discover outputs
+with `audacity-cli playback-devices` and control playback with `audacity-cli
+transport`. Use [duplex sequences](docs/headless-duplex.md) to play supplied
+stimulus WAVs and capture a response after each settling interval. MCP playback
+and duplex control use `--enable-file-output`.
 
 ## Codex and other MCP clients
 
@@ -356,7 +358,9 @@ full configurations, worker environment setup, and requests for each workflow.
 | `audacity_project_history` | Manages saved-project edit history with file output enabled |
 | `audacity_transport_status` | Inspects the independent headless playback cursor, selection, and loop |
 | `audacity_transport` | Controls headless WAV or saved-project playback with file output enabled |
+| `audacity_list_audio_outputs` | Lists available audio output devices |
 | `audacity_list_audio_inputs` | Lists available audio input devices |
+| `audacity_run_duplex` | [Plays stimuli and records per-step responses](docs/headless-duplex.md) with file output enabled |
 | `audacity_recording_status` | Inspects the current recording or monitoring state |
 | `audacity_record_audio` | Controls headless recording and monitoring with file output enabled |
 

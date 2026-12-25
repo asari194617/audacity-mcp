@@ -6,6 +6,7 @@ import (
 
 	"github.com/asari194617/audacity-tools/internal/audio"
 	"github.com/asari194617/audacity-tools/internal/projects"
+	"github.com/asari194617/audacity-tools/internal/recording"
 	"github.com/asari194617/audacity-tools/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -33,6 +34,7 @@ func NewWithOptions(engine *audio.Engine, projectEngine *projects.Engine, option
 	registerWAVTools(service, engine, options.FileOutput, reducedDetail)
 	registerPluginTools(service, engine, options.FileOutput, reducedDetail)
 	registerRecordingTools(service, engine, options, reducedDetail)
+	registerDuplexTools(service, engine, recording.Native{}, transport.NativeOutput{}, options, reducedDetail)
 	registerProjectTools(service, projectEngine, options.FileOutput, reducedDetail)
 	if options.Transport == nil {
 		options.Transport = transport.New(engine, projectEngine)

@@ -13,6 +13,7 @@ import (
 	"github.com/asari194617/audacity-tools/internal/projects"
 	"github.com/asari194617/audacity-tools/internal/recording"
 	"github.com/asari194617/audacity-tools/internal/server"
+	"github.com/asari194617/audacity-tools/internal/transport"
 )
 
 const help = `Usage: audacity-cli COMMAND
@@ -36,7 +37,9 @@ const help = `Usage: audacity-cli COMMAND
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
   project-history [MANIFEST.json|-]    Begin, inspect, edit, undo or redo saved-project history
-  transport                           Control headless playback over JSON lines
+  playback-devices                     List native audio output devices
+  transport                            Control headless playback over JSON lines
+  duplex [MANIFEST.json|-]             Play and capture an ordered stimulus sequence
   project-licenses                    Print embedded project runtime notices
 
 `
@@ -109,6 +112,13 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		value = app.Projects.ListRealtimeEffects(ctx)
 	case "detect-silence":
 		return app.detectSilence(ctx, args[1:], out, diagnostics)
+	case "playback-devices":
+		if len(args) != 1 {
+			return inputError(diagnostics, "playback-devices takes no arguments")
+		}
+		value = (transport.NativeOutput{}).Discover()
+	case "duplex":
+		return app.runDuplex(ctx, args[1:], in, out, diagnostics, recording.Native{}, transport.NativeOutput{})
 	case "transport":
 		return app.runTransport(ctx, args[1:], in, out, diagnostics)
 	case "project-licenses":
