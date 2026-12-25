@@ -10,28 +10,17 @@ mkdir -p "$2"
 build="$(cd "$2" && pwd)"
 qt="$(cd "$3" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-python3 "$root/scripts/audacity_source.py" "$upstream"
+go -C "$root" run ./devtools/build-support verify-audacity "$upstream"
 
 configure=(
     -G Ninja
     "-DCMAKE_PREFIX_PATH=$qt"
-    "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$root/native/project-worker/inject.cmake"
-    "-DAUDACITY_PROJECT_WORKER_DIR=$root/native/project-worker"
+    "-DAUDACITY_SOURCE_DIR=$upstream"
     -DCMAKE_BUILD_TYPE=Release
-    -DAU4_BUILD_MODE=release
-    -DAU_RUN_LRELEASE=OFF
-    -DAU_BUILD_CLOUD_AUDIOCOM=OFF
-    -DAU_MODULE_EFFECTS_AUDIO_UNIT=OFF
-    -DAU_MODULE_EFFECTS_LV2=OFF
-    -DAU_MODULE_EFFECTS_NYQUIST=OFF
-    -DAU_MODULE_EFFECTS_VST=OFF
-    -DMUSE_ENABLE_UNIT_TESTS=OFF
-    -DMUSE_MODULE_DIAGNOSTICS_CRASHPAD_CLIENT=OFF
-    -DMUSE_COMPILE_USE_CCACHE=OFF
 )
 if [[ "$(uname -s)" == Darwin ]]; then
     configure+=("-DCMAKE_OSX_ARCHITECTURES=$(uname -m)" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
 fi
-cmake -S "$upstream" -B "$build" "${configure[@]}"
+cmake -S "$root/native/project-worker" -B "$build" "${configure[@]}"
 cmake --build "$build" --target audacity-project-worker --parallel "${AUDACITY_BUILD_JOBS:-4}"
 printf '%s\n' "$build/project-worker/audacity-project-worker"

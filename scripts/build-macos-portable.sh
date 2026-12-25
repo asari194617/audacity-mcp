@@ -17,16 +17,7 @@ else
     exit 2
 fi
 
-python3 - "$runtime" "$scratch" <<'PY_OVERLAY'
-import json
-from pathlib import Path
-import sys
-
-assets = Path(sys.argv[1]).resolve()
-mapping = {str((Path("internal/projects") / name).resolve()): str(assets / name)
-           for name in ("runtime.tar.gz", "runtime-notices.txt")}
-(Path(sys.argv[2]) / "overlay.json").write_text(json.dumps({"Replace": mapping}), encoding="utf-8")
-PY_OVERLAY
+go run ./devtools/native-runtime overlay "$runtime" "$scratch/overlay.json"
 
 mkdir -p "$(dirname "$output")"
 scripts/build-launcher.sh -tags projectruntime -overlay "$scratch/overlay.json" -o "$scratch/audacity-cli"

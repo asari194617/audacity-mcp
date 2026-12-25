@@ -23,10 +23,3 @@ updates:
       interval: "cron"
       cronjob: "0 8 * * mon%2,wed%2,fri%2,sun%2,tue%2+1,thu%2+1,sat%2+1"
       timezone: "Asia/Tokyo"
-
-  - package-ecosystem: "pip"
-    directory: "/scripts"
-    schedule:
-      interval: "cron"
-      cronjob: "0 8 * * mon%2,wed%2,fri%2,sun%2,tue%2+1,thu%2+1,sat%2+1"
-      timezone: "Asia/Tokyo"

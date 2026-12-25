@@ -11,15 +11,16 @@ directly using their MCP entry points, with dependencies already present.
 | Process start to MCP initialize response | 408.9 ms | 11.9 ms |
 | Idle RSS after initialize | 97.5 MiB | 13.7 MiB |
 
-The current harness warms each executable once, then starts each in a fresh
+The Go harness warms each executable once, then starts each in a fresh
 process 15 times, alternating their order. It samples RSS with `ps` after a
 100 ms pause following initialization and again after a `tools/list` request.
 RSS includes shared pages. Run the harness to obtain current tool-discovery
 and startup measurements. Setup and audio processing are outside these
-measurements.
+measurements. Running the comparison requires an installed copy of the
+historical Python executable with its dependencies.
 
 ```sh
-python3 scripts/benchmark.py \
+go run ./devtools/benchmark \
   --python-exe /path/to/python-checkout/.venv/bin/audacity-desktop-mcp \
   --go-exe "$PWD/dist/audacity-cli" --runs 15
 ```
