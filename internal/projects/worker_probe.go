@@ -98,7 +98,7 @@ func (e *Engine) probeWorkerFeatures(ctx context.Context, path string) []string 
 		}
 		tokens := strings.Fields(stdout.buffer.String())
 		var reported []string
-		for _, known := range []string{"track_edits", "create_import", "realtime_effects", "clip_edits", "clip_pitch_speed", "envelope_edits", "range_edits", "labels", labelPaginationFeature, "export_settings", realtimeEffectCatalogFeature} {
+		for _, known := range []string{"track_edits", "create_import", "realtime_effects", "clip_edits", "clip_pitch_speed", "envelope_edits", "range_edits", "range_edit_label_sync", "labels", labelPaginationFeature, "export_settings", realtimeEffectCatalogFeature} {
 			if slices.Contains(tokens, known) {
 				reported = append(reported, known)
 			}

@@ -75,6 +75,9 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 			}
 		}
 	}
+	if request.requiresRangeEditLabelSync() && !decoded.SupportsRangeEditLabelSync {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("update the Audacity project worker to synchronize label tracks with range edits"))
+	}
 	if request.requiresEnvelopeSupport() && !decoded.SupportsEnvelopeEdits {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("update the Audacity project worker for envelope inspection or editing"))
 	}
