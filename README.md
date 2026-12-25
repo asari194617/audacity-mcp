@@ -1,5 +1,7 @@
 # Audacity Tools
 
+English · [日本語](README.ja.md)
+
 A macOS CLI and local MCP server for headless audio processing. Process WAV
 files or use the bundled worker to inspect, edit and export saved Audacity
 projects. Both workflows run independent jobs in parallel without the
@@ -10,6 +12,43 @@ MCP over stdio. Both use the same audio and project engines, including the
 Butterworth DSP used by Audacity Classic Filters.
 
 This project is independent of Audacity, Muse Group, and OpenAI.
+
+## Contents
+
+- [Install](#install)
+- [Batch-export two Audacity projects to WAV](#batch-export-two-audacity-projects-to-wav)
+- [Installation details](#installation-details)
+- [Process WAV files](#process-wav-files-without-the-gui)
+- [Record audio](#record-audio-input-without-the-gui)
+- [Open, edit, and export Audacity projects](#open-edit-and-export-audacity-projects-without-the-gui)
+- [Headless playback](#headless-playback)
+- [Codex and other MCP clients](#codex-and-other-mcp-clients)
+- [Development](#development)
+- [License](#license)
+
+## Install
+
+### Homebrew on macOS
+
+The cask installs the [`v0.6.0` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.6.0)
+with both commands and the bundled Audacity project worker on Apple Silicon and Intel.
+
+```sh
+brew tap asari194617/audacity-tools https://github.com/asari194617/audacity-tools.git
+```
+
+If Homebrew 7 requires approval, review the [cask](Casks/audacity-tools.rb)
+before trusting it. Older Homebrew versions can skip this step.
+
+```sh
+brew trust --cask asari194617/audacity-tools/audacity-tools
+brew install --cask asari194617/audacity-tools/audacity-tools
+audacity-cli --version
+audacity-mcp --version
+```
+
+To upgrade an existing installation, download a release archive, or build
+from source, see [installation details](#installation-details).
 
 ## Batch-export two Audacity projects to WAV
 
@@ -46,26 +85,7 @@ JSON
 The printed directory contains `episode-01.wav` and `episode-02.wav` alongside
 the two sample projects and the manifest. Each run uses a fresh temporary directory.
 
-## Install
-
-### Homebrew on macOS
-
-The cask installs the [`v0.6.0` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.6.0)
-with both commands and the bundled Audacity project worker on Apple Silicon and Intel.
-
-```sh
-brew tap asari194617/audacity-tools https://github.com/asari194617/audacity-tools.git
-```
-
-If Homebrew 7 requires approval, review the [cask](Casks/audacity-tools.rb)
-before trusting it. Older Homebrew versions can skip this step.
-
-```sh
-brew trust --cask asari194617/audacity-tools/audacity-tools
-brew install --cask asari194617/audacity-tools/audacity-tools
-audacity-cli --version
-audacity-mcp --version
-```
+## Installation details
 
 ### Upgrade from an existing installation
 
