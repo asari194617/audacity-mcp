@@ -15,7 +15,7 @@ This project is independent of Audacity, Muse Group, and OpenAI.
 
 ### Homebrew on macOS
 
-The cask installs the [`v0.5.0` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.5.0)
+The cask installs the [`v0.6.0` prerelease](https://github.com/asari194617/audacity-tools/releases/tag/v0.6.0)
 with both commands and the bundled Audacity project worker on Apple Silicon and Intel.
 
 ```sh
@@ -86,7 +86,7 @@ metadata. Neither command starts a worker or MCP session.
 
 | Build | CLI and MCP entry points | Version flags |
 | --- | --- | --- |
-| `v0.5.0` and `v0.4.2` | `audacity-cli COMMAND`, `audacity-mcp [OPTIONS]` | `-v`, `--version`, `--version --json` |
+| `v0.6.0`, `v0.5.0`, and `v0.4.2` | `audacity-cli COMMAND`, `audacity-mcp [OPTIONS]` | `-v`, `--version`, `--version --json` |
 | [`v0.4.1`](https://github.com/asari194617/audacity-tools/releases/tag/v0.4.1), `v0.4.0` and `v0.3.0` | `audacity-desktop-mcp COMMAND`, `audacity-desktop-mcp serve [OPTIONS]` | `--version` (JSON) |
 | [`v0.2.0`](https://github.com/asari194617/audacity-tools/releases/tag/v0.2.0) | `audacity-desktop-mcp COMMAND`, `audacity-desktop-mcp serve [OPTIONS]` | No version flag |
 
@@ -100,7 +100,7 @@ the worker.
 ### Download or build from source
 
 Download `audacity-tools-macos-universal.tar.gz` from the
-[`v0.5.0` release](https://github.com/asari194617/audacity-tools/releases/tag/v0.5.0).
+[`v0.6.0` release](https://github.com/asari194617/audacity-tools/releases/tag/v0.6.0).
 [Verify the download](docs/release-provenance.md#verify-a-download) before
 extracting it. The archive contains license notices and the same ad-hoc
 signed universal executable as the cask, including the
@@ -123,7 +123,7 @@ Development builds are available from successful `main` runs in
 
 ## Process WAV files without the GUI
 
-The two-file WAV example below works with `v0.2.0` through `v0.5.0`.
+The two-file WAV example below works with `v0.2.0` through `v0.6.0`.
 On `v0.4.1` and earlier, use `audacity-desktop-mcp` in place of
 `audacity-cli` for the `effects` and `batch` commands. The other workflows
 in this README describe the current release unless otherwise stated.
