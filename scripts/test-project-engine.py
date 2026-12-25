@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import wave
 
-from clip_edit_checks import check_clip_edits
+from clip_edit_checks import check_clip_edits, check_clip_names
 from clip_pitch_checks import check_clip_pitch
 from envelope_checks import check_envelopes
 from e2e_support import cli_call
@@ -726,6 +726,7 @@ def exercise(cli, environment, legacy, upstream_modern, contract_worker):
         check_labels(cli, environment, legacy, folder, manifest, mcp_call)
         check_range_edits(cli, environment, legacy, folder, manifest, mcp_call)
         check_clip_edits(cli, environment, legacy, folder, manifest, mcp_call)
+        check_clip_names(cli, environment, Path(originals[0]["exported_wav"]), folder, manifest, mcp_call)
         check_clip_pitch(cli, environment, legacy, folder)
         check_envelopes(cli, environment, legacy, Path(originals[0]["exported_wav"]), folder)
         check_dry_run(cli, environment, legacy, folder)

@@ -57,15 +57,19 @@ def check_unrestricted_inspection_history(cli, environment, folder):
         assert_closed(initial, initial_hash)
 
         second = call("audacity_project_history", transition(first, "apply", output_project=str(edited),
-                                                            edits=[{"track": 0, "name": "Edited tone"}]))
+                      edits=[{"track": 0, "name": "Edited tone"},
+                             {"track": 0, "clip_edit": {"operation": "rename", "index": 0, "name": "Edited clip"}}]))
         edited_hash = second["state"]["snapshots"][1]["sha256"]
         inspected = call("audacity_inspect_projects", {"inputs": [str(edited)]})
         assert inspected["jobs"][0]["tracks"][0]["name"] == "Edited tone", inspected
         assert_closed(edited, edited_hash)
-        undone = call("audacity_project_history", transition(second, "undo", include_project_details=True))
-        assert undone["project_details"]["tracks"][0]["name"] == "Tone", undone
-        redone = call("audacity_project_history", transition(undone, "redo", include_project_details=True))
-        assert redone["project_details"]["tracks"][0]["name"] == "Edited tone", redone
+        details = {"include_project_details": True, "include_clip_details": True}
+        undone = call("audacity_project_history", transition(second, "undo", **details))
+        undone_track = undone["project_details"]["tracks"][0]
+        assert undone_track["name"] == undone_track["clip_intervals"][0]["name"] == "Tone", undone
+        redone = call("audacity_project_history", transition(undone, "redo", **details))
+        redone_track = redone["project_details"]["tracks"][0]
+        assert redone_track["name"] == "Edited tone" and redone_track["clip_intervals"][0]["name"] == "Edited clip", redone
 
     for path, expected in ((source, original), (initial, initial_hash), (edited, edited_hash)):
         assert_closed(path, expected)

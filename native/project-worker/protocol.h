@@ -132,6 +132,7 @@ struct ClipInterval {
     double endSeconds;
     std::optional<int> index;
     QString clipId;
+    QString name;
     std::optional<double> sequenceStartSeconds;
     std::optional<double> sequenceEndSeconds;
     QString groupId;

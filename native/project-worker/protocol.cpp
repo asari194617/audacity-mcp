@@ -420,6 +420,7 @@ void writeResponse(const QString& path, const Response& response)
                 if (clip.index) {
                     interval.insert("index", *clip.index);
                     interval.insert("clip_id", clip.clipId);
+                    interval.insert("name", clip.name);
                     interval.insert("sequence_start_seconds", *clip.sequenceStartSeconds);
                     interval.insert("sequence_end_seconds", *clip.sequenceEndSeconds);
                     if (!clip.groupId.isEmpty()) {
@@ -470,6 +471,7 @@ void writeResponse(const QString& path, const Response& response)
         {"supports_realtime_effects", true},
         {"supports_track_edits", true},
         {"supports_clip_edits", true},
+        {"supports_clip_names", true},
         {"supports_clip_pitch_speed", true},
         {"supports_envelope_edits", true},
         {"tracks", tracks},

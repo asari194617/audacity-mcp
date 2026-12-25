@@ -120,6 +120,7 @@ type workerResponse struct {
 	LabelTracks                *[]LabelTrack        `json:"label_tracks,omitempty"`
 	LabelTracksTruncated       bool                 `json:"label_tracks_truncated,omitempty"`
 	SupportsTrackEdits         bool                 `json:"supports_track_edits,omitempty"`
+	SupportsClipNames          bool                 `json:"supports_clip_names,omitempty"`
 	SupportsClipEdits          bool                 `json:"supports_clip_edits,omitempty"`
 	SupportsEnvelopeEdits      bool                 `json:"supports_envelope_edits,omitempty"`
 	SupportsClipPitchSpeed     bool                 `json:"supports_clip_pitch_speed,omitempty"`

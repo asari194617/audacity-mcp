@@ -84,6 +84,9 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	if !decoded.SupportsClipPitchSpeed && (containsClipPitchEdit(request.Edits) || containsClipPitchEdit(request.PreflightEdits)) {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("worker does not support clip pitch and speed edits; install the current worker"))
 	}
+	if !decoded.SupportsClipNames && request.renamesClip() {
+		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the configured project worker does not support clip renaming; update the worker"))
+	}
 	if !decoded.SupportsClipEdits && request.requiresClipEdits() {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("the configured project worker does not support clip editing or detailed clip inspection"))
 	}

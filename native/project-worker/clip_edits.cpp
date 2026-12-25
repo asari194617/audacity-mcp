@@ -15,6 +15,7 @@
 #include "au3-wave-track/WaveTrack.h"
 
 #include "protocol.h"
+#include "runtime.h"
 
 namespace project_worker {
 namespace {
@@ -68,6 +69,9 @@ ClipOperation operationField(const QJsonObject& object)
     }
     if (value == "ungroup") {
         return ClipOperation::Ungroup;
+    }
+    if (value == "rename") {
+        return ClipOperation::Rename;
     }
     throw std::runtime_error("unsupported clip_edit operation");
 }
@@ -319,7 +323,18 @@ std::optional<ClipEdit> parseClipEdit(const QJsonValue& value)
     }
     ClipEdit edit{operationField(object), *index, indexField(object, "destination_track"),
                   timeField(object, "start_seconds"), timeField(object, "end_seconds"),
-                  indexField(object, "last_index"), false, {}};
+                  indexField(object, "last_index"), false, {}, {}};
+    const auto name = object.value("name");
+    if (edit.operation == ClipOperation::Rename) {
+        constexpr qsizetype maxClipNameBytes = 1024;
+        edit.name = name.toString();
+        if (!name.isString() || edit.name.contains(QChar::Null)
+            || edit.name.toUtf8().size() > maxClipNameBytes) {
+            throw std::runtime_error("invalid clip name");
+        }
+    } else if (!name.isUndefined()) {
+        throw std::runtime_error("clip_edit name requires the rename operation");
+    }
     const auto overlap = object.value("overlap");
     if (!overlap.isUndefined()) {
         if (!overlap.isString() || (overlap.toString() != "reject" && overlap.toString() != "replace")) {
@@ -362,6 +377,9 @@ std::optional<ClipEdit> parseClipEdit(const QJsonValue& value)
     case ClipOperation::Ungroup:
         valid = plain && noRange && noJoinOrGroup;
         break;
+    case ClipOperation::Rename:
+        valid = plain && noRange && !edit.lastIndex && members.isUndefined();
+        break;
     case ClipOperation::Group:
         valid = plain && noRange && !edit.lastIndex && !edit.members.empty();
         break;
@@ -385,6 +403,9 @@ void applyClipEdit(const std::vector<WaveTrack*>& tracks, int trackIndex, const 
         break;
     case ClipOperation::Join:
         joinClips(*tracks[trackIndex], edit, index);
+        break;
+    case ClipOperation::Rename:
+        selected.clip->SetName(wxPath(edit.name));
         break;
     case ClipOperation::Delete:
         for (const auto& member : groupMembers(tracks, selected)) {
