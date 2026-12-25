@@ -40,7 +40,8 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 		if ctx.Err() != nil {
 			return JobResult{}, ctx.Err()
 		}
-		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && (len(request.Imports) > 0 || len(request.LabelEdits) > 0 || request.ExportLabelTrack != nil) {
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 &&
+			(len(request.Imports) > 0 || len(request.LabelEdits) > 0 || request.ExportLabelTrack != nil || request.LabelTrack != nil) {
 			if response, readErr := readWorkerResponse(responsePath, responseBytes); readErr == nil {
 				if index, importErr := decodeWorkerImportError(response, request.Imports); importErr != nil {
 					return JobResult{ImportIndex: index}, importErr
@@ -68,6 +69,14 @@ func (e *Engine) executeWorker(ctx context.Context, worker, scratch string, resp
 	}
 	if (request.CreateSampleRate != nil || len(request.Imports) > 0) && !decoded.SupportsProjectImports {
 		return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("upgrade the Audacity project worker for project creation and audio import"))
+	}
+	if request.LabelTrack != nil {
+		if !decoded.SupportsLabelPagination {
+			return JobResult{}, jobs.WithCode(jobs.WorkerUnavailable, errors.New("update the configured Audacity project worker to use label pagination"))
+		}
+		if decoded.LabelTracks == nil || len(*decoded.LabelTracks) != 1 || (*decoded.LabelTracks)[0].Index != *request.LabelTrack {
+			return JobResult{}, jobs.WithCode(jobs.WorkerFailed, errors.New("Audacity worker omitted the selected label track"))
+		}
 	}
 	if !decoded.SupportsRangeEdits {
 		for _, edit := range request.Edits {

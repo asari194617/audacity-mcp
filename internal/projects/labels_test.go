@@ -90,18 +90,20 @@ func TestLabelWorkerProcess(t *testing.T) {
 	if err := json.Unmarshal(data, &request); err != nil {
 		t.Fatal(err)
 	}
-	if len(request.LabelEdits) != 1 || request.LabelEdits[0].Input != "" || len(request.LabelEdits[0].Records) != 1 || request.LabelEdits[0].Records[0].Text != "音声" {
-		t.Fatalf("label imports must be parsed before reaching worker: %+v", request.LabelEdits)
-	}
-	if request.ExportLabelTrack == nil || *request.ExportLabelTrack != 0 {
-		t.Fatal("expected selected label track zero")
-	}
-	if request.LabelDryRun {
-		if request.StagedLabels != "" || request.SaveProject {
-			t.Fatal("dry run requested output")
+	if request.ExportLabelTrack != nil || len(request.LabelEdits) != 0 {
+		if len(request.LabelEdits) != 1 || request.LabelEdits[0].Input != "" || len(request.LabelEdits[0].Records) != 1 || request.LabelEdits[0].Records[0].Text != "音声" {
+			t.Fatalf("label imports must be parsed before reaching worker: %+v", request.LabelEdits)
 		}
-	} else if err := os.WriteFile(request.StagedLabels, []byte("0\t1\t音声\n"), 0600); err != nil {
-		t.Fatal(err)
+		if request.ExportLabelTrack == nil || *request.ExportLabelTrack != 0 {
+			t.Fatal("expected selected label track zero")
+		}
+		if request.LabelDryRun {
+			if request.StagedLabels != "" || request.SaveProject {
+				t.Fatal("dry run requested output")
+			}
+		} else if err := os.WriteFile(request.StagedLabels, []byte("0\t1\t音声\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(args[1], []byte(`{"sample_rate":44100,"tracks":[],"label_count":1,"supports_labels":true,"label_tracks":[{"index":0,"label_count":1,"name":"Markers","labels":[{"index":0,"start_seconds":0,"end_seconds":1,"text":"音声"}]}]}`), 0600); err != nil {
 		t.Fatal(err)
@@ -187,6 +189,44 @@ func TestLabelEditsRequireWorkerAcknowledgement(t *testing.T) {
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+func TestLabelPaginationRequiresWorkerAcknowledgement(t *testing.T) {
+	input := filepath.Join(t.TempDir(), "source.aup4")
+	files(t, input)
+	engine := NewEngine(labelTestWorker(t))
+	batch := Batch{Jobs: []Job{{Input: input, IncludeLabels: true}}}
+	result, err := engine.Run(t.Context(), batch)
+	if err != nil || result.Failed() || result.Jobs[0].LabelTracks == nil {
+		t.Fatal(result, err)
+	}
+	batch.Jobs[0].LabelTrack = labelPtr(0)
+	result, err = engine.Run(t.Context(), batch)
+	if err != nil || result.Jobs[0].ErrorCode != jobs.WorkerUnavailable || result.Jobs[0].LabelTracks != nil {
+		t.Fatal(result, err)
+	}
+}
+
+func TestLabelPaginationValidation(t *testing.T) {
+	for _, test := range []struct {
+		options       LabelInspection
+		includeLabels bool
+		valid         bool
+	}{
+		{LabelInspection{LabelTrack: labelPtr(0)}, false, false},
+		{LabelInspection{LabelTrack: labelPtr(-1)}, true, false},
+		{LabelInspection{LabelOffset: labelPtr(0)}, true, false},
+		{LabelInspection{LabelLimit: labelPtr(1)}, true, false},
+		{LabelInspection{LabelTrack: labelPtr(0), LabelOffset: labelPtr(-1)}, true, false},
+		{LabelInspection{LabelTrack: labelPtr(0), LabelLimit: labelPtr(0)}, true, false},
+		{LabelInspection{LabelTrack: labelPtr(0), LabelLimit: labelPtr(MaxLabelInspectionRecords + 1)}, true, false},
+		{LabelInspection{LabelTrack: labelPtr(0), LabelOffset: labelPtr(math.MaxInt32), LabelLimit: labelPtr(MaxLabelInspectionRecords)}, true, true},
+	} {
+		job := Job{Input: "source.aup4", IncludeLabels: test.includeLabels, LabelInspection: test.options}
+		if err := validateJob(job); (err == nil) != test.valid {
+			t.Errorf("validateJob(%+v) = %v, want valid = %v", job, err, test.valid)
+		}
 	}
 }
 

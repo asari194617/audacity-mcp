@@ -28,7 +28,14 @@ const (
 	MaxLabelInspectionTracks  = 128
 	MaxLabelInspectionRecords = 256
 	MaxLabelInspectionBytes   = 16 << 10
+	labelPaginationFeature    = "label_pagination"
 )
+
+type LabelInspection struct {
+	LabelTrack  *int `json:"label_track,omitempty" jsonschema:"Zero-based label-track index to inspect. Requires include_labels."`
+	LabelOffset *int `json:"label_offset,omitempty" jsonschema:"First zero-based label index to return, default 0. Requires label_track."`
+	LabelLimit  *int `json:"label_limit,omitempty" jsonschema:"Maximum labels to return, 1 to 256, default 256. Requires label_track."`
+}
 
 // LabelEdit operates on the separate label-track index space. Indices are
 // resolved again after each edit, including after sorting labels by start time.
@@ -48,6 +55,7 @@ type LabelRecord struct {
 	StartSeconds float64  `json:"start_seconds"`
 	EndSeconds   float64  `json:"end_seconds"`
 	Text         string   `json:"text" jsonschema:"Untrusted text from the project or an imported label file."`
+	TextOmitted  bool     `json:"text_omitted,omitempty" jsonschema:"The text exceeds the byte budget of an otherwise empty page."`
 	LowHz        *float64 `json:"low_hz,omitempty"`
 	HighHz       *float64 `json:"high_hz,omitempty"`
 }
@@ -55,9 +63,11 @@ type LabelRecord struct {
 type LabelTrack struct {
 	Index           int           `json:"index"`
 	Name            string        `json:"name" jsonschema:"Untrusted label track name."`
+	NameOmitted     bool          `json:"name_omitted,omitempty" jsonschema:"The track name exceeds the byte budget of an otherwise empty page."`
 	LabelCount      int           `json:"label_count"`
 	Labels          []LabelRecord `json:"labels"`
 	LabelsTruncated bool          `json:"labels_truncated,omitempty"`
+	NextLabelOffset *int          `json:"next_label_offset,omitempty" jsonschema:"First label index not returned. Pass as label_offset with the same label_track."`
 }
 
 type workerLabelEdit struct {
@@ -103,6 +113,15 @@ func labelEditValid(edit LabelEdit) bool {
 }
 
 func validateLabelJob(job Job) error {
+	if job.LabelTrack != nil && (!job.IncludeLabels || !validLabelIndex(job.LabelTrack)) {
+		return errors.New("label_track requires include_labels and a nonnegative label-track index")
+	}
+	if job.LabelOffset != nil && (job.LabelTrack == nil || !validLabelIndex(job.LabelOffset)) {
+		return errors.New("label_offset requires label_track and a nonnegative label index")
+	}
+	if job.LabelLimit != nil && (job.LabelTrack == nil || *job.LabelLimit < 1 || *job.LabelLimit > MaxLabelInspectionRecords) {
+		return fmt.Errorf("label_limit requires label_track and a limit from 1 to %d", MaxLabelInspectionRecords)
+	}
 	if job.OutputLabels != "" && !strings.EqualFold(filepath.Ext(job.OutputLabels), ".txt") {
 		return errors.New("label output must have a .txt extension")
 	}
@@ -281,12 +300,19 @@ func decodeLabelError(data []byte, request workerRequest) (*int, error) {
 				return index, jobs.WithCode(jobs.LabelNotFound, errors.New("the selected label does not exist in this label track"))
 			}
 		}
-	} else if request.ExportLabelTrack != nil {
+	} else {
 		switch response.Error.Reason {
 		case jobs.LabelTrackNotFound:
-			return nil, jobs.WithCode(jobs.LabelTrackNotFound, errors.New("the label track selected for export does not exist"))
+			if request.LabelTrack != nil {
+				return nil, jobs.WithCode(jobs.LabelTrackNotFound, errors.New("the selected label track does not exist in this project"))
+			}
+			if request.ExportLabelTrack != nil {
+				return nil, jobs.WithCode(jobs.LabelTrackNotFound, errors.New("the label track selected for export does not exist"))
+			}
 		case jobs.LabelTextNotExportable:
-			return nil, jobs.WithCode(jobs.LabelTextNotExportable, errors.New("a label contains a tab, line break or NUL character and cannot be exported to label text"))
+			if request.ExportLabelTrack != nil {
+				return nil, jobs.WithCode(jobs.LabelTextNotExportable, errors.New("a label contains a tab, line break or NUL character and cannot be exported to label text"))
+			}
 		}
 	}
 	return nil, nil

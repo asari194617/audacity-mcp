@@ -70,6 +70,7 @@ type Job struct {
 	IncludeRealtimeEffects bool                  `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 	OutputAudio            string                `json:"output_audio,omitempty" jsonschema:"New MP3, FLAC, Ogg Vorbis, Opus, AAC or M4A output path; mutually exclusive with output_wav."`
 	Export                 *audio.ExportSettings `json:"export,omitempty"`
+	LabelInspection
 }
 
 type Batch struct {

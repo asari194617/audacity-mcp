@@ -632,7 +632,7 @@ Response runProject(const Request& request)
         std::move(masterEffects),
     };
     if (request.includeLabels) {
-        describeLabels(project, response);
+        describeLabels(project, request, response);
     }
     return response;
 }

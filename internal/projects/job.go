@@ -104,7 +104,6 @@ func (e *Engine) runJob(ctx context.Context, worker string, job Job, responseByt
 		}
 		request.Imports = append(request.Imports, staged)
 	}
-	request.IncludeLabels = job.IncludeLabels
 	request.LabelEdits, err = e.prepareLabelEdits(ctx, job.LabelEdits)
 	if err != nil {
 		return result, err

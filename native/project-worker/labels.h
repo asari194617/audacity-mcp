@@ -22,6 +22,7 @@ struct LabelRecord {
     std::optional<double> lowHz;
     std::optional<double> highHz;
     std::optional<int> index = std::nullopt;
+    bool textOmitted = false;
 };
 
 struct LabelEdit {
@@ -37,7 +38,8 @@ struct LabelTrackDescription {
     QString name;
     int labelCount;
     std::vector<LabelRecord> labels;
-    bool labelsTruncated = false;
+    std::optional<int> nextLabelOffset = std::nullopt;
+    bool nameOmitted = false;
 };
 
 struct LabelError final : std::runtime_error {
@@ -52,5 +54,5 @@ void parseLabelRequest(const QJsonObject& object, Request& request);
 void encodeLabelResponse(const Response& response, QJsonObject& result);
 void writeLabelError(const QString& path, const LabelError& error);
 void applyLabelOperations(AudacityProject& project, const Request& request);
-void describeLabels(AudacityProject& project, Response& response);
+void describeLabels(AudacityProject& project, const Request& request, Response& response);
 } // namespace project_worker
