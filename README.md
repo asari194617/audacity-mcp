@@ -11,6 +11,40 @@ Butterworth DSP used by Audacity Classic Filters.
 
 This project is independent of Audacity, Muse Group, and OpenAI.
 
+## Batch-export two Audacity projects to WAV
+
+After [installing `audacity-cli`](#install) on macOS, paste this block into
+your terminal. It downloads a short synthetic Audacity project, makes a
+second copy, and exports both `.aup3` files to WAV in parallel without
+launching Audacity.
+
+```sh
+(
+  set -e
+  demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/audacity-tools-demo.XXXXXX")
+  cd "$demo_dir"
+
+  curl -fsSL -o episode-01.aup3 \
+    https://raw.githubusercontent.com/asari194617/audacity-tools/v0.5.0/testdata/projects/tone.aup3
+  cp episode-01.aup3 episode-02.aup3
+
+  audacity-cli projects - <<'JSON'
+{
+  "workers": 2,
+  "jobs": [
+    {"input": "episode-01.aup3", "output_wav": "episode-01.wav"},
+    {"input": "episode-02.aup3", "output_wav": "episode-02.wav"}
+  ]
+}
+JSON
+
+  printf '\nWAV files written to %s\n' "$PWD"
+)
+```
+
+The printed directory contains `episode-01.wav` and `episode-02.wav` alongside
+the two sample projects. Each run uses a fresh temporary directory.
+
 ## Install
 
 ### Homebrew on macOS
