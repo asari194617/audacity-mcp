@@ -34,6 +34,7 @@ const help = `Usage: audacity-cli COMMAND
   formats                              List optional codecs for audio inspection and processing
   record-devices                       List native audio input devices and permission
   record                               Control headless input capture via standard input JSON lines
+  measurement-ledger ACTION ...        Manage a resumable frequency measurement ledger
   batch [MANIFEST.json|-]              Process independent audio or generator jobs in parallel
   projects [MANIFEST.json|-]           Inspect, edit and export saved projects in parallel
   stems [MANIFEST.json|-]              Export time-aligned WAVs for selected project tracks
@@ -87,6 +88,8 @@ func (app App) Run(ctx context.Context, args []string, in io.Reader, out, diagno
 		return app.waveform(ctx, args[1:], out, diagnostics)
 	case "spectrogram":
 		return app.spectrogram(ctx, args[1:], out, diagnostics)
+	case "measurement-ledger":
+		return runMeasurementLedger(ctx, args[1:], in, out, diagnostics)
 	case "record-devices":
 		if len(args) != 1 {
 			return inputError(diagnostics, "record-devices takes no arguments")

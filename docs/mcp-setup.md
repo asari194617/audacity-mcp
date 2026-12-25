@@ -97,6 +97,8 @@ Read the report in `result.structuredContent`.
 | `transport.available` | Control [headless audio playback](headless-transport.md) with `audacity_transport` |
 | `recording.record.available` | Control [headless recording](headless-recording.md) with `audacity_record_audio` |
 | `duplex.available` | Run [stepped playback and capture](headless-duplex.md) with `audacity_run_duplex` |
+| `measurement_ledger.inspect.available` | List pending points and attempt history in a [measurement ledger](measurement-ledger.md) |
+| `measurement_ledger.update.available` | Initialize a measurement ledger, add or review captures, or export a CSV summary |
 
 Unavailable operations report a machine-readable `reason` and a `setup_hint`.
 After preparing the worker runtime, the capability check runs

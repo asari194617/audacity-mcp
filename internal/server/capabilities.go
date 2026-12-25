@@ -60,6 +60,7 @@ type capabilityReport struct {
 	Transport                availability             `json:"transport"`
 	Recording                captureCapabilities      `json:"recording"`
 	Duplex                   availability             `json:"duplex"`
+	MeasurementLedger        ledgerCapabilities       `json:"measurement_ledger"`
 	AudioExport              audio.ExportCapabilities `json:"audio_export"`
 }
 
@@ -148,7 +149,8 @@ func registerCapabilities(service *mcp.Server, engine *audio.Engine, projectEngi
 				Worker:        worker,
 				Limits:        projectEngine.Limits(),
 			},
-			Recording: capture,
+			Recording:         capture,
+			MeasurementLedger: measurementLedgerAvailability(scope, options.FileOutput, reducedDetail),
 		}, nil
 	})
 }

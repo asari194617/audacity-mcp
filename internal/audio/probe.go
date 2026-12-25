@@ -2,6 +2,9 @@ package audio
 
 import (
 	"context"
+	"io"
+
+	"github.com/asari194617/audacity-tools/internal/diagnostic"
 
 	"github.com/asari194617/audacity-tools/internal/batchrun"
 )
@@ -65,4 +68,13 @@ func (w wave) speakerLayout() []string {
 		}
 	}
 	return layout
+}
+
+// ValidateWAV checks the headers of a WAV opened through a caller's filesystem policy.
+func ValidateWAV(ctx context.Context, file io.ReadSeeker, size int64) error {
+	_, err := readWaveContext(ctx, file, size)
+	if err != nil && ctx.Err() == nil {
+		return diagnostic.Wrap("invalid or unsupported measurement WAV", err)
+	}
+	return err
 }

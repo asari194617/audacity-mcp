@@ -271,6 +271,10 @@ new WAV without launching Audacity. MCP clients can use `audacity_list_audio_inp
 tool for explicit recording, monitoring, pause/resume, stop and cancellation.
 See the [headless recording guide](docs/headless-recording.md).
 
+Use `measurement-ledger` to [track stepped-frequency experiments](docs/measurement-ledger.md)
+across sessions, preserve WAVs and instrument readings from each attempt,
+and export a CSV summary.
+
 ## Open, edit, and export Audacity projects without the GUI
 
 The `projects` command and its MCP tools use the bundled
