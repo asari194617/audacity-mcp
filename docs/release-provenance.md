@@ -69,9 +69,9 @@ scripts/package-release.sh
 ## Automated dependency updates
 
 Dependabot updates the root Go modules, the Go vulnerability scanner in
-`tools/go.mod`, the build tools in `scripts/requirements.txt`, and GitHub
-Actions. The workflow installs the tools from those files and includes the
-native build requirements in the runtime cache key.
+`tools/go.mod`, and GitHub Actions. The CI installer pins the CMake and Ninja
+releases and their SHA-256 digests in `scripts/install-macos-build-tools.sh`.
+The runtime cache key includes both native installer scripts.
 
 The [native and toolchain dependency updates workflow](../.github/workflows/dependency-updates.yml)
 checks for new stable Go, Audacity and Qt 6 releases every day at 08:37 JST.
