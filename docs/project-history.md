@@ -19,7 +19,10 @@ Accessibility permission is required.
 All project paths must be absolute and each output must be a new `.aup4` path.
 Actions optionally accept `include_project_details: true` to return the selected
 snapshot's sample rate, label count and audio tracks. With that option enabled,
-`include_clip_intervals: true` also returns bounded clip intervals, and `include_labels: true` returns bounded label tracks. Apply accepts [label edits](labels.md) after any audio edits. Inspection
+`include_clip_intervals: true` returns bounded clip intervals,
+`include_clip_details: true` adds stored names and other [clip details](clip-edits.md),
+and `include_labels: true` returns bounded label tracks. Apply accepts
+[label edits](labels.md) after any audio edits. Inspection
 opens a private copy, so the published snapshot stays closed and unchanged.
 
 The result contains `state`, `can_undo`, `can_redo`, and the `published_project`

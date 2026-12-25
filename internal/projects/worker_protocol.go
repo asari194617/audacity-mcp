@@ -116,6 +116,7 @@ type workerResponse struct {
 	LabelTracksTruncated    bool                 `json:"label_tracks_truncated,omitempty"`
 	SupportsTrackEdits      bool                 `json:"supports_track_edits,omitempty"`
 	SupportsClipEdits       bool                 `json:"supports_clip_edits,omitempty"`
+	SupportsClipNames       bool                 `json:"supports_clip_names,omitempty"`
 	SupportsEnvelopeEdits   bool                 `json:"supports_envelope_edits,omitempty"`
 	SupportsClipPitchSpeed  bool                 `json:"supports_clip_pitch_speed,omitempty"`
 	SupportsRealtimeEffects bool                 `json:"supports_realtime_effects,omitempty"`

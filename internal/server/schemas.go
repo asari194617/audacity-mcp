@@ -341,8 +341,24 @@ func describeProjectEdit(edit *jsonschema.Schema) {
 	})
 	describeClipPitch(fields["clip_pitch"])
 	describeEnvelopeEdit(fields["envelope_edit"])
-	clip := fields["clip_edit"].Properties
-	clip["operation"].Enum = []any{"move", "trim", "duplicate", "join", "delete", "group", "ungroup"}
+	clipEdit := fields["clip_edit"]
+	clip := clipEdit.Properties
+	clip["operation"].Enum = []any{"move", "trim", "duplicate", "join", "delete", "group", "ungroup", "rename"}
+	clip["name"].MaxLength = jsonschema.Ptr(projects.MaxClipNameBytes)
+	clip["name"].Description = fmt.Sprintf("New name for rename. May be empty. At most %d UTF-8 bytes and no NUL characters.", projects.MaxClipNameBytes)
+	rename := &jsonschema.Schema{Required: []string{"name"}, Properties: map[string]*jsonschema.Schema{
+		"name": {Type: "string"},
+	}}
+	for _, field := range []string{"destination_track", "start_seconds", "end_seconds", "last_index", "overlap", "members"} {
+		rename.Properties[field] = &jsonschema.Schema{Type: "null"}
+	}
+	clipEdit.AllOf = append(clipEdit.AllOf, &jsonschema.Schema{
+		If: &jsonschema.Schema{Required: []string{"operation"}, Properties: map[string]*jsonschema.Schema{
+			"operation": {Const: jsonschema.Ptr[any]("rename")},
+		}},
+		Then: rename,
+		Else: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{"name": {Type: "null"}}},
+	})
 	clip["overlap"].Enum = []any{"reject", "replace"}
 	for _, field := range []string{"index", "last_index", "destination_track", "start_seconds", "end_seconds"} {
 		clip[field].Minimum = jsonschema.Ptr(0.)

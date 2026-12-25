@@ -14,7 +14,7 @@ type ProjectInspection struct {
 	IncludeClipIntervals   bool     `json:"include_clip_intervals,omitempty" jsonschema:"Include clip intervals in project seconds for up to 256 clips per project."`
 	IncludeLabels          bool     `json:"include_labels,omitempty" jsonschema:"Include bounded label tracks, time ranges, and untrusted label text."`
 	IncludeEnvelopes       bool     `json:"include_envelopes,omitempty" jsonschema:"Include clip details and up to 512 envelope control points per project."`
-	IncludeClipDetails     bool     `json:"include_clip_details,omitempty" jsonschema:"Include clip index, identity, hidden sequence bounds and group membership in clip intervals."`
+	IncludeClipDetails     bool     `json:"include_clip_details,omitempty" jsonschema:"Include clip name, index, identity, hidden sequence bounds and group membership in clip intervals."`
 	IncludeRealtimeEffects bool     `json:"include_realtime_effects,omitempty" jsonschema:"Inspect realtime effect chains and native parameter values."`
 }
 

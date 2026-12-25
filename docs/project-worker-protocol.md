@@ -17,8 +17,8 @@ working directory.
 
 A compatible worker also accepts the optional `--features` invocation. It
 prints whitespace-separated capability tokens and exits successfully. The current tokens are
-`track_edits`, `create_import`, `realtime_effects`, `clip_edits`,
-`clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`, and
+`track_edits`, `create_import`, `realtime_effects`, `clip_edits`, `clip_names`,
+`clip_pitch_speed`, `envelope_edits`, `range_edits`, `labels`,
 `export_settings`, and `realtime_effect_catalog`. The coordinator reports recognized tokens in
 `audacity_capabilities`. The protocol-version and feature probes have independent
 one-second deadlines after the runtime is prepared. A worker that does not
@@ -87,13 +87,19 @@ prevents a mixed render from appearing at a stem destination.
 The optional `include_clip_details` request field enables detailed clip
 intervals, including ordinal `index`, runtime `clip_id`, underlying sequence
 bounds and an optional native `group_id`. The `clip_edit` edit object supports
-structured movement, trim, duplicate, join, delete and grouping, with the
+structured movement, trim, duplicate, join, rename, delete and grouping, with the
 [field and operation rules](clip-edits.md) used by the public manifest. These
 operations apply to regular or preflight edit requests. A compatible response
 contains `supports_clip_edits: true`, required by the coordinator before
 accepting detailed inspection or publishing any edited artifacts. The worker
 can return `clip_not_found`, `invalid_clip_edit` or `clip_overlap` with an
 edit index; these errors are recognized only for a matching clip edit.
+
+A worker with the `clip_names` feature adds the stored `name` field to
+detailed intervals, subject to the 32 KiB encoded clip name field budget.
+The coordinator requires `supports_clip_names: true` before accepting a
+successful worker result for a regular or preflight `rename` operation.
+For older workers, detailed intervals can omit `name`.
 
 ## Request
 

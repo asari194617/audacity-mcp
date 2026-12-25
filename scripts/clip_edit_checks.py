@@ -26,6 +26,69 @@ def assert_bounds(job, track, bounds):
     return clips
 
 
+def check_clip_names(cli, environment, audio, folder, manifest, mcp_call):
+    source = folder / "clip-names-source.aup4"
+    created = manifest(cli, [{
+        "create_sample_rate": 48000, "output_project": str(source),
+        "imports": [
+            {"input": str(audio), "name": "Intro"},
+            {"input": str(audio), "name": "Outro", "track": 0, "start_seconds": 2},
+        ],
+    }], environment)[0]
+    assert created["saved_project"] == str(source), created
+    source_hash = hashlib.sha256(source.read_bytes()).digest()
+
+    def inspect(path, field="include_clip_details"):
+        return manifest(cli, [{"input": str(path), field: True}], environment)[0]["tracks"][0]
+
+    first = inspect(source)
+    reopened = mcp_call(cli, environment, {"inputs": [str(source)], "include_clip_details": True},
+                        tool="audacity_inspect_projects")[0]["tracks"][0]
+    for track in (first, reopened):
+        clips = track["clip_intervals"]
+        assert track["name"] == "Intro" and [clip["name"] for clip in clips] == ["Intro", "Outro"], track
+        assert [clip["index"] for clip in clips] == [0, 1], clips
+    assert all("name" not in clip for clip in inspect(source, "include_clip_intervals")["clip_intervals"])
+
+    output = folder / "clip-names-edited.aup4"
+    new_name = "エンディング 🎙"
+    edited = mcp_call(cli, environment, {"jobs": [{
+        "input": str(source), "output_project": str(output), "include_clip_details": True,
+        "edits": [edit(0, 0, "move", start_seconds=4), edit(0, 0, "rename", name=new_name)],
+    }]})[0]
+    assert edited["saved_project"] == str(output), edited
+    for track in (edited["tracks"][0], inspect(output)):
+        clips = track["clip_intervals"]
+        assert track["name"] == "Intro" and [clip["name"] for clip in clips] == [new_name, "Intro"], track
+        assert [clip["start_seconds"] for clip in clips] == [2, 4], clips
+
+    cleared = folder / "clip-names-cleared.aup4"
+    mcp_call(cli, environment, {"jobs": [{"input": str(output), "output_project": str(cleared),
+                                        "edits": [edit(0, 0, "rename", name="")]}]})
+    assert [clip["name"] for clip in inspect(cleared)["clip_intervals"]] == ["", "Intro"]
+
+    rejected = folder / "clip-names-rejected.aup4"
+    failed = mcp_call(cli, environment, {"jobs": [{
+        "input": str(source), "output_project": str(rejected),
+        "edits": [edit(0, 0, "rename", name="Changed"), edit(0, 2, "rename", name="Missing")],
+    }]}, is_error=True)[0]
+    assert failed["error_code"] == "clip_not_found" and failed["edit_index"] == 1, failed
+    assert not rejected.exists() and hashlib.sha256(source.read_bytes()).digest() == source_hash
+
+    # Escaping these names doubles their byte size in the worker response.
+    long_name = "\\" * 1024
+    crowded = folder / "clip-names-large.aup4"
+    manifest(cli, [{
+        "input": str(source), "output_project": str(crowded),
+        "imports": [{"input": str(audio), "name": long_name, "track": 0, "start_seconds": 4 + 2 * index}
+                    for index in range(24)],
+    }], environment)
+    track = inspect(crowded)
+    clips = track["clip_intervals"]
+    assert track["clip_count"] == 26 and track["clip_intervals_truncated"] and 2 < len(clips) < 26, track
+    assert [clip["name"] for clip in clips] == ["Intro", "Outro"] + [long_name] * (len(clips) - 2), clips
+
+
 def check_clip_edits(cli, environment, legacy, folder, manifest, mcp_call):
     source = folder / "clip-edits-source.aup3"
     add_clip_tracks(legacy, source, [(0.75, 0), (0.5,), ()])
