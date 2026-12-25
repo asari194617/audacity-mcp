@@ -155,6 +155,18 @@ func decodeWorkerResponse(data []byte) (workerResponse, error) {
 	return response, nil
 }
 
+func decodeWorkerExportError(data []byte) error {
+	var response struct {
+		Error struct {
+			Reason jobs.Code `json:"reason"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(data, &response) != nil || response.Error.Reason != jobs.NoAudio {
+		return nil
+	}
+	return jobs.WithCode(jobs.NoAudio, errors.New(noAudioMessage))
+}
+
 // Only recognize errors tied to an edit in this request. A nil error leaves
 // the generic worker failure in place. Never forward worker-supplied messages.
 func decodeWorkerEditError(data []byte, edits []workerEdit) (*int, error) {

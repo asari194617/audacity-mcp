@@ -502,4 +502,10 @@ void writeImportError(const QString& path, const ImportError& error)
     };
     writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
 }
+
+void writeExportError(const QString& path, const ExportError& error)
+{
+    const QJsonObject detail{{"reason", QString::fromLatin1(error.reason)}};
+    writeDocument(path, QJsonDocument(QJsonObject{{"error", detail}}));
+}
 } // namespace project_worker

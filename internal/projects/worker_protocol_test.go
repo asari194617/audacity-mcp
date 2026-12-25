@@ -120,6 +120,40 @@ func TestWorkerEditErrorRequiresKnownReasonAndMatchingEdit(t *testing.T) {
 	}
 }
 
+func TestWorkerExportFailure(t *testing.T) {
+	const noAudioResponse = `{"error":{"reason":"no_audio","message":"private diagnostic"}}`
+	for _, tc := range []struct {
+		name, response, exit, stagedWAV string
+		code                            jobs.Code
+		message                         string
+	}{
+		{"no audio", noAudioResponse, "1", "mix.wav", jobs.NoAudio, "The project has no audio to export."},
+		{"missing response", "", "1", "mix.wav", jobs.WorkerFailed, "Audacity project worker failed"},
+		{"invalid JSON", noAudioResponse + "invalid", "1", "mix.wav", jobs.WorkerFailed, "Audacity project worker failed"},
+		{"other reason", `{"error":{"reason":"unavailable_master_realtime_effect"}}`, "1", "mix.wav", jobs.WorkerFailed, "Audacity project worker failed"},
+		{"wrong exit", noAudioResponse, "2", "mix.wav", jobs.WorkerFailed, "Audacity project worker failed"},
+		{"save only", noAudioResponse, "1", "", jobs.WorkerFailed, "Audacity project worker failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			worker := filepath.Join(dir, "worker")
+			script := "#!/bin/sh\n"
+			if tc.response != "" {
+				script += "printf '%s\\n' '" + tc.response + "' > \"$2\"\n"
+			}
+			script += "exit " + tc.exit + "\n"
+			if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			request := workerRequest{StagedWAV: tc.stagedWAV, SaveProject: tc.stagedWAV == ""}
+			_, err := NewEngine(worker).executeWorker(t.Context(), worker, dir, maxWorkerResponseBytes, request)
+			if outcome := jobs.NewOutcome(err); outcome.ErrorCode != tc.code || outcome.Error != tc.message {
+				t.Fatalf("unexpected export failure: %+v", outcome)
+			}
+		})
+	}
+}
+
 func TestWorkerProtocolNegotiation(t *testing.T) {
 	version := loadWorkerContract(t).Version
 	for _, test := range []struct {

@@ -157,6 +157,13 @@ struct OutputBlocker {
     std::string message;
 };
 
+struct ExportError final : std::runtime_error {
+    explicit ExportError(const OutputBlocker& blocker)
+        : std::runtime_error(blocker.message), reason{blocker.reason} {}
+
+    const char* reason;
+};
+
 struct Eligibility {
     std::optional<OutputBlocker> saveProject;
     std::optional<OutputBlocker> exportWave;
@@ -185,4 +192,5 @@ void writeExportProgress(int percent);
 void writeResponse(const QString& path, const Response& response);
 void writeEditError(const QString& path, const EditError& error);
 void writeImportError(const QString& path, const ImportError& error);
+void writeExportError(const QString& path, const ExportError& error);
 } // namespace project_worker
