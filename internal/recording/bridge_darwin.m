@@ -14,6 +14,8 @@ extern void recordingFailure(uintptr_t handle, int32_t status);
 
 struct Capture {
     AudioQueueRef queue;
+    CFStringRef uid;
+    AudioDeviceID device;
     uintptr_t handle;
     int sample_rate, frame_bytes;
     atomic_bool requeue;
@@ -22,6 +24,33 @@ struct Capture {
 static AudioObjectPropertyAddress address(AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress result = {selector, scope, kAudioObjectPropertyElementMain};
     return result;
+}
+
+static AudioDeviceID device_for_uid(CFStringRef uid) {
+    AudioDeviceID device = kAudioObjectUnknown;
+    UInt32 size = sizeof(device);
+    AudioObjectPropertyAddress property = address(kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &property, sizeof(uid), &uid, &size, &device) != noErr) {
+        return kAudioObjectUnknown;
+    }
+    return device;
+}
+
+int32_t recording_check_route(Capture *capture) {
+    UInt32 alive = 0;
+    UInt32 size = sizeof(alive);
+    AudioObjectPropertyAddress property = address(kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal);
+    OSStatus status = AudioObjectGetPropertyData(capture->device, &property, 0, NULL, &size, &alive);
+    if (status != noErr) return status;
+    if (!alive) return kAudioQueueErr_InvalidDevice;
+
+    CFStringRef actual = NULL;
+    size = sizeof(actual);
+    status = AudioQueueGetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &actual, &size);
+    bool matches = actual && CFEqual(actual, capture->uid);
+    if (actual) CFRelease(actual);
+    if (status != noErr) return status;
+    return matches ? noErr : kAudioQueueErr_InvalidDevice;
 }
 
 static NSString *string_property(AudioDeviceID device, AudioObjectPropertySelector selector) {
@@ -140,17 +169,13 @@ Capture *recording_open(const char *uid, int sample_rate, int channels, uintptr_
         capture->frame_bytes = format.mBytesPerFrame;
         *status = AudioQueueNewInput(&format, recording_input, capture, NULL, NULL, 0, &capture->queue);
         if (*status != noErr) { free(capture); return NULL; }
-        CFStringRef device = CFStringCreateWithCString(kCFAllocatorDefault, uid, kCFStringEncodingUTF8);
-        if (!device) { *status = kAudio_ParamError; goto failed; }
-        *status = AudioQueueSetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &device, sizeof(device));
-        if (*status == noErr) {
-            CFStringRef actual = NULL;
-            UInt32 size = sizeof(actual);
-            *status = AudioQueueGetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &actual, &size);
-            if (*status == noErr && (!actual || !CFEqual(actual, device))) *status = kAudioQueueErr_InvalidDevice;
-            if (actual) CFRelease(actual);
-        }
-        CFRelease(device);
+        capture->uid = CFStringCreateWithCString(kCFAllocatorDefault, uid, kCFStringEncodingUTF8);
+        if (!capture->uid) { *status = kAudio_ParamError; goto failed; }
+        capture->device = device_for_uid(capture->uid);
+        *status = capture->device == kAudioObjectUnknown ? kAudioQueueErr_InvalidDevice :
+            AudioQueueSetProperty(capture->queue, kAudioQueueProperty_CurrentDevice, &capture->uid, sizeof(capture->uid));
+        if (*status != noErr) goto failed;
+        *status = recording_check_route(capture);
         if (*status != noErr) goto failed;
         UInt32 deviceChannels = 0;
         UInt32 channelSize = sizeof(deviceChannels);
@@ -182,6 +207,7 @@ Capture *recording_open(const char *uid, int sample_rate, int channels, uintptr_
     failed:
         atomic_store(&capture->requeue, false);
         AudioQueueDispose(capture->queue, true);
+        if (capture->uid) CFRelease(capture->uid);
         free(capture);
         return NULL;
     }
@@ -195,6 +221,9 @@ int32_t recording_close(Capture *capture, int *disposed) {
     OSStatus stopped = AudioQueueStop(capture->queue, true);
     OSStatus status = AudioQueueDispose(capture->queue, true);
     *disposed = status == noErr;
-    if (*disposed) free(capture);
+    if (*disposed) {
+        CFRelease(capture->uid);
+        free(capture);
+    }
     return status != noErr ? status : stopped;
 }

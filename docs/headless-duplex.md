@@ -13,8 +13,8 @@ Discover device UIDs with `audacity-cli record-devices` and
 `audacity-cli playback-devices`, or with `audacity_list_audio_inputs` and
 `audacity_list_audio_outputs`. Omitting a device UID selects the corresponding
 system default at the beginning of the sequence. Both resolved UIDs stay fixed
-for the run. A missing selected output stops the sequence without switching to
-another output.
+for the run. Losing either selected device stops the sequence and aborts the
+current response.
 
 ```json
 {
@@ -48,11 +48,11 @@ omit the shared map to use the device's ordinary channel layout. The capture
 rate defaults to the selected input's nominal rate.
 
 Each step plays its WAV once. Supply a stimulus at least as long as the
-settling period plus the requested capture interval. For physical loopback
-measurements, leave extra stimulus duration to account for I/O latency and
-clock drift. A step may settle for up to 60 seconds and capture for up to
-600 seconds, subject to the 128 MiB capture limit for saved PCM16. The sequence
-accepts up to 64 steps. An `output` is optional. When supplied, it must be a new
+settling period plus the capture duration rounded to the nearest input frame.
+For physical loopback measurements, leave extra stimulus duration to account
+for I/O latency and clock drift. A step may settle for up to 60 seconds and
+capture for up to 600 seconds, subject to the 128 MiB capture limit for saved
+PCM16. The sequence accepts up to 64 steps. An `output` is optional and must be a new
 `.wav` path. The response WAV contains only the steady-state window, with its
 first captured sample at WAV frame zero.
 

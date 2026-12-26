@@ -17,6 +17,8 @@ import (
 	"runtime/cgo"
 	"time"
 	"unsafe"
+
+	"github.com/asari194617/audacity-tools/internal/jobs"
 )
 
 type Native struct{}
@@ -79,7 +81,7 @@ func (native Native) Open(ctx context.Context, device Device, rate int, consume 
 	return native.OpenTimed(ctx, device, rate, func(pcm []byte, _ time.Time, _ bool) { consume(pcm) }, fail)
 }
 
-func (Native) OpenTimed(ctx context.Context, device Device, rate int, consume func([]byte, time.Time, bool), fail func(error)) (Source, error) {
+func (Native) OpenTimed(ctx context.Context, device Device, rate int, consume func([]byte, time.Time, bool), fail func(error)) (TimedSource, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -128,6 +130,13 @@ type nativeSource struct {
 func (s *nativeSource) Pause() error { return nativeError("pause input", C.recording_pause(s.capture)) }
 func (s *nativeSource) Resume() error {
 	return nativeError("resume input", C.recording_resume(s.capture))
+}
+func (s *nativeSource) CheckRoute() error {
+	status := C.recording_check_route(s.capture)
+	if status == 0 {
+		return nil
+	}
+	return jobs.WithCode("input_unavailable", fmt.Errorf("selected CoreAudio input disconnected or changed (OSStatus %d)", int32(status)))
 }
 func (s *nativeSource) Close() error {
 	var disposed C.int
