@@ -1,11 +1,11 @@
 module github.com/asari194617/audacity-tools
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	golang.org/x/sys v0.41.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
