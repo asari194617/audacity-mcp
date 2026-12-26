@@ -26,7 +26,13 @@ const (
 // Each callback supplies a host-clock time for the packet's first input frame.
 type TimedBackend interface {
 	Discover() Inventory
-	OpenTimed(context.Context, Device, int, func([]byte, time.Time, bool), func(error)) (Source, error)
+	OpenTimed(context.Context, Device, int, func([]byte, time.Time, bool), func(error)) (TimedSource, error)
+}
+
+type TimedSource interface {
+	Source
+	// CheckRoute verifies that capture is still bound to the selected input.
+	CheckRoute() error
 }
 
 type DuplexRequest struct {
@@ -156,8 +162,9 @@ func (r *DuplexRunner) runStep(ctx context.Context, step DuplexStep, input Devic
 	if err != nil {
 		return result, err
 	}
-	stimulusDuration := float64(stimulus.Frames()) / float64(stimulus.Rate())
-	if stimulusDuration < step.SettlingSeconds+float64(frames)/float64(rate) {
+	settling := time.Duration(step.SettlingSeconds * float64(time.Second))
+	captureDuration := frameDuration(frames, rate)
+	if frameDuration(stimulus.Frames(), stimulus.Rate()) < settling+captureDuration {
 		return result, jobs.WithCode(jobs.InvalidJob, errors.New("stimulus WAV must cover the settling interval and the capture duration"))
 	}
 	if err := transport.ValidateOutputChannels(output, outputChannels, stimulus.Channels()); err != nil {
@@ -199,12 +206,12 @@ func (r *DuplexRunner) runStep(ctx context.Context, step DuplexStep, input Devic
 		}
 		window.describe(&result, origin)
 	}()
-	if err := waitForWindow(ctx, window.armed, window, player, noInputTimeout); err != nil {
+	if err := waitForWindow(ctx, window.armed, window, source, player, noInputTimeout); err != nil {
 		return result, err
 	}
 	armed := time.Now()
 	start := armed.Add(playbackSchedulingLeadTime)
-	target := start.Add(time.Duration(step.SettlingSeconds * float64(time.Second)))
+	target := start.Add(settling)
 	window.setTarget(target)
 	result.Timing = &StepTiming{
 		InputArmedSeconds: armed.Sub(origin).Seconds(), PlaybackStartTargetSeconds: start.Sub(origin).Seconds(),
@@ -216,11 +223,14 @@ func (r *DuplexRunner) runStep(ctx context.Context, step DuplexStep, input Devic
 	if err := player.StartAt(start); err != nil {
 		return result, err
 	}
-	deadline := target.Add(frameDuration(frames, rate)).Add(noInputTimeout)
-	if err := waitForWindow(ctx, window.ready, window, player, time.Until(deadline)); err != nil {
+	deadline := target.Add(captureDuration).Add(noInputTimeout)
+	if err := waitForWindow(ctx, window.ready, window, source, player, time.Until(deadline)); err != nil {
 		return result, err
 	}
 	if err := player.Check(); err != nil {
+		return result, err
+	}
+	if err := source.CheckRoute(); err != nil {
 		return result, err
 	}
 	player.Close()
@@ -245,7 +255,7 @@ func (r *DuplexRunner) runStep(ctx context.Context, step DuplexStep, input Devic
 	return result, nil
 }
 
-func waitForWindow(ctx context.Context, reached <-chan struct{}, window *captureWindow, player transport.Stimulus, timeout time.Duration) error {
+func waitForWindow(ctx context.Context, reached <-chan struct{}, window *captureWindow, source TimedSource, player transport.Stimulus, timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	ticker := time.NewTicker(devicePollInterval)
@@ -258,6 +268,9 @@ func waitForWindow(ctx context.Context, reached <-chan struct{}, window *capture
 			return err
 		}
 		if err := player.Check(); err != nil {
+			return err
+		}
+		if err := source.CheckRoute(); err != nil {
 			return err
 		}
 		select {

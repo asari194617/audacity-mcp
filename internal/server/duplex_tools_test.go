@@ -21,13 +21,14 @@ type mcpTimedInput struct{ closed chan struct{} }
 func (mcpTimedInput) Discover() recording.Inventory {
 	return recording.Inventory{Available: true, Devices: []recording.Device{{ID: "input", InputChannels: 1, NominalSampleRate: 8000, Default: true}}}
 }
-func (b mcpTimedInput) OpenTimed(_ context.Context, _ recording.Device, _ int, consume func([]byte, time.Time, bool), _ func(error)) (recording.Source, error) {
+func (b mcpTimedInput) OpenTimed(_ context.Context, _ recording.Device, _ int, consume func([]byte, time.Time, bool), _ func(error)) (recording.TimedSource, error) {
 	consume([]byte{0, 0}, time.Now(), false)
 	return b, nil
 }
-func (mcpTimedInput) Pause() error   { return nil }
-func (mcpTimedInput) Resume() error  { return nil }
-func (b mcpTimedInput) Close() error { close(b.closed); return nil }
+func (mcpTimedInput) Pause() error      { return nil }
+func (mcpTimedInput) Resume() error     { return nil }
+func (mcpTimedInput) CheckRoute() error { return nil }
+func (b mcpTimedInput) Close() error    { close(b.closed); return nil }
 
 type mcpOutput struct{ started, closed chan struct{} }
 

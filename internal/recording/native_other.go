@@ -19,6 +19,6 @@ func (Native) Open(context.Context, Device, int, func([]byte), func(error)) (Sou
 	return nil, errors.New(unsupported)
 }
 
-func (Native) OpenTimed(context.Context, Device, int, func([]byte, time.Time, bool), func(error)) (Source, error) {
+func (Native) OpenTimed(context.Context, Device, int, func([]byte, time.Time, bool), func(error)) (TimedSource, error) {
 	return nil, errors.New(unsupported)
 }

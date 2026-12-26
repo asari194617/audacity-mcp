@@ -23,6 +23,7 @@ type duplexFixture struct {
 	events     []string
 	consume    func([]byte, time.Time, bool)
 	onPlayback func(int, time.Time) error
+	inputFault error
 }
 
 type duplexInput struct{ *duplexFixture }
@@ -40,7 +41,7 @@ func (b duplexInput) Discover() Inventory {
 	}}
 }
 
-func (b duplexInput) OpenTimed(_ context.Context, device Device, rate int, consume func([]byte, time.Time, bool), _ func(error)) (Source, error) {
+func (b duplexInput) OpenTimed(_ context.Context, device Device, rate int, consume func([]byte, time.Time, bool), _ func(error)) (TimedSource, error) {
 	b.t.Helper()
 	if device.ID != "mic" || rate != 8000 {
 		b.t.Fatalf("unexpected input %+v, rate %d", device, rate)
@@ -52,8 +53,9 @@ func (b duplexInput) OpenTimed(_ context.Context, device Device, rate int, consu
 	return duplexCapture{b.duplexFixture}, nil
 }
 
-func (duplexCapture) Pause() error  { return nil }
-func (duplexCapture) Resume() error { return nil }
+func (duplexCapture) Pause() error        { return nil }
+func (duplexCapture) Resume() error       { return nil }
+func (c duplexCapture) CheckRoute() error { return c.inputFault }
 func (c duplexCapture) Close() error {
 	c.events = append(c.events, "close input")
 	c.consume = nil
@@ -89,14 +91,14 @@ func (p *duplexPlayer) StartAt(at time.Time) error {
 func (p *duplexPlayer) Check() error { return p.fault }
 func (p *duplexPlayer) Close()       { p.events = append(p.events, "close output") }
 
-func stimulusWAV(t *testing.T, engine *audio.Engine, path string) string {
+func stimulusWAV(t *testing.T, engine *audio.Engine, path string, frames int) string {
 	t.Helper()
 	output, err := engine.PrepareRecordingOutput(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer output.Close()
-	if err := output.Publish(t.Context(), 8000, 1, make([]byte, 16000)); err != nil {
+	if err := output.Publish(t.Context(), 8000, 1, make([]byte, 2*frames)); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -116,7 +118,7 @@ func TestDuplexTrimsSettlingAndPublishesEachStep(t *testing.T) {
 	engine := audio.NewEngine()
 	dir := t.TempDir()
 	first, second := filepath.Join(dir, "first.wav"), filepath.Join(dir, "second.wav")
-	path := stimulusWAV(t, engine, filepath.Join(dir, "stimulus.wav"))
+	path := stimulusWAV(t, engine, filepath.Join(dir, "stimulus.wav"), 8000)
 	fixture := &duplexFixture{t: t}
 	fixture.onPlayback = func(step int, at time.Time) error {
 		settling := []time.Duration{10 * time.Millisecond, 30 * time.Millisecond}[step-1]
@@ -153,13 +155,38 @@ func TestDuplexTrimsSettlingAndPublishesEachStep(t *testing.T) {
 	}
 }
 
-func TestDuplexStopsOnOutputLossOrCancellation(t *testing.T) {
-	for _, cancelRun := range []bool{false, true} {
-		name := "output lost"
-		if cancelRun {
-			name = "canceled"
-		}
-		t.Run(name, func(t *testing.T) {
+func TestDuplexStimulusDurationBoundary(t *testing.T) {
+	engine := audio.NewEngine()
+	dir := t.TempDir()
+	fixture := &duplexFixture{t: t}
+	fixture.onPlayback = func(_ int, at time.Time) error {
+		fixture.consume(make([]byte, 4*1600), at.Add(100*time.Millisecond), false)
+		return nil
+	}
+	runner := NewDuplexRunner(engine, duplexInput{fixture}, duplexOutput{fixture})
+	step := DuplexStep{SettlingSeconds: .1, CaptureSeconds: .2}
+
+	short := stimulusWAV(t, engine, filepath.Join(dir, "short.wav"), 2399)
+	if result, err := runner.Run(t.Context(), duplexRequest(short, step)); err == nil || result.ErrorCode != jobs.InvalidJob || len(fixture.events) != 0 {
+		t.Fatalf("one frame short: %+v, %v", result, err)
+	}
+	exact := stimulusWAV(t, engine, filepath.Join(dir, "exact.wav"), 2400)
+	result, err := runner.Run(t.Context(), duplexRequest(exact, step))
+	if err != nil || result.Status != jobs.Succeeded || len(result.Steps) != 1 || result.Steps[0].CapturedFrames != 1600 {
+		t.Fatalf("exact duration: %+v, %v", result, err)
+	}
+}
+
+func TestDuplexStopsOnDeviceLossOrCancellation(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		code jobs.Code
+	}{
+		{"output lost", "playback_failed"},
+		{"input lost", "input_unavailable"},
+		{"canceled", jobs.RequestCanceled},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			engine := audio.NewEngine()
 			dir := t.TempDir()
 			first := filepath.Join(dir, "first.wav")
@@ -173,21 +200,26 @@ func TestDuplexStopsOnOutputLossOrCancellation(t *testing.T) {
 					return nil
 				}
 				fixture.consume(pcm(5, 6), at, false)
-				if cancelRun {
+				switch scenario.code {
+				case jobs.RequestCanceled:
 					cancel()
 					return nil
+				case "input_unavailable":
+					fixture.inputFault = jobs.WithCode(scenario.code, errors.New("selected input disconnected"))
+					return nil
+				default:
+					return jobs.WithCode(scenario.code, errors.New("wired output disconnected"))
 				}
-				return jobs.WithCode("playback_failed", errors.New("wired output disconnected"))
 			}
 			runner := NewDuplexRunner(engine, duplexInput{fixture}, duplexOutput{fixture})
-			request := duplexRequest(stimulusWAV(t, engine, filepath.Join(dir, "stimulus.wav")),
+			request := duplexRequest(stimulusWAV(t, engine, filepath.Join(dir, "stimulus.wav"), 8000),
 				DuplexStep{CaptureSeconds: .00025, Output: first}, DuplexStep{CaptureSeconds: .00025, Output: second}, DuplexStep{CaptureSeconds: .00025})
 			result, err := runner.Run(ctx, request)
 			if err == nil || result.Status != jobs.Partial || result.StoppedAt == nil || *result.StoppedAt != 1 || len(result.Steps) != 2 ||
 				result.Steps[1].CapturedFrames != 1 || result.Steps[1].Published || fixture.played != 2 || fixture.opened != 2 {
 				t.Fatalf("partial %+v: %v", result, err)
 			}
-			if status := result.Steps[1].Status; (cancelRun && status != jobs.Canceled) || (!cancelRun && status != jobs.Failed) {
+			if result.Steps[1].ErrorCode != scenario.code {
 				t.Fatal(result.Steps[1])
 			}
 			if !reflect.DeepEqual(fixture.events[len(fixture.events)-2:], []string{"close output", "close input"}) {
@@ -210,7 +242,7 @@ func TestDuplexRejectsUnavailableDeviceAndUnscopedOutputBeforeCapture(t *testing
 		t.Fatal(err)
 	}
 	defer policy.Close()
-	path := stimulusWAV(t, audio.NewEngine(), filepath.Join(read, "stimulus.wav"))
+	path := stimulusWAV(t, audio.NewEngine(), filepath.Join(read, "stimulus.wav"), 8000)
 	fixture := &duplexFixture{t: t}
 	runner := NewDuplexRunner(audio.NewEngineWithScope(policy), duplexInput{fixture}, duplexOutput{fixture})
 	request := duplexRequest(path, DuplexStep{CaptureSeconds: .01, Output: filepath.Join(read, "denied.wav")})
